@@ -1,6 +1,6 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
-import { locale, t, type MessageKey } from '../i18n';
+import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
 	iconButtonMarkup,
@@ -15,7 +15,7 @@ import type { NoteChanges } from './outbox';
 import { noteFolderPath } from './folderTree';
 import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './page';
 import { mountNoteOutline, type NoteOutlineHandle } from './outline';
-import { noteSaveCopy, paintNoteSaveStatus, type NoteSaveState } from './status';
+import { noteSaveCopy, paintNoteSaveStatus } from './status';
 import {
 	noteExpandedFolders,
 	noteFolders,

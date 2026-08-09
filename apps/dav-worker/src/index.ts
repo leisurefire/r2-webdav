@@ -32,10 +32,10 @@ function applyCors(request: Request, response: Response, env: Env): Response {
 		.split(',')
 		.map((value) => value.trim())
 		.filter(Boolean);
+	if (origin) headers.append('Vary', 'Origin');
 	if (origin && allowed.includes(origin)) {
 		headers.set('Access-Control-Allow-Origin', origin);
 		headers.set('Access-Control-Allow-Credentials', 'true');
-		headers.append('Vary', 'Origin');
 	}
 	headers.set('Access-Control-Allow-Methods', METHODS.join(', '));
 	headers.set(
@@ -48,7 +48,30 @@ function applyCors(request: Request, response: Response, env: Env): Response {
 	);
 	// Keep preflight caching short enough that newly added API methods roll out promptly.
 	headers.set('Access-Control-Max-Age', '600');
+	headers.set('X-Content-Type-Options', 'nosniff');
+	headers.set('Referrer-Policy', 'no-referrer');
+	headers.set('X-Frame-Options', 'DENY');
+	headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function isCookieMutationAllowed(request: Request, env: Env): boolean {
+	if (
+		['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
+		request.headers.get('Authorization')?.startsWith('Bearer ')
+	)
+		return true;
+	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
+	const origin = request.headers.get('Origin');
+	if (!origin) return false;
+	const allowed = new Set([
+		new URL(request.url).origin,
+		...(env.CORS_ORIGIN ?? '')
+			.split(',')
+			.map((value) => value.trim())
+			.filter(Boolean),
+	]);
+	return allowed.has(origin);
 }
 
 function unauthorized(api: boolean): Response {
@@ -73,6 +96,9 @@ export default {
 		}
 
 		if (isApi) {
+			if (!isCookieMutationAllowed(request, env)) {
+				return applyCors(request, jsonError('FORBIDDEN', 'Request origin is not allowed', 403), env);
+			}
 			let session: SessionContext | null = null;
 			if (!isLogin && !isHealth) {
 				try {
@@ -81,11 +107,7 @@ export default {
 					console.error('Session validation failed', error);
 					return applyCors(
 						request,
-						jsonError(
-							'INTERNAL_ERROR',
-							'Session validation failed. Please sign in again after redeploying the Worker.',
-							500,
-						),
+						jsonError('INTERNAL_ERROR', 'Session validation failed. Please sign in again.', 500),
 						env,
 					);
 				}

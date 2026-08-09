@@ -1,21 +1,23 @@
-/**
- * WebDAV Class 1 and 2 implementation backed by R2.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
-
+import { readTextBody } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
+import { FILE_ROOT } from '../env';
 
-const STORAGE_ROOT = 'fs/default';
+const STORAGE_ROOT = FILE_ROOT;
+const MAX_XML_BODY_BYTES = 1024 * 1024;
+const MAX_LOCK_BODY_BYTES = 64 * 1024;
+const MAX_PUT_BYTES = 5 * 1024 * 1024 * 1024;
+const MAX_CUSTOM_METADATA_BYTES = 2 * 1024;
+const MAX_LOCK_OWNER_LENGTH = 256;
+const MAX_LOCKS_PER_RESOURCE = 4;
+const MAX_DAV_LIST_OBJECTS = 10_000;
+const MAX_DAV_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_OBJECT_KEY_BYTES = 1024;
+const encoder = new TextEncoder();
 
 async function* listAll(bucket: R2Bucket, prefix: string, isRecursive: boolean = false) {
 	let cursor: string | undefined = undefined;
 	do {
-		var r2_objects = await bucket.list({
+		const r2_objects = await bucket.list({
 			prefix: prefix,
 			delimiter: isRecursive ? undefined : '/',
 			cursor: cursor,
@@ -23,14 +25,12 @@ async function* listAll(bucket: R2Bucket, prefix: string, isRecursive: boolean =
 			include: ['httpMetadata', 'customMetadata'],
 		});
 
-		for (let object of r2_objects.objects) {
+		for (const object of r2_objects.objects) {
 			yield object;
 		}
 
-		if (r2_objects.truncated) {
-			cursor = r2_objects.cursor;
-		}
-	} while (r2_objects.truncated);
+		cursor = r2_objects.truncated ? r2_objects.cursor : undefined;
+	} while (cursor);
 }
 
 type DavProperties = {
@@ -144,6 +144,37 @@ function decodeResourcePath(pathname: string): string {
 		.join('/');
 }
 
+function hasValidResourcePath(pathname: string): boolean {
+	const trimmed = pathname.replace(/^\/+|\/+$/g, '');
+	if (!trimmed) return true;
+	if (pathname.length > 4_096) return false;
+	const segments = trimmed.split('/');
+	if (segments.some((segment) => !segment)) return false;
+	const decodedSegments: string[] = [];
+	for (const segment of segments) {
+		try {
+			const decoded = decodeURIComponent(segment);
+			if (
+				!(
+					decoded.length > 0 &&
+					decoded.length <= 255 &&
+					encoder.encode(decoded).byteLength <= 255 &&
+					decoded !== '.' &&
+					decoded !== '..' &&
+					!decoded.includes('/') &&
+					!decoded.includes('\\') &&
+					!decoded.includes('\0')
+				)
+			)
+				return false;
+			decodedSegments.push(decoded);
+		} catch {
+			return false;
+		}
+	}
+	return encoder.encode(`${STORAGE_ROOT}/${decodedSegments.join('/')}`).byteLength <= MAX_OBJECT_KEY_BYTES;
+}
+
 function getParentPath(resourcePath: string): string {
 	let normalizedPath = resourcePath.endsWith('/') ? resourcePath.slice(0, -1) : resourcePath;
 	return normalizedPath.split('/').slice(0, -1).join('/');
@@ -172,6 +203,7 @@ function parseDestinationPath(destinationHeader: string, requestUrl: string): st
 		if (destinationUrl.origin !== new URL(requestUrl).origin) {
 			return null;
 		}
+		if (!hasValidResourcePath(destinationUrl.pathname)) return null;
 		return toStoragePath(decodeResourcePath(destinationUrl.pathname));
 	} catch {
 		return null;
@@ -228,16 +260,43 @@ function getDeadProperty(
 	if (value === undefined) {
 		return null;
 	}
-	return JSON.parse(value) as DeadProperty;
+	try {
+		const parsed = JSON.parse(value) as unknown;
+		return isDeadProperty(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
 }
 
 function getDeadProperties(metadata: Record<string, string> | undefined): DeadProperty[] {
 	if (metadata === undefined) {
 		return [];
 	}
-	return Object.entries(metadata)
-		.filter(([key]) => key.startsWith(DEAD_PROPERTY_PREFIX))
-		.map(([, value]) => JSON.parse(value) as DeadProperty);
+	return Object.entries(metadata).flatMap(([key, value]) => {
+		if (!key.startsWith(DEAD_PROPERTY_PREFIX)) return [];
+		try {
+			const parsed = JSON.parse(value) as unknown;
+			return isDeadProperty(parsed) ? [parsed] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+function isDeadProperty(value: unknown): value is DeadProperty {
+	if (!value || typeof value !== 'object') return false;
+	const property = value as Partial<DeadProperty>;
+	return (
+		typeof property.namespaceURI === 'string' &&
+		property.namespaceURI.length <= 500 &&
+		typeof property.localName === 'string' &&
+		property.localName.length <= 128 &&
+		isValidXmlTagName(property.localName) &&
+		(property.prefix === null ||
+			(typeof property.prefix === 'string' && property.prefix.length <= 64 && isValidXmlTagName(property.prefix))) &&
+		typeof property.valueXml === 'string' &&
+		property.valueXml.length <= 8_192
+	);
 }
 
 function renderPropertyElement(property: DeadProperty): string {
@@ -266,15 +325,17 @@ function getElementProperty(element: Element): DeadProperty | null {
 	if (element.prefix && (element.namespaceURI === null || element.namespaceURI === '')) {
 		return null;
 	}
-	return {
+	const property: DeadProperty = {
 		namespaceURI: element.namespaceURI ?? '',
 		localName: element.localName ?? element.nodeName,
 		prefix: element.prefix,
 		valueXml: serializeNodeChildren(element),
 	};
+	return isDeadProperty(property) ? property : null;
 }
 
 function parseXmlDocument(body: string): Document | null {
+	if (/<!DOCTYPE|<!ENTITY/i.test(body)) return null;
 	let errors: string[] = [];
 	let document = new DOMParser({
 		onError: (level, message) => {
@@ -359,6 +420,7 @@ function parseProppatchRequest(body: string): { operations: ProppatchOperation[]
 				return null;
 			}
 			operations.push({ action, property });
+			if (operations.length > 100) return null;
 		}
 	}
 	return { operations };
@@ -482,6 +544,13 @@ function getPreservedCustomMetadata(customMetadata: Record<string, string> | und
 	return withLockMetadata(customMetadata, lockDetails);
 }
 
+function getCustomMetadataSize(customMetadata: Record<string, string>): number {
+	return Object.entries(customMetadata).reduce(
+		(total, [key, value]) => total + encoder.encode(key).byteLength + encoder.encode(value).byteLength,
+		0,
+	);
+}
+
 function isProtectedProperty(propName: string | DeadProperty): boolean {
 	let localPropName = typeof propName === 'string' ? (propName.split(':').pop() ?? propName) : propName.localName;
 	return (
@@ -550,17 +619,6 @@ function hasAlwaysFalseIfCondition(request: Request): boolean {
 	return ifHeader.includes('<DAV:no-lock>') && !ifHeader.includes('Not <DAV:no-lock>');
 }
 
-function timingSafeEqual(left: Uint8Array, right: Uint8Array): boolean {
-	if (left.byteLength !== right.byteLength) {
-		return false;
-	}
-	let mismatch = 0;
-	for (let index = 0; index < left.byteLength; index++) {
-		mismatch |= left[index] ^ right[index];
-	}
-	return mismatch === 0;
-}
-
 function extractLockOwner(body: string): string | undefined {
 	let owner = body.match(/<owner(?:\s[^>]*)?>([\s\S]*?)<\/owner>/i)?.[1];
 	if (owner === undefined) {
@@ -568,7 +626,7 @@ function extractLockOwner(body: string): string | undefined {
 	}
 
 	owner = owner.trim();
-	return owner === '' ? undefined : owner;
+	return owner === '' ? undefined : owner.slice(0, MAX_LOCK_OWNER_LENGTH);
 }
 
 function fromR2Object(object: R2Object | null | undefined): DavProperties {
@@ -730,7 +788,7 @@ async function handle_head(request: Request, bucket: R2Bucket): Promise<Response
 async function handle_get(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
 
-	if (request.url.endsWith('/')) {
+	if (new URL(request.url).pathname.endsWith('/')) {
 		if (resource_path !== '') {
 			let resource = await bucket.head(resource_path);
 			if (resource === null || resource.customMetadata?.resourcetype !== '<collection />') {
@@ -744,21 +802,31 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 			page += `<a href="../">..</a><br>`;
 		}
 
+		let objectCount = 0;
+		let pageBytes = encoder.encode(page).byteLength;
 		for await (const object of listAll(bucket, prefix)) {
 			if (object.key === resource_path) {
 				continue;
 			}
+			objectCount += 1;
+			if (objectCount > MAX_DAV_LIST_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
 			let href = getResourceHref(object.key, object.customMetadata?.resourcetype === '<collection />');
-			page += `<a href="${escapeXml(href)}">${escapeXml(
+			const row = `<a href="${escapeXml(href)}">${escapeXml(
 				object.httpMetadata?.contentDisposition ?? object.key.slice(prefix.length),
 			)}</a><br>`;
+			const rowBytes = encoder.encode(row).byteLength;
+			if (pageBytes + rowBytes > MAX_DAV_RESPONSE_BYTES) return new Response('Insufficient Storage', { status: 507 });
+			page += row;
+			pageBytes += rowBytes;
 		}
-		// 定义模板
-		var pageSource = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>R2Storage</title><style>*{box-sizing:border-box;}body{padding:10px;font-family:'Segoe UI','Circular','Roboto','Lato','Helvetica Neue','Arial Rounded MT Bold','sans-serif';}a{display:inline-block;width:100%;color:#000;text-decoration:none;padding:5px 10px;cursor:pointer;border-radius:5px;}a:hover{background-color:#60C590;color:white;}a[href="../"]{background-color:#cbd5e1;}</style></head><body><h1>R2 Storage</h1><div>${page}</div></body></html>`;
+		const pageSource = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>R2 Storage</title><style>*{box-sizing:border-box;}body{padding:10px;font-family:'Segoe UI','Circular','Roboto','Lato','Helvetica Neue','Arial Rounded MT Bold','sans-serif';}a{display:inline-block;width:100%;color:#000;text-decoration:none;padding:5px 10px;cursor:pointer;border-radius:5px;}a:hover{background-color:#60C590;color:white;}a[href="../"]{background-color:#cbd5e1;}</style></head><body><h1>R2 Storage</h1><div>${page}</div></body></html>`;
 
 		return new Response(pageSource, {
 			status: 200,
-			headers: { 'Content-Type': 'text/html; charset=utf-8' },
+			headers: {
+				'Content-Type': 'text/html; charset=utf-8',
+				'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+			},
 		});
 	} else {
 		let object = await bucket.get(resource_path, {
@@ -810,6 +878,7 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 								'Cache-Expiry': object.httpMetadata.cacheExpiry.toISOString(),
 							}
 						: {}),
+					'Content-Security-Policy': "sandbox; default-src 'none'",
 				},
 			});
 		}
@@ -835,7 +904,7 @@ function calcContentRange(object: R2ObjectBody) {
 }
 
 async function handle_put(request: Request, bucket: R2Bucket): Promise<Response> {
-	if (request.url.endsWith('/')) {
+	if (new URL(request.url).pathname.endsWith('/')) {
 		return new Response('Method Not Allowed', { status: 405 });
 	}
 
@@ -845,6 +914,12 @@ async function handle_put(request: Request, bucket: R2Bucket): Promise<Response>
 		return lockResponse;
 	}
 	let existing = await bucket.head(resource_path);
+	const contentLength = request.headers.get('Content-Length');
+	if (contentLength !== null) {
+		const length = Number(contentLength);
+		if (!Number.isFinite(length) || length < 0) return new Response('Bad Request', { status: 400 });
+		if (length > MAX_PUT_BYTES) return new Response('Payload Too Large', { status: 413 });
+	}
 
 	// Check if the parent directory exists
 	let dirpath = getParentPath(resource_path);
@@ -852,8 +927,9 @@ async function handle_put(request: Request, bucket: R2Bucket): Promise<Response>
 		return new Response('Conflict', { status: 409 });
 	}
 
-	let body = await request.arrayBuffer();
-	await bucket.put(resource_path, body, {
+	// Passing the request stream through unchanged preserves Cloudflare's fixed-length
+	// metadata, which R2 requires for streamed uploads. R2 also enforces its object-size cap.
+	await bucket.put(resource_path, request.body ?? new Uint8Array(), {
 		onlyIf: request.headers,
 		httpMetadata: request.headers,
 		customMetadata: getPreservedCustomMetadata(existing?.customMetadata),
@@ -888,9 +964,10 @@ async function handle_delete(request: Request, bucket: R2Bucket): Promise<Respon
 
 	let resource = await bucket.head(resource_path);
 	if (resource === null) {
-		return new Response('Not Found', { status: 404 });
+		const descendants = await bucket.list({ prefix: `${resource_path}/`, limit: 1 });
+		if (descendants.objects.length === 0) return new Response('Not Found', { status: 404 });
 	}
-	if (resource.customMetadata?.resourcetype !== '<collection />') {
+	if (resource !== null && resource.customMetadata?.resourcetype !== '<collection />') {
 		await bucket.delete(resource_path);
 		return new Response(null, { status: 204 });
 	}
@@ -917,7 +994,8 @@ async function handle_delete(request: Request, bucket: R2Bucket): Promise<Respon
 }
 
 async function handle_mkcol(request: Request, bucket: R2Bucket): Promise<Response> {
-	if ((await request.clone().arrayBuffer()).byteLength > 0) {
+	const body = await readTextBody(request, 0);
+	if (!body.ok || body.value.length > 0) {
 		return new Response('Unsupported Media Type', { status: 415 });
 	}
 
@@ -997,7 +1075,9 @@ function generate_propfind_response(object: R2Object | null, propfindRequest: Pr
 
 async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
-	let propfindRequest = parsePropfindRequest(await request.text());
+	const body = await readTextBody(request, MAX_XML_BODY_BYTES);
+	if (!body.ok) return new Response('Payload Too Large', { status: 413 });
+	let propfindRequest = parsePropfindRequest(body.value);
 	if (propfindRequest === null) {
 		return new Response('Bad Request', { status: 400 });
 	}
@@ -1005,10 +1085,21 @@ async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Resp
 	let is_collection: boolean;
 	let page = `<?xml version="1.0" encoding="utf-8"?>
 <multistatus xmlns="DAV:">`;
+	let objectCount = 0;
+	let responseBytes = encoder.encode(page).byteLength;
+	const appendObject = (object: R2Object | null): boolean => {
+		objectCount += 1;
+		const response = generate_propfind_response(object, propfindRequest);
+		const bytes = encoder.encode(response).byteLength;
+		if (objectCount > MAX_DAV_LIST_OBJECTS || responseBytes + bytes > MAX_DAV_RESPONSE_BYTES) return false;
+		page += response;
+		responseBytes += bytes;
+		return true;
+	};
 
 	if (resource_path === STORAGE_ROOT) {
 		const root = await bucket.head(STORAGE_ROOT);
-		page += generate_propfind_response(root, propfindRequest);
+		if (!appendObject(root)) return new Response('Insufficient Storage', { status: 507 });
 		is_collection = true;
 	} else {
 		let object = await bucket.head(resource_path);
@@ -1016,7 +1107,7 @@ async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Resp
 			return new Response('Not Found', { status: 404 });
 		}
 		is_collection = object.customMetadata?.resourcetype === '<collection />';
-		page += generate_propfind_response(object, propfindRequest);
+		if (!appendObject(object)) return new Response('Insufficient Storage', { status: 507 });
 	}
 
 	if (is_collection) {
@@ -1028,7 +1119,7 @@ async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Resp
 				{
 					let prefix = resource_path + '/';
 					for await (let object of listAll(bucket, prefix)) {
-						page += generate_propfind_response(object, propfindRequest);
+						if (!appendObject(object)) return new Response('Insufficient Storage', { status: 507 });
 					}
 				}
 				break;
@@ -1036,7 +1127,7 @@ async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Resp
 				{
 					let prefix = resource_path + '/';
 					for await (let object of listAll(bucket, prefix, true)) {
-						page += generate_propfind_response(object, propfindRequest);
+						if (!appendObject(object)) return new Response('Insufficient Storage', { status: 507 });
 					}
 				}
 				break;
@@ -1068,8 +1159,9 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 		return new Response('Not Found', { status: 404 });
 	}
 
-	const body = await request.text();
-	let parsedRequest = parseProppatchRequest(body);
+	const body = await readTextBody(request, MAX_XML_BODY_BYTES);
+	if (!body.ok) return new Response('Payload Too Large', { status: 413 });
+	let parsedRequest = parseProppatchRequest(body.value);
 	if (parsedRequest === null) {
 		return new Response('Bad Request', { status: 400 });
 	}
@@ -1093,8 +1185,14 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 			continue;
 		}
 		if (operation.action === 'set') {
-			customMetadata[getDeadPropertyKey(operation.property.namespaceURI, operation.property.localName)] =
-				JSON.stringify(operation.property);
+			const encoded = JSON.stringify(operation.property);
+			const key = getDeadPropertyKey(operation.property.namespaceURI, operation.property.localName);
+			const nextMetadata = { ...customMetadata, [key]: encoded };
+			if (getCustomMetadataSize(nextMetadata) > MAX_CUSTOM_METADATA_BYTES) {
+				failedSetProperties.push(operation.property);
+				continue;
+			}
+			customMetadata[key] = encoded;
 			successfulSetProperties.push(operation.property);
 		} else {
 			delete customMetadata[getDeadPropertyKey(operation.property.namespaceURI, operation.property.localName)];
@@ -1155,6 +1253,23 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 	});
 }
 
+async function deleteOverwriteDestination(
+	request: Request,
+	bucket: R2Bucket,
+	destinationHeader: string,
+): Promise<Response | null> {
+	const headers = new Headers();
+	for (const headerName of INTERNAL_DELETE_FORWARD_HEADERS) {
+		const headerValue = request.headers.get(headerName);
+		if (headerValue !== null) headers.set(headerName, headerValue);
+	}
+	const response = await handle_delete(
+		new Request(new URL(destinationHeader, request.url), { method: 'DELETE', headers }),
+		bucket,
+	);
+	return response.ok ? null : response;
+}
+
 async function handle_copy(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
 	let dont_overwrite = request.headers.get('Overwrite') === 'F';
@@ -1181,7 +1296,8 @@ async function handle_copy(request: Request, bucket: R2Bucket): Promise<Response
 	}
 
 	// Check if the destination already exists
-	let destination_exists = await bucket.head(destination);
+	const destinationObject = await bucket.head(destination);
+	const destination_exists = destinationObject !== null || (await hasCollectionResource(bucket, destination));
 	if (dont_overwrite && destination_exists) {
 		return new Response('Precondition Failed', { status: 412 });
 	}
@@ -1189,6 +1305,13 @@ async function handle_copy(request: Request, bucket: R2Bucket): Promise<Response
 	let resource = await bucket.head(resource_path);
 	if (resource === null) {
 		return new Response('Not Found', { status: 404 });
+	}
+	if (isSameOrDescendantPath(destination, resource_path)) {
+		return new Response('Bad Request', { status: 400 });
+	}
+	if (destination_exists) {
+		const deleteResponse = await deleteOverwriteDestination(request, bucket, destination_header);
+		if (deleteResponse !== null) return deleteResponse;
 	}
 
 	let is_dir = resource?.customMetadata?.resourcetype === '<collection />';
@@ -1209,11 +1332,10 @@ async function handle_copy(request: Request, bucket: R2Bucket): Promise<Response
 						});
 					}
 				};
-				let promise_array = [copy(resource)];
+				await copy(resource);
 				for await (let object of listAll(bucket, prefix, true)) {
-					promise_array.push(copy(object));
+					await copy(object);
 				}
-				await Promise.all(promise_array);
 				if (destination_exists) {
 					return new Response(null, { status: 204 });
 				} else {
@@ -1286,7 +1408,8 @@ async function handle_move(request: Request, bucket: R2Bucket): Promise<Response
 	}
 
 	// Check if the destination already exists
-	let destination_exists = await bucket.head(destination);
+	const destinationObject = await bucket.head(destination);
+	const destination_exists = destinationObject !== null || (await hasCollectionResource(bucket, destination));
 	if (!overwrite && destination_exists) {
 		return new Response('Precondition Failed', { status: 412 });
 	}
@@ -1295,29 +1418,13 @@ async function handle_move(request: Request, bucket: R2Bucket): Promise<Response
 	if (resource === null) {
 		return new Response('Not Found', { status: 404 });
 	}
-	if (resource.key === destination) {
+	if (isSameOrDescendantPath(destination, resource_path)) {
 		return new Response('Bad Request', { status: 400 });
 	}
 
 	if (destination_exists) {
-		// Delete the destination first
-		let deleteHeaders = new Headers();
-		for (const headerName of INTERNAL_DELETE_FORWARD_HEADERS) {
-			let headerValue = request.headers.get(headerName);
-			if (headerValue !== null) {
-				deleteHeaders.set(headerName, headerValue);
-			}
-		}
-		let deleteResponse = await handle_delete(
-			new Request(new URL(destination_header), {
-				method: 'DELETE',
-				headers: deleteHeaders,
-			}),
-			bucket,
-		);
-		if (!deleteResponse.ok) {
-			return deleteResponse;
-		}
+		const deleteResponse = await deleteOverwriteDestination(request, bucket, destination_header);
+		if (deleteResponse !== null) return deleteResponse;
 	}
 
 	let is_dir = resource?.customMetadata?.resourcetype === '<collection />';
@@ -1327,7 +1434,7 @@ async function handle_move(request: Request, bucket: R2Bucket): Promise<Response
 		switch (depth) {
 			case 'infinity': {
 				let prefix = resource_path + '/';
-				const move = async (object: R2Object) => {
+				const copy = async (object: R2Object) => {
 					let target = destination + '/' + object.key.slice(prefix.length);
 					target = target.endsWith('/') ? target.slice(0, -1) : target;
 					let src = await bucket.get(object.key);
@@ -1336,14 +1443,16 @@ async function handle_move(request: Request, bucket: R2Bucket): Promise<Response
 							httpMetadata: object.httpMetadata,
 							customMetadata: getPreservedCustomMetadata(object.customMetadata),
 						});
-						await bucket.delete(object.key);
 					}
 				};
-				let promise_array = [move(resource)];
+				await copy(resource);
 				for await (let object of listAll(bucket, prefix, true)) {
-					promise_array.push(move(object));
+					await copy(object);
 				}
-				await Promise.all(promise_array);
+				for await (let object of listAll(bucket, prefix, true)) {
+					await bucket.delete(object.key);
+				}
+				await bucket.delete(resource.key);
 				if (destination_exists) {
 					return new Response(null, { status: 204 });
 				} else {
@@ -1379,7 +1488,9 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 		return new Response('Bad Request', { status: 400 });
 	}
 	let { timeout, expiresAt } = parseTimeout(request.headers.get('Timeout'));
-	let body = await request.text();
+	const bodyResult = await readTextBody(request, MAX_LOCK_BODY_BYTES);
+	if (!bodyResult.ok) return new Response('Payload Too Large', { status: 413 });
+	let body = bodyResult.value;
 	// Per WebDAV, an empty LOCK request body indicates a lock refresh operation.
 	let requestedScope: LockDetails['scope'] = /<shared\b/i.test(body) ? 'shared' : 'exclusive';
 	let requestLockTokens = getRequestLockTokens(request);
@@ -1435,6 +1546,9 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 		if (requestedScope === 'shared' && currentLocks.some((lockDetail) => lockDetail.scope === 'exclusive')) {
 			return new Response('Locked', { status: 423 });
 		}
+		if (currentLocks.length >= MAX_LOCKS_PER_RESOURCE) {
+			return new Response('Insufficient Storage', { status: 507 });
+		}
 	}
 	let depth: (typeof VALID_LOCK_DEPTHS)[number];
 	if (existingLock !== undefined && depthHeader === null && body === '') {
@@ -1461,6 +1575,10 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 		existingLock === undefined
 			? [...currentLocks, lockDetails]
 			: currentLocks.map((currentLock) => (currentLock.token === existingLock.token ? lockDetails : currentLock));
+	let updatedMetadata = withLockMetadata(resource.customMetadata, updatedLocks);
+	if (getCustomMetadataSize(updatedMetadata) > MAX_CUSTOM_METADATA_BYTES) {
+		return new Response('Insufficient Storage', { status: 507 });
+	}
 
 	let source = await bucket.get(resource.key);
 	if (source === null) {
@@ -1469,7 +1587,7 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 
 	await bucket.put(resource.key, source.body, {
 		httpMetadata: source.httpMetadata,
-		customMetadata: withLockMetadata(resource.customMetadata, updatedLocks),
+		customMetadata: updatedMetadata,
 	});
 
 	return new Response(
@@ -1544,6 +1662,7 @@ const SUPPORT_METHODS = [
 ];
 
 export async function handleWebDav(request: Request, bucket: R2Bucket): Promise<Response> {
+	if (!hasValidResourcePath(new URL(request.url).pathname)) return new Response('Bad Request', { status: 400 });
 	switch (request.method) {
 		case 'OPTIONS': {
 			return new Response(null, {

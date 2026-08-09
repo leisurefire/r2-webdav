@@ -1,7 +1,6 @@
 import type { BookmarkHub } from '@r2-webdav/shared-types';
-import { api } from '../api/client';
-import { errorMessage, html, refreshIcons, shell, sidebarContext, toast } from '../shell';
-import { locale, t } from '../i18n';
+import { html, refreshIcons, shell, sidebarContext } from '../shell';
+import { locale } from '../i18n';
 import {
 	collapseTreeBranch,
 	emptyStateMarkup,

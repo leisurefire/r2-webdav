@@ -4,7 +4,6 @@ import { errorMessage, pageFromPath, toast } from '../shell';
 import { cacheNotes, cachedNotes, noteCacheKey, persistNotePages } from './cache';
 import {
 	captureNoteSyncSnapshot,
-	discardNoteCommit,
 	noteCommitStates,
 	protectedNoteFieldsSince,
 	queueNoteCommit,
@@ -16,7 +15,6 @@ import { currentSelectedNoteId, replaceNotesSidebar } from './page';
 import { sortNotes } from './sorting';
 import type { NoteChanges } from './outbox';
 import {
-	archiveExpanded,
 	archivedNotesData,
 	noteContentLoaded,
 	noteContentLoading,
@@ -31,7 +29,6 @@ import {
 	noteScopesLoading,
 	notesData,
 	selectedNoteFolderId,
-	setArchiveExpanded,
 	setArchivedNotesData,
 	setNoteFolders,
 	setNoteFoldersLoaded,

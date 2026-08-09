@@ -1,10 +1,16 @@
 import type { Env } from '../env';
+import { readTextBody } from '@r2-webdav/shared-types';
 import { bumpCalendarCtag, calendarKey, listAll, readCalendarMeta, writeCalendarMeta } from '../shared/storage';
 import { escapeXml } from '../shared/http';
 import { parseIcs } from '../shared/ical';
 
 const DAV_METHODS = ['OPTIONS', 'PROPFIND', 'REPORT', 'MKCALENDAR', 'GET', 'HEAD', 'PUT', 'DELETE'];
 const XML_HEADERS = { 'Content-Type': 'application/xml; charset=utf-8' };
+const MAX_XML_BODY_BYTES = 1024 * 1024;
+const MAX_CALENDAR_OBJECTS = 10_000;
+const MAX_CALENDAR_LIST_OBJECTS = 1_000;
+const MAX_REPORT_RESPONSE_BYTES = 8 * 1024 * 1024;
+const encoder = new TextEncoder();
 
 function calendarHref(id: string): string {
 	return `/caldav/default/calendars/${encodeURIComponent(id)}/`;
@@ -76,12 +82,25 @@ async function handlePropfind(
 			'<d:resourcetype><d:collection/></d:resourcetype><d:displayname>Calendars</d:displayname>',
 		);
 		if (depth !== '0') {
-			const objects = await listAll(env.bucket, calendarKey(''));
-			for (const object of objects.filter((item) => item.key.split('/').length === 4 && item.key !== calendarKey(''))) {
-				const id = object.key.split('/').at(-1)!;
-				const props = await calendarProperties(env, id);
-				if (props) responses += propResponse(calendarHref(id), props);
-			}
+			let cursor: string | undefined;
+			let calendarCount = 0;
+			do {
+				const page = await env.bucket.list({
+					prefix: calendarKey(''),
+					delimiter: '/',
+					cursor,
+					include: ['customMetadata'],
+				});
+				for (const object of page.objects) {
+					if (object.key.split('/').length !== 4 || object.key === calendarKey('')) continue;
+					calendarCount += 1;
+					if (calendarCount > MAX_CALENDAR_LIST_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
+					const id = object.key.split('/').at(-1)!;
+					const props = await calendarProperties(env, id);
+					if (props) responses += propResponse(calendarHref(id), props);
+				}
+				cursor = page.truncated ? page.cursor : undefined;
+			} while (cursor);
 		}
 		return multistatus(responses);
 	}
@@ -90,7 +109,9 @@ async function handlePropfind(
 		if (props === null) return new Response('Not Found', { status: 404 });
 		let responses = propResponse(calendarHref(target.calendarId), props);
 		if (depth !== '0') {
-			for (const object of await listAll(env.bucket, `${calendarKey(target.calendarId)}/`)) {
+			const objects = await listAll(env.bucket, `${calendarKey(target.calendarId)}/`, MAX_CALENDAR_OBJECTS + 1);
+			if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
+			for (const object of objects) {
 				if (!object.key.endsWith('.ics')) continue;
 				const fileName = object.key.split('/').at(-1)!;
 				responses += propResponse(
@@ -118,7 +139,14 @@ async function handleReport(
 	request: Request,
 ): Promise<Response> {
 	if (target.type !== 'calendar') return new Response('Method Not Allowed', { status: 405 });
-	const body = await request.text();
+	if ((await env.bucket.head(calendarKey(target.calendarId))) === null)
+		return new Response('Not Found', { status: 404 });
+	const bodyResult = await readTextBody(request, MAX_XML_BODY_BYTES);
+	if (!bodyResult.ok)
+		return new Response(bodyResult.tooLarge ? 'Payload Too Large' : 'Bad Request', {
+			status: bodyResult.tooLarge ? 413 : 400,
+		});
+	const body = bodyResult.value;
 	const hrefs = [...body.matchAll(/<(?:[^:>]+:)?href[^>]*>([^<]+)<\/(?:[^:>]+:)?href>/gi)].map((match) => match[1]);
 	const requestedNames = new Set(
 		hrefs.flatMap((href) => {
@@ -133,8 +161,12 @@ async function handleReport(
 	const parseRange = (value: string) =>
 		Date.parse(value.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3T$4:$5:$6Z'));
 	let responses = '';
-	for (const object of await listAll(env.bucket, `${calendarKey(target.calendarId)}/`)) {
+	let responseBytes = 0;
+	const objects = await listAll(env.bucket, `${calendarKey(target.calendarId)}/`, MAX_CALENDAR_OBJECTS + 1);
+	if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
+	for (const object of objects) {
 		if (!object.key.endsWith('.ics')) continue;
+		if (object.size > MAX_XML_BODY_BYTES) continue;
 		const fileName = object.key.split('/').at(-1)!;
 		if (requestedNames.size > 0 && !requestedNames.has(fileName)) continue;
 		const bodyObject = await env.bucket.get(object.key);
@@ -152,10 +184,16 @@ async function handleReport(
 				continue;
 			}
 		}
-		responses += propResponse(
+		const response = propResponse(
 			`${calendarHref(target.calendarId)}${encodeURIComponent(fileName)}`,
 			`<d:getetag>${escapeXml(object.httpEtag)}</d:getetag><c:calendar-data>${escapeXml(source)}</c:calendar-data>`,
 		);
+		const encodedBytes = encoder.encode(response).byteLength;
+		if (responseBytes + encodedBytes > MAX_REPORT_RESPONSE_BYTES) {
+			return new Response('Insufficient Storage', { status: 507 });
+		}
+		responses += response;
+		responseBytes += encodedBytes;
 	}
 	return multistatus(responses);
 }
@@ -168,6 +206,9 @@ export async function handleCalDav(request: Request, env: Env): Promise<Response
 	const target = route(url.pathname);
 	if (target === null) return new Response('Not Found', { status: 404 });
 	if ('calendarId' in target && !/^[A-Za-z0-9._-]{1,100}$/.test(target.calendarId)) {
+		return new Response('Bad Request', { status: 400 });
+	}
+	if (target.type === 'event' && !/^[A-Za-z0-9._@-]{1,204}\.ics$/.test(target.fileName)) {
 		return new Response('Bad Request', { status: 400 });
 	}
 	if (request.method === 'OPTIONS') {
@@ -202,11 +243,10 @@ export async function handleCalDav(request: Request, env: Env): Promise<Response
 	if (request.method === 'PUT') {
 		if ((await env.bucket.head(calendarKey(target.calendarId))) === null)
 			return new Response('Conflict', { status: 409 });
-		const contentLength = Number(request.headers.get('Content-Length'));
-		if (Number.isFinite(contentLength) && contentLength > 1_048_576)
-			return new Response('Payload Too Large', { status: 413 });
-		const source = await request.text();
-		if (source.length > 1_048_576) return new Response('Payload Too Large', { status: 413 });
+		const body = await readTextBody(request, MAX_XML_BODY_BYTES);
+		if (!body.ok)
+			return new Response(body.tooLarge ? 'Payload Too Large' : 'Bad Request', { status: body.tooLarge ? 413 : 400 });
+		const source = body.value;
 		try {
 			parseIcs(source, target.calendarId);
 		} catch (error) {

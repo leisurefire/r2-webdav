@@ -1,5 +1,8 @@
 import { CALDAV_ROOT, FILE_ROOT } from '../env';
 
+const encoder = new TextEncoder();
+const MAX_FILE_KEY_BYTES = 1024;
+
 export async function ensureStorage(bucket: R2Bucket): Promise<void> {
 	if ((await bucket.head(FILE_ROOT)) === null) {
 		await bucket.put(FILE_ROOT, new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } });
@@ -21,10 +24,21 @@ export async function ensureStorage(bucket: R2Bucket): Promise<void> {
 }
 
 export function normalizePath(value: string | null): string | null {
-	if (value === null || value.includes('\0') || value.includes('\\')) return null;
+	if (value === null || value.length > 4_096 || value.includes('\0') || value.includes('\\')) return null;
 	const path = value.trim().replace(/^\/+|\/+$/g, '');
 	const segments = path === '' ? [] : path.split('/');
-	if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
+	if (
+		segments.some(
+			(segment) =>
+				segment === '' ||
+				segment === '.' ||
+				segment === '..' ||
+				segment.length > 255 ||
+				encoder.encode(segment).byteLength > 255,
+		) ||
+		encoder.encode(path === '' ? FILE_ROOT : `${FILE_ROOT}/${path}`).byteLength > MAX_FILE_KEY_BYTES
+	)
+		return null;
 	return segments.join('/');
 }
 
@@ -47,7 +61,14 @@ export async function readCalendarMeta(bucket: R2Bucket, calendarId: string): Pr
 	const object = await bucket.get(calendarKey(calendarId, '.meta.json'));
 	if (object === null) return null;
 	try {
-		return JSON.parse(await object.text()) as CalendarMeta;
+		const value = JSON.parse(await object.text()) as Partial<CalendarMeta>;
+		return typeof value.displayName === 'string' && typeof value.color === 'string' && typeof value.ctag === 'string'
+			? {
+					displayName: value.displayName.slice(0, 200),
+					color: value.color.slice(0, 50),
+					ctag: value.ctag.slice(0, 100),
+				}
+			: null;
 	} catch {
 		return null;
 	}
@@ -76,7 +97,7 @@ export async function bumpCalendarCtag(bucket: R2Bucket, calendarId: string): Pr
 	return ctag;
 }
 
-export async function listAll(bucket: R2Bucket, prefix: string): Promise<R2Object[]> {
+export async function listAll(bucket: R2Bucket, prefix: string, limit = Number.POSITIVE_INFINITY): Promise<R2Object[]> {
 	const result: R2Object[] = [];
 	let cursor: string | undefined;
 	do {
@@ -86,6 +107,7 @@ export async function listAll(bucket: R2Bucket, prefix: string): Promise<R2Objec
 			include: ['httpMetadata', 'customMetadata'],
 		});
 		result.push(...page.objects);
+		if (result.length >= limit) return result.slice(0, limit);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	return result;

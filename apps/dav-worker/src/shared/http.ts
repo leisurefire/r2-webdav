@@ -4,6 +4,7 @@ export function jsonData<T>(data: T, init: ResponseInit = {}): Response {
 	const body: ApiSuccess<T> = { ok: true, data };
 	const headers = new Headers(init.headers);
 	headers.set('Content-Type', 'application/json; charset=utf-8');
+	headers.set('Cache-Control', 'no-store');
 	return new Response(JSON.stringify(body), { ...init, headers });
 }
 
@@ -11,13 +12,15 @@ export function jsonError(code: ApiErrorCode, message: string, status = 400): Re
 	const body: ApiFailure = { ok: false, error: { code, message } };
 	return new Response(JSON.stringify(body), {
 		status,
-		headers: { 'Content-Type': 'application/json; charset=utf-8' },
+		headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 	});
 }
 
 export function errorFromStatus(status: number, fallback: string): Response {
 	const errors: Record<number, [ApiErrorCode, string]> = {
 		400: ['BAD_REQUEST', fallback],
+		413: ['PAYLOAD_TOO_LARGE', 'Request body is too large'],
+		429: ['RATE_LIMITED', 'Too many requests'],
 		401: ['UNAUTHORIZED', 'Authentication required'],
 		403: ['FORBIDDEN', fallback],
 		404: ['NOT_FOUND', fallback],

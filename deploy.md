@@ -67,7 +67,7 @@ npx wrangler secret put PASSWORD
 
 - `USERNAME`：WebDAV、CalDAV 和网页管理端的固定用户名。
 - `PASSWORD`：使用足够长的独立密码，不要复用 Cloudflare 密码。
-  登录后会生成随机会话令牌，其哈希保存在 D1。旧部署中的 `JWT_SECRET` 可以保留，但新会话不再依赖它。
+  登录后会生成随机会话令牌，其哈希保存在 D1。
 
 ## 4. 配置 D1 数据库
 
@@ -281,7 +281,6 @@ Worker 的 D1、R2 和普通变量由 `apps/dav-worker/wrangler.toml` 提供。�
 
 - `USERNAME`
 - `PASSWORD`
-- `JWT_SECRET`（为兼容旧部署可以保留）
 
 Cloudflare 原生 Builds 不需要在 GitHub 中保存 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID`。Build command 只做无副作用的类型检查，Deploy command 交给 Wrangler 完成打包和发布。不要在自动 Build command 中执行 D1 migration：远程迁移可能等待确认或 Cloudflare API 响应，使构建长时间停住。首次部署以及新增 migration 后，按第 4 节从本地显式执行一次 migration，再触发自动部署。
 

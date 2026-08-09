@@ -1,9 +1,9 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
-import { cacheNotes, persistNotePages } from './cache';
-import { noteOutbox, persistNoteOutbox, type NoteChanges, type StoredNoteMutation } from './outbox';
-import { notesData, archivedNotesData, noteFolders } from './store';
+import { persistNotePages } from './cache';
+import { noteOutbox, persistNoteOutbox, type NoteChanges } from './outbox';
+import { notesData } from './store';
 import { sortNotes } from './sorting';
 import { paintNoteSaveStatus, type NoteSaveState } from './status';
 import type { NoteSyncField, ProtectedNoteFields } from './sync';
@@ -112,8 +112,6 @@ export function protectedNoteFieldsSince(snapshot: NoteSyncSnapshot): ProtectedN
 }
 
 let pendingNoteNetworkOps = 0;
-let notesTreeScrollTop = 0;
-
 export function trackNoteNetworkOp<T>(work: Promise<T>): Promise<T> {
 	pendingNoteNetworkOps += 1;
 	return work.finally(() => {

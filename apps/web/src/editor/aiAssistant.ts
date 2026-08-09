@@ -10,7 +10,7 @@ import { markdownMarkerCoverage } from './markdownFormatting';
 import { normalizeAiMarkdown, splitAiTitle, splitRewriteSummary } from './aiParsing';
 import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
-import { iconButtonMarkup } from '../ui/markup';
+import { html, iconButtonMarkup } from '../ui/markup';
 
 export {
 	applyChatEditPatches,
@@ -169,7 +169,7 @@ export function bindMarkdownAiAssistant(
 			<div class="ai-result" data-ai-result hidden></div>
 			<footer class="ai-panel-actions" data-ai-actions hidden>
 				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('重新编辑要求', 'Edit request'), attributes: { 'data-ai-edit': true } })}
-				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('回撤更改', 'Revert change'), attributes: { 'data-ai-revert': true, hidden: true } })}
+				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert change'), attributes: { 'data-ai-revert': true, hidden: true } })}
 				<button class="button" type="button" data-ai-insert-below hidden title="${t('保留原文并在下方插入 AI 结果', 'Keep the selection and insert the AI result below')}">${t('在下面插入', 'Insert below')}</button>
 				${iconButtonMarkup({ icon: 'message-circle', label: t('在侧栏中打开对话', 'Open conversation in sidebar'), attributes: { 'data-ai-open-chat': true, hidden: true } })}
 				<span class="toolbar-spacer"></span>
@@ -416,7 +416,7 @@ export function bindMarkdownAiAssistant(
 							kind: segment.kind,
 						})),
 					);
-					resultNode.innerHTML = `<div class="ai-review-note">${note || t('已按照你的要求完成修改，请查看。', 'Edits applied as requested.')}</div>`;
+					resultNode.innerHTML = `<div class="ai-review-note">${html(note || t('已按照你的要求完成修改，请查看。', 'Edits applied as requested.'))}</div>`;
 				} else {
 					showResult(result);
 				}
@@ -585,7 +585,7 @@ export function bindMarkdownAiAssistant(
 				onError(
 					new Error(
 						t(
-							'当前内容已被手动修改，无法安全回撤。',
+							'当前内容已被手动修改，无法安全撤销。',
 							'The note changed after this edit, so it cannot be safely reverted.',
 						),
 					),
@@ -601,7 +601,7 @@ export function bindMarkdownAiAssistant(
 				? { ...spaceSession.latestChange, status: 'reverted', updatedAt: new Date().toISOString() }
 				: null;
 			updateSpaceChange(spaceChange);
-			resultNode.innerHTML = `<div class="ai-review-note">${t('更改已回撤', 'Change reverted')}</div>`;
+			resultNode.innerHTML = `<div class="ai-review-note">${t('更改已撤销', 'Change reverted')}</div>`;
 			review = null;
 			revertButton.hidden = true;
 			mainButton.disabled = true;
@@ -816,7 +816,7 @@ export function bindMarkdownAiAssistant(
 	const emptyPrompt = document.createElement('button');
 	emptyPrompt.type = 'button';
 	emptyPrompt.className = 'ai-empty-prompt';
-	emptyPrompt.innerHTML = `<i data-lucide="sparkles"></i><span>${t('开始创作', 'Start writing')}</span><span class="ai-empty-shortcut">${t('，或者按下空格键来唤起AI输入框', ', or press Space to ask AI')}</span>`;
+	emptyPrompt.innerHTML = `<i data-lucide="sparkles"></i><span>${t('开始创作', 'Start writing')}</span><span class="ai-empty-shortcut">${t('，或按空格键唤起 AI 输入框', ', or press Space to ask AI')}</span>`;
 	host.append(emptyPrompt);
 	paintIcons(emptyPrompt);
 	syncEmptyPrompt = () => emptyPrompt.classList.toggle('visible', view.state.doc.length === 0 && !panel);

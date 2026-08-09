@@ -1,4 +1,14 @@
-import type { ApiErrorCode, ApiResponse, Note, NoteFolder, NotePage } from '@r2-webdav/shared-types';
+import {
+	isRecord,
+	isSessionToken,
+	isUuid,
+	readJsonBody,
+	type ApiErrorCode,
+	type ApiResponse,
+	type Note,
+	type NoteFolder,
+	type NotePage,
+} from '@r2-webdav/shared-types';
 
 interface Env {
 	NOTES_DB: D1Database;
@@ -26,9 +36,19 @@ interface FolderRow {
 }
 
 const encoder = new TextEncoder();
+const MAX_NOTE_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_METADATA_BODY_BYTES = 32 * 1024;
 
 function json<T>(payload: ApiResponse<T>, status = 200): Response {
-	return Response.json(payload, { status, headers: { 'Cache-Control': 'no-store' } });
+	return Response.json(payload, {
+		status,
+		headers: {
+			'Cache-Control': 'no-store',
+			'X-Content-Type-Options': 'nosniff',
+			'Referrer-Policy': 'no-referrer',
+			'X-Frame-Options': 'DENY',
+		},
+	});
 }
 
 function error(code: ApiErrorCode, message: string, status: number): Response {
@@ -39,19 +59,43 @@ function data<T>(value: T, status = 200): Response {
 	return json({ ok: true, data: value }, status);
 }
 
-async function readJson<T>(request: Request): Promise<T | null> {
-	try {
-		return (await request.json()) as T;
-	} catch {
-		return null;
+async function readObjectBody(request: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
+	if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+		return error('BAD_REQUEST', 'Content-Type must be application/json', 415);
 	}
+	const result = await readJsonBody(request, maxBytes);
+	if (!result.ok) {
+		return result.tooLarge
+			? error('PAYLOAD_TOO_LARGE', 'Request body is too large', 413)
+			: error('BAD_REQUEST', 'Request body must be valid JSON', 400);
+	}
+	return isRecord(result.value) ? result.value : error('BAD_REQUEST', 'Request body must be a JSON object', 400);
+}
+
+function cookieMutationAllowed(request: Request): boolean {
+	if (
+		['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
+		request.headers.get('Authorization')?.startsWith('Bearer ')
+	)
+		return true;
+	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
+	return request.headers.get('Origin') === new URL(request.url).origin;
 }
 
 function requestToken(request: Request): string | null {
 	const bearer = request.headers.get('Authorization');
-	if (bearer?.startsWith('Bearer ')) return bearer.slice(7);
+	if (bearer?.startsWith('Bearer ')) {
+		const token = bearer.slice(7);
+		return isSessionToken(token) ? token : null;
+	}
 	const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
-	return cookie ? decodeURIComponent(cookie[1]) : null;
+	if (!cookie) return null;
+	try {
+		const token = decodeURIComponent(cookie[1]);
+		return isSessionToken(token) ? token : null;
+	} catch {
+		return null;
+	}
 }
 
 async function tokenHash(token: string): Promise<string> {
@@ -65,7 +109,8 @@ async function userId(request: Request, env: Env): Promise<string | null> {
 	const row = await env.NOTES_DB.prepare('SELECT user_id, expires_at FROM r2_webdav_sessions WHERE token_hash = ?')
 		.bind(await tokenHash(token))
 		.first<{ user_id: string; expires_at: string }>();
-	if (!row || Date.parse(row.expires_at) <= Date.now()) return null;
+	const expiresAt = row ? Date.parse(row.expires_at) : Number.NaN;
+	if (!row || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
 	return row.user_id;
 }
 
@@ -107,6 +152,7 @@ async function validFolderParent(env: Env, owner: string, folderId: string, pare
 	const visited = new Set([folderId]);
 	let currentId: string | null = parentId;
 	while (currentId) {
+		if (visited.size > 100) return false;
 		if (visited.has(currentId)) return false;
 		visited.add(currentId);
 		const current: { parent_id: string | null } | null = await env.NOTES_DB.prepare(
@@ -142,14 +188,19 @@ async function siblingFolderExists(
 
 async function listNotes(request: Request, env: Env, owner: string): Promise<Response> {
 	const url = new URL(request.url);
-	const page = Math.max(1, Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1);
-	const pageSize = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '20', 10) || 20));
+	const pageParam = url.searchParams.get('page') ?? '1';
+	const limitParam = url.searchParams.get('limit') ?? '20';
+	if (!/^\d{1,7}$/.test(pageParam) || !/^\d{1,3}$/.test(limitParam)) {
+		return error('BAD_REQUEST', 'Invalid pagination parameters', 400);
+	}
+	const page = Math.max(1, Math.min(1_000_000, Number.parseInt(pageParam, 10)));
+	const pageSize = Math.min(50, Math.max(1, Number.parseInt(limitParam, 10)));
 	const archived = url.searchParams.get('archived') === '1' ? 1 : 0;
 	// content=0|false|meta returns index rows without bodies for tree loading.
 	const contentParam = (url.searchParams.get('content') ?? '1').toLowerCase();
 	const includeContent = !(contentParam === '0' || contentParam === 'false' || contentParam === 'meta');
 	const folderFilter = url.searchParams.get('folder');
-	if (folderFilter && folderFilter !== 'root' && !/^[0-9a-f-]{36}$/i.test(folderFilter)) {
+	if (folderFilter && folderFilter !== 'root' && !isUuid(folderFilter)) {
 		return error('BAD_REQUEST', 'Invalid folder ID', 400);
 	}
 	const offset = (page - 1) * pageSize;
@@ -196,24 +247,35 @@ async function getNote(env: Env, owner: string, id: string): Promise<Response> {
 }
 
 async function createNote(request: Request, env: Env, owner: string): Promise<Response> {
-	const input = await readJson<{ id?: string; title?: string; content?: string; folderId?: string }>(request);
-	if (!input) return error('BAD_REQUEST', 'Invalid note body', 400);
+	const input = await readObjectBody(request, MAX_NOTE_BODY_BYTES);
+	if (input instanceof Response) return input;
+	if (input.title !== undefined && typeof input.title !== 'string')
+		return error('BAD_REQUEST', 'Invalid note title', 400);
+	if (input.content !== undefined && typeof input.content !== 'string')
+		return error('BAD_REQUEST', 'Invalid note content', 400);
+	if (input.folderId !== undefined && typeof input.folderId !== 'string')
+		return error('BAD_REQUEST', 'Invalid folder ID', 400);
+	if (input.id !== undefined && !isUuid(input.id)) return error('BAD_REQUEST', 'Invalid note ID', 400);
 	const title = input.title?.trim() || 'Untitled note';
 	if (title.length > 200) return error('BAD_REQUEST', 'Note title is too long', 400);
 	const folderId = input.folderId ?? null;
-	if (folderId && (!/^[0-9a-f-]{36}$/i.test(folderId) || !(await folderExists(env, owner, folderId)))) {
+	if (folderId && (!isUuid(folderId) || !(await folderExists(env, owner, folderId)))) {
 		return error('BAD_REQUEST', 'Folder not found', 400);
 	}
 	// Prefer a client-generated UUID so the UI can open the note before the network returns.
-	const id = input.id && /^[0-9a-f-]{36}$/i.test(input.id) ? input.id.toLowerCase() : crypto.randomUUID();
+	const id = input.id ? input.id.toLowerCase() : crypto.randomUUID();
 	const now = new Date().toISOString();
-	await env.NOTES_DB.prepare(
-		`INSERT INTO r2_webdav_notes
+	try {
+		await env.NOTES_DB.prepare(
+			`INSERT INTO r2_webdav_notes
 			 (id, user_id, title, content, is_pinned, is_archived, created_at, updated_at, accessed_at, folder_id)
 			 VALUES (?, ?, ?, ?, 0, 0, ?, ?, ?, ?)`,
-	)
-		.bind(id, owner, title, input.content ?? '', now, now, now, folderId)
-		.run();
+		)
+			.bind(id, owner, title, input.content ?? '', now, now, now, folderId)
+			.run();
+	} catch {
+		return error('CONFLICT', 'A note with this ID already exists', 409);
+	}
 	return data(
 		{
 			id,
@@ -231,14 +293,18 @@ async function createNote(request: Request, env: Env, owner: string): Promise<Re
 }
 
 async function updateNote(request: Request, env: Env, owner: string, id: string): Promise<Response> {
-	const input = await readJson<{
-		title?: string;
-		content?: string;
-		pinned?: boolean;
-		archived?: boolean;
-		folderId?: string | null;
-	}>(request);
-	if (!input) return error('BAD_REQUEST', 'Invalid note body', 400);
+	const input = await readObjectBody(request, MAX_NOTE_BODY_BYTES);
+	if (input instanceof Response) return input;
+	if (input.title !== undefined && typeof input.title !== 'string')
+		return error('BAD_REQUEST', 'Invalid note title', 400);
+	if (input.content !== undefined && typeof input.content !== 'string')
+		return error('BAD_REQUEST', 'Invalid note content', 400);
+	if (input.pinned !== undefined && typeof input.pinned !== 'boolean')
+		return error('BAD_REQUEST', 'Invalid pinned value', 400);
+	if (input.archived !== undefined && typeof input.archived !== 'boolean')
+		return error('BAD_REQUEST', 'Invalid archived value', 400);
+	if (input.folderId !== undefined && input.folderId !== null && typeof input.folderId !== 'string')
+		return error('BAD_REQUEST', 'Invalid folder ID', 400);
 	if (input.title !== undefined && (!input.title.trim() || input.title.trim().length > 200)) {
 		return error('BAD_REQUEST', 'A title between 1 and 200 characters is required', 400);
 	}
@@ -261,10 +327,7 @@ async function updateNote(request: Request, env: Env, owner: string, id: string)
 		values.push(input.archived ? 1 : 0);
 	}
 	if (input.folderId !== undefined) {
-		if (
-			input.folderId &&
-			(!/^[0-9a-f-]{36}$/i.test(input.folderId) || !(await folderExists(env, owner, input.folderId)))
-		) {
+		if (input.folderId && (!isUuid(input.folderId) || !(await folderExists(env, owner, input.folderId)))) {
 			return error('BAD_REQUEST', 'Folder not found', 400);
 		}
 		updates.push('folder_id = ?');
@@ -309,12 +372,16 @@ async function listFolders(env: Env, owner: string): Promise<Response> {
 }
 
 async function createFolder(request: Request, env: Env, owner: string): Promise<Response> {
-	const input = await readJson<{ name?: string; parentId?: string | null }>(request);
-	const name = input?.name?.trim() ?? '';
-	const parentId = input?.parentId ?? null;
+	const input = await readObjectBody(request, MAX_METADATA_BODY_BYTES);
+	if (input instanceof Response) return input;
+	if (typeof input.name !== 'string') return error('BAD_REQUEST', 'Invalid folder name', 400);
+	if (input.parentId !== undefined && input.parentId !== null && typeof input.parentId !== 'string')
+		return error('BAD_REQUEST', 'Invalid parent folder ID', 400);
+	const name = input.name.replace(/\s+/g, ' ').trim();
+	const parentId = input.parentId ?? null;
 	if (!name || name.length > 100)
 		return error('BAD_REQUEST', 'A folder name between 1 and 100 characters is required', 400);
-	if (parentId && !/^[0-9a-f-]{36}$/i.test(parentId)) return error('BAD_REQUEST', 'Invalid parent folder ID', 400);
+	if (parentId && !isUuid(parentId)) return error('BAD_REQUEST', 'Invalid parent folder ID', 400);
 	const id = crypto.randomUUID();
 	if (!(await validFolderParent(env, owner, id, parentId))) return error('BAD_REQUEST', 'Parent folder not found', 400);
 	if (await siblingFolderExists(env, owner, name, parentId)) {
@@ -334,11 +401,16 @@ async function createFolder(request: Request, env: Env, owner: string): Promise<
 }
 
 async function renameFolder(request: Request, env: Env, owner: string, id: string): Promise<Response> {
-	const input = await readJson<{ name?: string; parentId?: string | null }>(request);
-	if (!input || (input.name === undefined && input.parentId === undefined)) {
+	const input = await readObjectBody(request, MAX_METADATA_BODY_BYTES);
+	if (input instanceof Response) return input;
+	if (input.name === undefined && input.parentId === undefined) {
 		return error('BAD_REQUEST', 'No folder changes supplied', 400);
 	}
-	if (input.parentId && !/^[0-9a-f-]{36}$/i.test(input.parentId)) {
+	if (input.name !== undefined && typeof input.name !== 'string')
+		return error('BAD_REQUEST', 'Invalid folder name', 400);
+	if (input.parentId !== undefined && input.parentId !== null && typeof input.parentId !== 'string')
+		return error('BAD_REQUEST', 'Invalid parent folder ID', 400);
+	if (input.parentId && !isUuid(input.parentId)) {
 		return error('BAD_REQUEST', 'Invalid parent folder ID', 400);
 	}
 	const current = await env.NOTES_DB.prepare(
@@ -347,7 +419,7 @@ async function renameFolder(request: Request, env: Env, owner: string, id: strin
 		.bind(id, owner)
 		.first<Pick<FolderRow, 'id' | 'name' | 'parent_id'>>();
 	if (!current) return error('NOT_FOUND', 'Folder not found', 404);
-	const name = input.name === undefined ? current.name : input.name.trim();
+	const name = input.name === undefined ? current.name : input.name.replace(/\s+/g, ' ').trim();
 	const parentId = input.parentId === undefined ? current.parent_id : input.parentId;
 	if (!name || name.length > 100)
 		return error('BAD_REQUEST', 'A folder name between 1 and 100 characters is required', 400);
@@ -388,6 +460,20 @@ async function deleteFolder(env: Env, owner: string, id: string): Promise<Respon
 		.first<{ parent_id: string | null }>();
 	if (!existing) return error('NOT_FOUND', 'Folder not found', 404);
 	const now = new Date().toISOString();
+	const conflictingChild = await env.NOTES_DB.prepare(
+		`SELECT child.id FROM r2_webdav_note_folders child
+		 JOIN r2_webdav_note_folders sibling
+		   ON sibling.user_id = child.user_id
+		   AND sibling.parent_id IS ?
+		   AND sibling.name = child.name COLLATE NOCASE
+		   AND sibling.id != child.id
+		 WHERE child.user_id = ? AND child.parent_id = ? LIMIT 1`,
+	)
+		.bind(existing.parent_id, owner, id)
+		.first();
+	if (conflictingChild) {
+		return error('CONFLICT', 'Move or rename conflicting subfolders before deleting this folder', 409);
+	}
 	// Reparent notes/subfolders one level up, then drop the folder. Touch updated_at so
 	// recently dissolved notes can still surface in recency-ordered indexes.
 	await env.NOTES_DB.batch([
@@ -414,20 +500,25 @@ async function deleteNote(env: Env, owner: string, id: string): Promise<Response
 
 export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
 	try {
+		if (!cookieMutationAllowed(request)) return error('FORBIDDEN', 'Request origin is not allowed', 403);
 		const owner = await userId(request, env);
 		if (!owner) return error('UNAUTHORIZED', 'Authentication required', 401);
-		const rawId = Array.isArray(params.id) ? params.id : typeof params.id === 'string' ? params.id.split('/') : [];
+		const rawId = (
+			Array.isArray(params.id) ? params.id : typeof params.id === 'string' ? params.id.split('/') : []
+		).filter(Boolean);
 		if (rawId[0] === 'folders') {
+			if (rawId.length > 2) return error('NOT_FOUND', 'Folder endpoint not found', 404);
 			const folderId = rawId[1];
-			if (folderId && !/^[0-9a-f-]{36}$/i.test(folderId)) return error('BAD_REQUEST', 'Invalid folder ID', 400);
+			if (folderId && !isUuid(folderId)) return error('BAD_REQUEST', 'Invalid folder ID', 400);
 			if (!folderId && request.method === 'GET') return listFolders(env, owner);
 			if (!folderId && request.method === 'POST') return createFolder(request, env, owner);
 			if (folderId && request.method === 'PATCH') return renameFolder(request, env, owner, folderId);
 			if (folderId && request.method === 'DELETE') return deleteFolder(env, owner, folderId);
 			return error('NOT_FOUND', 'Folder endpoint not found', 404);
 		}
+		if (rawId.length > 1) return error('NOT_FOUND', 'Notes endpoint not found', 404);
 		const id = rawId[0] || null;
-		if (id && !/^[0-9a-f-]{36}$/i.test(id)) return error('BAD_REQUEST', 'Invalid note ID', 400);
+		if (id && !isUuid(id)) return error('BAD_REQUEST', 'Invalid note ID', 400);
 		if (!id && request.method === 'GET') return listNotes(request, env, owner);
 		if (!id && request.method === 'POST') return createNote(request, env, owner);
 		if (id && request.method === 'GET') return getNote(env, owner, id);

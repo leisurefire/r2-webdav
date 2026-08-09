@@ -93,7 +93,7 @@ export class InlineMathWidget extends SourceWidget {
 	eq(other: InlineMathWidget): boolean {
 		return this.expression === other.expression && this.from === other.from && this.to === other.to;
 	}
-	toDOM(view: EditorView): HTMLElement {
+	toDOM(): HTMLElement {
 		const node = document.createElement('span');
 		node.className = 'cm-live-inline-block cm-live-inline-math';
 		try {
@@ -118,7 +118,7 @@ export class InlineMarkdownWidget extends SourceWidget {
 	eq(other: InlineMarkdownWidget): boolean {
 		return this.source === other.source && this.from === other.from && this.to === other.to && this.kind === other.kind;
 	}
-	toDOM(view: EditorView): HTMLElement {
+	toDOM(): HTMLElement {
 		const node = document.createElement('span');
 		node.className = `cm-live-inline-block cm-live-inline-${this.kind}`;
 		node.innerHTML = renderMarkdownInline(this.source);
@@ -216,7 +216,7 @@ export class ImageWidget extends SourceWidget {
 	eq(other: ImageWidget): boolean {
 		return this.source === other.source && this.from === other.from && this.to === other.to;
 	}
-	toDOM(view: EditorView): HTMLElement {
+	toDOM(): HTMLElement {
 		const container = document.createElement('span');
 		container.innerHTML = renderMarkdownInline(this.source);
 		const image = container.querySelector('img');
@@ -245,7 +245,7 @@ export class ListMarkerWidget extends SourceWidget {
 	eq(other: ListMarkerWidget): boolean {
 		return this.marker === other.marker && this.from === other.from && this.to === other.to;
 	}
-	toDOM(view: EditorView): HTMLElement {
+	toDOM(): HTMLElement {
 		const node = document.createElement('span');
 		node.className = 'cm-live-list-marker';
 		node.textContent = /^\d/.test(this.marker) ? this.marker : '•';

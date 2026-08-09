@@ -41,10 +41,6 @@ export function geometricSourcePosition(source: string, x: number, y: number, re
 	return offset + Math.round(xRatio * lines[lineIndex].length);
 }
 
-function hasInteractiveTarget(target: EventTarget | null): boolean {
-	return target instanceof Element && !!target.closest('a,button,input,textarea,select,summary');
-}
-
 type DOMCaret = { offsetNode: Node; offset: number };
 
 function domCaretAtPoint(x: number, y: number): DOMCaret | null {

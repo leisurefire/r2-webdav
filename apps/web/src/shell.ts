@@ -149,7 +149,7 @@ export function errorMessage(error: unknown): string {
 		/failed to fetch|network request failed|networkerror|load failed/i.test(message)
 	) {
 		return locale === 'zh'
-			? '网络请求失败，请检查网络后重试（文件/日历服务跨域访问在弱网下更容易失败）。'
+			? '网络请求失败，请检查网络连接后重试。'
 			: 'Network request failed. Check your connection and try again.';
 	}
 	return message;
@@ -281,7 +281,11 @@ document.addEventListener('keydown', (event) => {
 	if (event.key === 'Escape') closeActionMenus();
 });
 
-export function confirmAction(title: string, message: string, confirmLabel = 'Delete'): Promise<boolean> {
+export function confirmAction(
+	title: string,
+	message: string,
+	confirmLabel = locale === 'zh' ? '删除' : 'Delete',
+): Promise<boolean> {
 	return openConfirmDialog(title, message, confirmLabel, locale === 'zh' ? '取消' : 'Cancel');
 }
 

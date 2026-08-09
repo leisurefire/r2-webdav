@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { Lunar } from 'lunar-typescript';
 import { onRequest as handleNotes } from '../../web/functions/api/v1/notes/[[id]]';
+import { verifyCredentials } from '../src/auth';
+import type { Env } from '../src/env';
 
 const basic = `Basic ${btoa('test-user:test-password')}`;
 
@@ -18,7 +20,7 @@ async function clearState(): Promise<void> {
 	await clearBucket();
 	try {
 		await env.NOTES_DB.exec(
-			'DELETE FROM r2_webdav_sessions; DELETE FROM r2_webdav_notes; DELETE FROM r2_webdav_note_folders;',
+			'DELETE FROM r2_webdav_sessions; DELETE FROM r2_webdav_notes; DELETE FROM r2_webdav_note_folders; DELETE FROM r2_webdav_login_attempts;',
 		);
 	} catch {
 		// The first login initializes the local D1 schema.
@@ -80,6 +82,54 @@ describe('authentication and file API', () => {
 		});
 		expect(bad.status).toBe(401);
 		expect(await login()).toMatch(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]+$/);
+		expect(verifyCredentials('', '', { USERNAME: '', PASSWORD: '' } as Env)).toBe(false);
+		expect(verifyCredentials('test-user', 'test-password', { USERNAME: '', PASSWORD: '' } as Env)).toBe(false);
+	});
+
+	it('rate-limits repeated login failures without storing the client address directly', async () => {
+		let response: Response | undefined;
+		for (let attempt = 0; attempt < 5; attempt += 1) {
+			response = await SELF.fetch('https://dav.example.com/api/v1/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.7' },
+				body: JSON.stringify({ username: 'test-user', password: 'wrong' }),
+			});
+		}
+		expect(response?.status).toBe(429);
+		expect(Number(response?.headers.get('Retry-After'))).toBeGreaterThan(0);
+		const stored = await env.NOTES_DB.prepare('SELECT key_hash FROM r2_webdav_login_attempts').first<{
+			key_hash: string;
+		}>();
+		expect(stored?.key_hash).toMatch(/^[0-9a-f]{64}$/);
+		expect(stored?.key_hash).not.toContain('203.0.113.7');
+	});
+
+	it('rejects cross-site cookie mutations while allowing bearer-token API clients', async () => {
+		const loginResponse = await SELF.fetch('https://dav.example.com/api/v1/auth/login', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ username: 'test-user', password: 'test-password' }),
+		});
+		const cookie = loginResponse.headers.get('Set-Cookie')!.split(';', 1)[0];
+		const loginPayload = await loginResponse.json<{ ok: true; data: { token: string } }>();
+		const rejected = await SELF.fetch('https://dav.example.com/api/v1/fs/mkdir', {
+			method: 'POST',
+			headers: {
+				Authorization: basic,
+				Cookie: cookie,
+				'Content-Type': 'application/json',
+				Origin: 'https://evil.example',
+			},
+			body: JSON.stringify({ path: 'blocked' }),
+		});
+		expect(rejected.status).toBe(403);
+		expect(await env.bucket.head('fs/default/blocked')).toBeNull();
+		const accepted = await SELF.fetch('https://dav.example.com/api/v1/fs/mkdir', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${loginPayload.data.token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ path: 'bearer-client' }),
+		});
+		expect(accepted.status).toBe(201);
 	});
 
 	it('creates, uploads, lists, moves and deletes through shared DAV behavior', async () => {
@@ -117,6 +167,22 @@ describe('authentication and file API', () => {
 		});
 		expect(removed.status).toBe(200);
 		expect(await env.bucket.head('fs/default/docs/renamed.txt')).toBeNull();
+	});
+
+	it('forces uploaded content to download in a sandbox and returns correct range metadata', async () => {
+		const token = await login();
+		const authorization = { Authorization: `Bearer ${token}` };
+		await env.bucket.put('fs/default/page.html', '<script>document.cookie</script>', {
+			httpMetadata: { contentType: 'text/html', contentDisposition: 'inline' },
+		});
+		const response = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
+			headers: { ...authorization, Range: 'bytes=0-7' },
+		});
+		expect(response.status).toBe(206);
+		expect(response.headers.get('Content-Length')).toBe('8');
+		expect(response.headers.get('Content-Disposition')).toContain('attachment');
+		expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
+		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
 	});
 
 	it('reads bookmarkhub.json from the WebDAV root through the authenticated API', async () => {
@@ -210,6 +276,28 @@ describe('authentication and file API', () => {
 		expect((await pagesNotes(token, `/${created.data.id}`, { method: 'DELETE' })).status).toBe(200);
 	});
 
+	it('rejects malformed and oversized note mutations with client errors', async () => {
+		const token = await login();
+		const invalidType = await pagesNotes(token, '', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ title: 42 }),
+		});
+		expect(invalidType.status).toBe(400);
+		const invalidId = await pagesNotes(token, '', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ id: '------------------------------------', title: 'Invalid' }),
+		});
+		expect(invalidId.status).toBe(400);
+		const oversized = await pagesNotes(token, '', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ title: 'Large', content: 'x'.repeat(2 * 1024 * 1024) }),
+		});
+		expect(oversized.status).toBe(413);
+	});
+
 	it('persists note folders and moves notes between folders', async () => {
 		const token = await login();
 		const headers = { 'Content-Type': 'application/json' };
@@ -265,6 +353,41 @@ describe('authentication and file API', () => {
 		).toBe(1);
 	});
 
+	it('allows the same folder name under different parents but not among siblings', async () => {
+		const token = await login();
+		const headers = { 'Content-Type': 'application/json' };
+		const parentResponse = await pagesNotes(token, '/folders', {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({ name: 'Parent' }),
+		});
+		const parent = await parentResponse.json<{ ok: true; data: { id: string } }>();
+		expect(
+			await pagesNotes(token, '/folders', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ name: 'Shared' }),
+			}).then((response) => response.status),
+		).toBe(201);
+		expect(
+			await pagesNotes(token, '/folders', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ name: 'Shared', parentId: parent.data.id }),
+			}).then((response) => response.status),
+		).toBe(201);
+		expect(
+			await pagesNotes(token, '/folders', {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({ name: ' shared ' }),
+			}).then((response) => response.status),
+		).toBe(409);
+		expect(
+			await pagesNotes(token, `/folders/${parent.data.id}`, { method: 'DELETE' }).then((response) => response.status),
+		).toBe(409);
+	});
+
 	it('lists meta-only indexes, reads a note body, and reparents notes when dissolving a folder', async () => {
 		const token = await login();
 		const headers = { 'Content-Type': 'application/json' };
@@ -313,6 +436,21 @@ describe('authentication and file API', () => {
 });
 
 describe('DAV protocols', () => {
+	it('rejects ambiguous encoded paths and XML entity declarations', async () => {
+		const encodedPath = await SELF.fetch('https://dav.example.com/safe%2Fescape.txt', {
+			method: 'PUT',
+			headers: { Authorization: basic },
+			body: 'blocked',
+		});
+		expect(encodedPath.status).toBe(400);
+		const xml = await SELF.fetch('https://dav.example.com/', {
+			method: 'PROPFIND',
+			headers: { Authorization: basic, Depth: '0', 'Content-Type': 'application/xml' },
+			body: '<!DOCTYPE x [<!ENTITY e "boom">]><propfind xmlns="DAV:"><allprop/></propfind>',
+		});
+		expect(xml.status).toBe(400);
+	});
+
 	it('keeps WebDAV paths external while storing under the single-user prefix', async () => {
 		await SELF.fetch('https://dav.example.com/', { headers: { Authorization: basic } });
 		const put = await SELF.fetch('https://dav.example.com/readme.txt', {
@@ -331,6 +469,36 @@ describe('DAV protocols', () => {
 		const xml = await propfind.text();
 		expect(xml).toContain('<href>/readme.txt</href>');
 		expect(xml).not.toContain('fs/default');
+	});
+
+	it('replaces stale COPY destinations and accepts same-origin relative MOVE destinations', async () => {
+		const headers = { Authorization: basic };
+		await SELF.fetch('https://dav.example.com/source/', { method: 'MKCOL', headers });
+		await SELF.fetch('https://dav.example.com/destination/', { method: 'MKCOL', headers });
+		await SELF.fetch('https://dav.example.com/source/current.txt', {
+			method: 'PUT',
+			headers,
+			body: 'current',
+		});
+		await SELF.fetch('https://dav.example.com/destination/stale.txt', {
+			method: 'PUT',
+			headers,
+			body: 'stale',
+		});
+		const copied = await SELF.fetch('https://dav.example.com/source/', {
+			method: 'COPY',
+			headers: { ...headers, Destination: '/destination/', Depth: 'infinity', Overwrite: 'T' },
+		});
+		expect(copied.status).toBe(204);
+		expect(await env.bucket.head('fs/default/destination/stale.txt')).toBeNull();
+		expect(await env.bucket.head('fs/default/destination/current.txt')).not.toBeNull();
+		const moved = await SELF.fetch('https://dav.example.com/destination/current.txt', {
+			method: 'MOVE',
+			headers: { ...headers, Destination: '/moved.txt' },
+		});
+		expect(moved.status).toBe(201);
+		expect(await env.bucket.head('fs/default/destination/current.txt')).toBeNull();
+		expect(await env.bucket.head('fs/default/moved.txt')).not.toBeNull();
 	});
 
 	it('supports CalDAV discovery, event writes, query REPORT and JSON reads', async () => {
@@ -368,6 +536,34 @@ describe('DAV protocols', () => {
 		);
 		const body = await events.json<{ ok: true; data: Array<{ uid: string; title: string }> }>();
 		expect(body.data).toEqual([expect.objectContaining({ uid: 'event-1', title: 'Protocol test' })]);
+	});
+
+	it('rejects invalid or excessive calendar query ranges', async () => {
+		const token = await login();
+		const headers = { Authorization: `Bearer ${token}` };
+		expect(
+			await SELF.fetch('https://dav.example.com/api/v1/calendars/default/events?from=invalid&to=2026-01-01', {
+				headers,
+			}).then((response) => response.status),
+		).toBe(400);
+		expect(
+			await SELF.fetch(
+				'https://dav.example.com/api/v1/calendars/default/events?from=2000-01-01T00%3A00%3A00Z&to=2020-01-01T00%3A00%3A00Z',
+				{ headers },
+			).then((response) => response.status),
+		).toBe(400);
+		expect(
+			await SELF.fetch('https://dav.example.com/api/v1/calendars/default/events', {
+				method: 'POST',
+				headers: { ...headers, 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					title: 'Invalid boolean',
+					start: '2026-01-01T00:00:00Z',
+					end: '2026-01-01T01:00:00Z',
+					allDay: 'false',
+				}),
+			}).then((response) => response.status),
+		).toBe(400);
 	});
 
 	it('repeats Gregorian and lunar birthdays on their correct annual dates', async () => {

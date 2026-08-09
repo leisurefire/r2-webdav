@@ -13,24 +13,27 @@
  *   npm run docs:dev   → 本地 /docs/（不设 SITE_BASE）
  */
 export function normalizeSiteBase(raw) {
-  if (raw == null || raw === '' || raw === '/') return ''
-  let s = String(raw).trim().replace(/\\/g, '/')
-  if (!s.startsWith('/')) s = `/${s}`
-  s = s.replace(/\/+$/, '')
-  return s
+	if (raw == null || raw === '' || raw === '/') return '';
+	let s = String(raw).trim().replace(/\\/g, '/');
+	if (!s.startsWith('/')) s = `/${s}`;
+	s = s.replace(/\/+$/, '');
+	if (!/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(s) || s.split('/').includes('..')) {
+		throw new Error(`Invalid SITE_BASE: ${raw}`);
+	}
+	return s;
 }
 
 export function getSiteBase() {
-  return normalizeSiteBase(process.env.SITE_BASE)
+	return normalizeSiteBase(process.env.SITE_BASE);
 }
 
 /** 始终以 / 结尾，如 /docs/ 或 /r2-webdav/docs/ */
 export function getDocsBase() {
-  return `${getSiteBase()}/docs/`
+	return `${getSiteBase()}/docs/`;
 }
 
 /** 主站首页路径，如 / 或 /r2-webdav/ */
 export function getMainHome() {
-  const b = getSiteBase()
-  return b ? `${b}/` : '/'
+	const b = getSiteBase();
+	return b ? `${b}/` : '/';
 }

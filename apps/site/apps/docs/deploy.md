@@ -4,13 +4,13 @@ R2 WebDAV X 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐�
 
 ## 资源清单
 
-| 资源 | Binding / 变量 | 使用方 |
-| --- | --- | --- |
-| R2 Bucket | `bucket` | DAV Worker |
-| D1 Database | `NOTES_DB` | DAV Worker、Pages Functions |
-| Worker Secret | `USERNAME`、`PASSWORD` | DAV Worker |
-| Worker Variable | `CORS_ORIGIN` | DAV Worker |
-| Build Variable | `VITE_API_BASE` | Pages 前端 |
+| 资源            | Binding / 变量         | 使用方                      |
+| --------------- | ---------------------- | --------------------------- |
+| R2 Bucket       | `bucket`               | DAV Worker                  |
+| D1 Database     | `NOTES_DB`             | DAV Worker、Pages Functions |
+| Worker Secret   | `USERNAME`、`PASSWORD` | DAV Worker                  |
+| Worker Variable | `CORS_ORIGIN`          | DAV Worker                  |
+| Build Variable  | `VITE_API_BASE`        | Pages 前端                  |
 
 `binding` 名称是代码契约，不要随意更改。
 
@@ -35,7 +35,6 @@ database_id = "<database-id>"
 
 [vars]
 CORS_ORIGIN = "https://app.example.com"
-JWT_TTL_SECONDS = "2592000"
 ```
 
 写入 Secret：

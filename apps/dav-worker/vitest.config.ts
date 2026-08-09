@@ -9,7 +9,6 @@ export default defineConfig({
 				bindings: {
 					USERNAME: 'test-user',
 					PASSWORD: 'test-password',
-					JWT_SECRET: 'test-secret-with-enough-entropy',
 					CORS_ORIGIN: 'https://app.example.com',
 				},
 			},

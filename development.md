@@ -149,9 +149,9 @@ bucket_name = "your-bucket"
 
 # 非密钥配置
 
-# secrets: USERNAME, PASSWORD, JWT_SECRET, CORS_ORIGIN
+# secrets: USERNAME, PASSWORD
 
-沿用并改进现有 timingSafeEqual Basic 校验 ；API 登录用 Web Crypto HMAC-JWT。
+沿用并改进现有的定时安全 Basic 校验；API 登录使用随机会话令牌，并仅在 D1 中保存令牌哈希。
 
 JSON API（Pages 唯一数据面）
 最小可用集（Phase 1–2）：
@@ -213,7 +213,7 @@ ctag 增量
 
 Pages 前端方案
 项 建议
-Pages 的界面模仿OpenAI/ChatGPT风格
+Pages 界面参考 OpenAI/ChatGPT 的风格
 路由 /login、/files、/calendar、/settings
 状态 轻量（Pinia / Zustand）
 上传 fetch PUT + 进度条；大文件后续再上 multipart
@@ -226,7 +226,7 @@ Worker
 
 bash
 cd apps/dav-worker
-pnpm wrangler secret put JWT_SECRET
+pnpm wrangler secret put USERNAME
 pnpm wrangler secret put PASSWORD
 pnpm wrangler deploy
 

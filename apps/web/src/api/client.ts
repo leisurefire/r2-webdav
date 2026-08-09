@@ -9,6 +9,7 @@ import type {
 	NoteFolder,
 	NotePage,
 } from '@r2-webdav/shared-types';
+import { isSessionToken } from '@r2-webdav/shared-types';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -79,7 +80,14 @@ export function availableAiModels(): string[] {
 		const raw = localStorage.getItem(AI_MODELS_KEY);
 		if (raw === null) return [...AI_MODEL_FALLBACK];
 		const stored = JSON.parse(raw) as unknown;
-		const models = Array.isArray(stored) ? stored.filter((item): item is string => typeof item === 'string') : [];
+		const models = Array.isArray(stored)
+			? stored
+					.slice(0, 500)
+					.filter(
+						(item): item is string =>
+							typeof item === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(item.trim()),
+					)
+			: [];
 		return groupAiModelsByProvider(Array.isArray(stored) ? models : [...AI_MODEL_FALLBACK]);
 	} catch {
 		return [...AI_MODEL_FALLBACK];
@@ -87,17 +95,26 @@ export function availableAiModels(): string[] {
 }
 
 export function saveAvailableAiModels(models: string[]): void {
-	localStorage.setItem(AI_MODELS_KEY, JSON.stringify(groupAiModelsByProvider(models)));
+	localStorage.setItem(
+		AI_MODELS_KEY,
+		JSON.stringify(
+			groupAiModelsByProvider(models)
+				.filter((model) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model))
+				.slice(0, 500),
+		),
+	);
 }
 
 export function aiModelForAction(action: AiAction): string {
-	const stored = localStorage.getItem(`${AI_MODEL_ACTION_PREFIX}${action}`);
-	return stored?.trim() || AI_MODEL_FALLBACK[0];
+	const stored = localStorage.getItem(`${AI_MODEL_ACTION_PREFIX}${action}`)?.trim() ?? '';
+	return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(stored) ? stored : AI_MODEL_FALLBACK[0];
 }
 
 export function saveAiModelForAction(action: AiAction, model: string): void {
 	const value = model.trim();
-	if (value) localStorage.setItem(`${AI_MODEL_ACTION_PREFIX}${action}`, value);
+	if (/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(value)) {
+		localStorage.setItem(`${AI_MODEL_ACTION_PREFIX}${action}`, value);
+	}
 }
 
 export type AiChatMode = 'edit' | 'ask';
@@ -161,7 +178,8 @@ export interface NoteChatSession {
 function authHeaders(headers?: HeadersInit): Headers {
 	const result = new Headers(headers);
 	const token = localStorage.getItem(TOKEN_KEY);
-	if (token) result.set('Authorization', `Bearer ${token}`);
+	if (isSessionToken(token)) result.set('Authorization', `Bearer ${token}`);
+	else if (token !== null) localStorage.removeItem(TOKEN_KEY);
 	return result;
 }
 
@@ -218,6 +236,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 			return payload.data;
 		} catch (error) {
 			lastError = error;
+			if (init.signal?.aborted) throw new ApiError('Request was cancelled', 0, 'NETWORK_ERROR');
 			const aborted = error instanceof DOMException && error.name === 'AbortError';
 			const network =
 				aborted ||
@@ -248,6 +267,9 @@ export const api = {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ username, password }),
 		});
+		if (!isSessionToken(result.token) || !Number.isFinite(Date.parse(result.expiresAt))) {
+			throw new ApiError('The server returned an invalid session', 502);
+		}
 		localStorage.setItem(TOKEN_KEY, result.token);
 	},
 	async logout(): Promise<void> {
@@ -276,6 +298,7 @@ export const api = {
 		const contentLength = Number(response.headers.get('Content-Length') ?? 0);
 		if (contentLength > 100 * 1024) throw new ApiError('This file is too large to preview', 413);
 		const blob = await response.blob();
+		if (blob.size > 100 * 1024) throw new ApiError('This file is too large to preview', 413);
 		const headers = new Headers(response.headers);
 		if (etag) headers.set('X-R2-ETag', etag);
 		await cache.put(cacheKey, new Response(blob, { headers }));
@@ -315,6 +338,7 @@ export const api = {
 			const xhr = new XMLHttpRequest();
 			xhr.open('PUT', `${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`);
 			xhr.withCredentials = true;
+			xhr.timeout = 120_000;
 			xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
 			const token = localStorage.getItem(TOKEN_KEY);
 			if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
@@ -325,6 +349,7 @@ export const api = {
 				xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError('Upload failed', xhr.status)),
 			);
 			xhr.addEventListener('error', () => reject(new ApiError('Network error', 0)));
+			xhr.addEventListener('timeout', () => reject(new ApiError('Upload timed out', 0)));
 			xhr.send(file);
 		});
 	},
@@ -463,8 +488,13 @@ export const api = {
 		while (true) {
 			const chunk = await reader.read();
 			buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done });
+			if (buffer.length > 1024 * 1024) throw new ApiError('AI stream response is too large', 502);
 			const events = buffer.split(/\n\n/);
 			buffer = events.pop() ?? '';
+			if (chunk.done && buffer.trim()) {
+				events.push(buffer);
+				buffer = '';
+			}
 			for (const event of events) {
 				const line = event.split('\n').find((item) => item.startsWith('data:'));
 				if (!line) continue;
@@ -550,5 +580,5 @@ export const api = {
 };
 
 export function hasSession(): boolean {
-	return localStorage.getItem(TOKEN_KEY) !== null;
+	return isSessionToken(localStorage.getItem(TOKEN_KEY));
 }

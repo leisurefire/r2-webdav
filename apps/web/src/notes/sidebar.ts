@@ -1,15 +1,6 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
-import {
-	closeActionMenus,
-	confirmAction,
-	errorMessage,
-	html,
-	loadingMarkup,
-	pageFromPath,
-	refreshIcons,
-	toast,
-} from '../shell';
+import { closeActionMenus, confirmAction, errorMessage, html, loadingMarkup, pageFromPath, toast } from '../shell';
 import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
@@ -24,22 +15,14 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { trackNoteNetworkOp } from './commits';
-import {
-	buildNoteFolderTree,
-	canMoveNoteFolder,
-	flattenNoteFolderTree,
-	noteFolderDescendantIds,
-	noteFolderPath,
-} from './folderTree';
+import { buildNoteFolderTree, canMoveNoteFolder, noteFolderDescendantIds, noteFolderPath } from './folderTree';
 import {
 	archivedNotesData,
 	archiveExpanded,
 	draggingNoteFolderId,
-	mobileNoteDialogOpen,
 	noteContentLoaded,
 	noteExpandedFolders,
 	noteFolders,
-	noteFoldersLoaded,
 	noteScopesLoaded,
 	noteScopesLoading,
 	notesData,

@@ -1,7 +1,11 @@
 export type Locale = 'en' | 'zh';
+const storedLocale = localStorage.getItem('r2_locale');
 export let locale: Locale =
-	(localStorage.getItem('r2_locale') as Locale | null) ??
-	(navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en');
+	storedLocale === 'en' || storedLocale === 'zh'
+		? storedLocale
+		: navigator.language.toLowerCase().startsWith('zh')
+			? 'zh'
+			: 'en';
 export function setLocale(next: Locale): void {
 	locale = next;
 }
@@ -29,8 +33,8 @@ const messages = {
 		aiActionSummarize: 'Summarize',
 		aiActionPolish: 'Polish',
 		aiActionRewrite: 'Edit with AI',
-		aiPullModels: 'Pull models',
-		aiPullModelsBusy: 'Pulling…',
+		aiPullModels: 'Refresh models',
+		aiPullModelsBusy: 'Refreshing…',
 		aiPullModelsDone: 'Model list updated',
 		webdavUrl: 'WebDAV URL',
 		caldavUrl: 'CalDAV URL',
@@ -67,7 +71,7 @@ const messages = {
 		signIn: 'Sign in to continue to TrueSpace.',
 		username: 'Username',
 		password: 'Password',
-		continue: 'Continue',
+		continue: 'Sign in',
 		signingIn: 'Signing in…',
 		secureAccess: 'Secure access',
 		hero: 'Your files, notes, and time—together.',
@@ -96,8 +100,8 @@ const messages = {
 		aiActionSummarize: '总结',
 		aiActionPolish: '润色',
 		aiActionRewrite: '修改',
-		aiPullModels: '拉取模型',
-		aiPullModelsBusy: '正在拉取…',
+		aiPullModels: '刷新模型',
+		aiPullModelsBusy: '正在刷新…',
 		aiPullModelsDone: '模型列表已更新',
 		webdavUrl: 'WebDAV 地址',
 		caldavUrl: 'CalDAV 地址',
@@ -134,7 +138,7 @@ const messages = {
 		signIn: '登录后继续访问 TrueSpace。',
 		username: '用户名',
 		password: '密码',
-		continue: '继续',
+		continue: '登录',
 		signingIn: '登录中…',
 		secureAccess: '安全访问',
 		hero: '文件、便签与日程，尽在一处。',

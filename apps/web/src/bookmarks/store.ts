@@ -19,8 +19,6 @@ export function readBookmarkCache(): BookmarkHub | null {
 	}
 }
 
-setBookmarkHub(readBookmarkCache());
-
 export function cacheBookmarks(value: BookmarkHub | null): void {
 	setBookmarkHub(value);
 	setBookmarkChecked(true);

@@ -72,7 +72,6 @@ database_id = "<your-database-id>"
 
 [vars]
 CORS_ORIGIN = "https://my-r2-webdav-ui.pages.dev"
-JWT_TTL_SECONDS = "2592000"
 ```
 
 ```bash
@@ -107,7 +106,7 @@ curl https://my-r2-webdav.<subdomain>.workers.dev/api/v1/health
 应返回：
 
 ```json
-{"ok":true,"data":{"status":"ok"}}
+{ "ok": true, "data": { "status": "ok" } }
 ```
 
 登录后依次验证新建目录、上传文件、新建笔记和日历事件。之后按[客户端连接](/clients)配置 WebDAV 或 CalDAV。

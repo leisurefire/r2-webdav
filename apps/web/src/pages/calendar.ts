@@ -1,7 +1,7 @@
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
-import { locale, t } from '../i18n';
+import { locale } from '../i18n';
 import {
 	emptyStateMarkup,
 	errorBannerMarkup,

@@ -3,7 +3,6 @@ import { api } from '../api/client';
 import {
 	confirmAction,
 	errorMessage,
-	html,
 	loadingMarkup,
 	pageFromPath,
 	refreshIcons,
@@ -11,23 +10,15 @@ import {
 	sidebarContext,
 	toast,
 } from '../shell';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 import { withControlsBusy } from '../ui/controls';
 import { emptyStateMarkup, errorBannerMarkup } from '../ui/markup';
 import { cacheNotes, cachedNotes, invalidateNoteCaches, noteCacheKey } from './cache';
-import {
-	discardNoteCommit,
-	flushAllNoteCommits,
-	flushNoteCommit,
-	noteCommitStates,
-	trackNoteNetworkOp,
-} from './commits';
+import { discardNoteCommit, flushAllNoteCommits, noteCommitStates, trackNoteNetworkOp } from './commits';
 import { bindNoteEditor, noteEditorMarkup } from './editorPane';
-import { paintNoteSaveStatus } from './status';
 import { noteFolderPath } from './folderTree';
-import { bindNoteSidebar, bindNotesFolders, bindNotesNavigation, notesFolderSidebarMarkup } from './sidebar';
+import { bindNoteSidebar, bindNotesNavigation, notesFolderSidebarMarkup } from './sidebar';
 import {
-	ensureFolderNotesLoaded,
 	ensureNoteContent,
 	emptyNotePage,
 	hydrateExpandedNoteScopes,
@@ -46,7 +37,6 @@ import {
 	noteFolders,
 	notesData,
 	notesLoadingMore,
-	noteSortValues,
 	noteExpandedFolders,
 	setSelectedNoteFolderId,
 	currentNotesRequest,
@@ -63,8 +53,12 @@ import { sortNotes } from './sorting';
 
 function noteIdFromPath(): string | undefined {
 	if (!location.pathname.startsWith('/notes/')) return undefined;
-	const value = decodeURIComponent(location.pathname.slice('/notes/'.length).split('/')[0] ?? '').trim();
-	return value || undefined;
+	try {
+		const value = decodeURIComponent(location.pathname.slice('/notes/'.length).split('/')[0] ?? '').trim();
+		return value || undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 let notesTreeScrollTop = 0;
@@ -281,7 +275,6 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 		}
 	}
 	// Tree indexes load by intent: root always, expanded folders on demand.
-	const treeFolderId = null as string | null;
 	const cached = forceSync ? null : cachedNotes(false);
 	if (cached) {
 		mergePendingNoteStates(cached, false, undefined);

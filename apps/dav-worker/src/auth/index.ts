@@ -1,9 +1,13 @@
-import type { DeviceSession } from '@r2-webdav/shared-types';
-import type { Env } from '../env';
+import { isSessionToken, type DeviceSession } from '@r2-webdav/shared-types';
+import { DEFAULT_USER, type Env } from '../env';
 
 const encoder = new TextEncoder();
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const SESSION_TABLE = 'r2_webdav_sessions';
+const LOGIN_ATTEMPT_TABLE = 'r2_webdav_login_attempts';
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_BLOCK_MS = 15 * 60_000;
+const MAX_LOGIN_FAILURES = 5;
 let schemaInitialized = false;
 
 export class DatabaseSetupError extends Error {}
@@ -70,6 +74,13 @@ export async function ensureDatabase(env: Env): Promise<void> {
 			env.NOTES_DB.prepare(
 				`CREATE INDEX IF NOT EXISTS r2_webdav_sessions_user_expiry ON ${SESSION_TABLE}(user_id, expires_at)`,
 			),
+			env.NOTES_DB.prepare(`CREATE TABLE IF NOT EXISTS ${LOGIN_ATTEMPT_TABLE} (
+				key_hash TEXT PRIMARY KEY,
+				failures INTEGER NOT NULL,
+				window_started_at TEXT NOT NULL,
+				blocked_until TEXT,
+				updated_at TEXT NOT NULL
+			)`),
 			env.NOTES_DB.prepare(`CREATE TABLE IF NOT EXISTS r2_webdav_notes (
 				id TEXT PRIMARY KEY,
 				user_id TEXT NOT NULL,
@@ -87,31 +98,28 @@ export async function ensureDatabase(env: Env): Promise<void> {
 				name TEXT NOT NULL COLLATE NOCASE,
 				parent_id TEXT REFERENCES r2_webdav_note_folders(id) ON DELETE SET NULL,
 				created_at TEXT NOT NULL,
-				updated_at TEXT NOT NULL,
-				UNIQUE(user_id, name)
+				updated_at TEXT NOT NULL
 			)`),
 			env.NOTES_DB.prepare(
 				'CREATE INDEX IF NOT EXISTS r2_webdav_notes_user_order ON r2_webdav_notes(user_id, is_archived, is_pinned DESC, updated_at DESC)',
 			),
 		]);
-		try {
+		const noteColumns = await env.NOTES_DB.prepare('PRAGMA table_info(r2_webdav_notes)').all<{ name: string }>();
+		if (!noteColumns.results.some((column) => column.name === 'folder_id')) {
 			await env.NOTES_DB.prepare(
 				'ALTER TABLE r2_webdav_notes ADD COLUMN folder_id TEXT REFERENCES r2_webdav_note_folders(id) ON DELETE SET NULL',
 			).run();
-		} catch {
-			// Existing deployments already have the column from the migration.
 		}
-		try {
+		if (!noteColumns.results.some((column) => column.name === 'ai_chats')) {
+			await env.NOTES_DB.prepare("ALTER TABLE r2_webdav_notes ADD COLUMN ai_chats TEXT NOT NULL DEFAULT '[]'").run();
+		}
+		const folderColumns = await env.NOTES_DB.prepare('PRAGMA table_info(r2_webdav_note_folders)').all<{
+			name: string;
+		}>();
+		if (!folderColumns.results.some((column) => column.name === 'parent_id')) {
 			await env.NOTES_DB.prepare(
 				'ALTER TABLE r2_webdav_note_folders ADD COLUMN parent_id TEXT REFERENCES r2_webdav_note_folders(id) ON DELETE SET NULL',
 			).run();
-		} catch {
-			// Existing deployments already have the column from the migration.
-		}
-		try {
-			await env.NOTES_DB.prepare("ALTER TABLE r2_webdav_notes ADD COLUMN ai_chats TEXT NOT NULL DEFAULT '[]'").run();
-		} catch {
-			// Existing deployments already have the column from the migration.
 		}
 		await env.NOTES_DB.prepare(
 			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_folder ON r2_webdav_notes(user_id, folder_id, is_archived, updated_at DESC)',
@@ -119,10 +127,75 @@ export async function ensureDatabase(env: Env): Promise<void> {
 		await env.NOTES_DB.prepare(
 			'CREATE INDEX IF NOT EXISTS r2_webdav_note_folders_parent ON r2_webdav_note_folders(user_id, parent_id, name COLLATE NOCASE)',
 		).run();
+		await env.NOTES_DB.prepare(
+			"CREATE UNIQUE INDEX IF NOT EXISTS r2_webdav_note_folders_sibling_name ON r2_webdav_note_folders(user_id, COALESCE(parent_id, ''), name COLLATE NOCASE)",
+		).run();
 		schemaInitialized = true;
 	} catch (error) {
 		throw new DatabaseSetupError(error instanceof Error ? error.message : 'D1 schema initialization failed');
 	}
+}
+
+async function loginAttemptKey(request: Request): Promise<string> {
+	const address = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+	return hashToken(`login:${address.slice(0, 100)}`);
+}
+
+export async function loginRetryAfter(request: Request, env: Env): Promise<number> {
+	await ensureDatabase(env);
+	const key = await loginAttemptKey(request);
+	const row = await env.NOTES_DB.prepare(
+		`SELECT window_started_at, blocked_until FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`,
+	)
+		.bind(key)
+		.first<{ window_started_at: string; blocked_until: string | null }>();
+	if (!row) return 0;
+	const now = Date.now();
+	const blockedUntil = row.blocked_until ? Date.parse(row.blocked_until) : Number.NaN;
+	if (Number.isFinite(blockedUntil) && blockedUntil > now) return Math.max(1, Math.ceil((blockedUntil - now) / 1_000));
+	const windowStarted = Date.parse(row.window_started_at);
+	if (!Number.isFinite(windowStarted) || now - windowStarted >= LOGIN_WINDOW_MS) {
+		await env.NOTES_DB.prepare(`DELETE FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`).bind(key).run();
+	}
+	return 0;
+}
+
+export async function recordLoginFailure(request: Request, env: Env): Promise<number> {
+	await ensureDatabase(env);
+	const key = await loginAttemptKey(request);
+	const now = new Date();
+	const nowIso = now.toISOString();
+	const windowCutoff = new Date(now.getTime() - LOGIN_WINDOW_MS).toISOString();
+	const proposedBlockedUntil = new Date(now.getTime() + LOGIN_BLOCK_MS).toISOString();
+	await env.NOTES_DB.prepare(
+		`INSERT INTO ${LOGIN_ATTEMPT_TABLE} (key_hash, failures, window_started_at, blocked_until, updated_at)
+		 VALUES (?, 1, ?, NULL, ?)
+		 ON CONFLICT(key_hash) DO UPDATE SET
+		 failures = CASE WHEN window_started_at <= ? THEN 1 ELSE failures + 1 END,
+		 window_started_at = CASE WHEN window_started_at <= ? THEN excluded.window_started_at ELSE window_started_at END,
+		 blocked_until = CASE
+		   WHEN window_started_at <= ? THEN NULL
+		   WHEN failures + 1 >= ? THEN ?
+		   ELSE blocked_until
+		 END,
+		 updated_at = excluded.updated_at`,
+	)
+		.bind(key, nowIso, nowIso, windowCutoff, windowCutoff, windowCutoff, MAX_LOGIN_FAILURES, proposedBlockedUntil)
+		.run();
+	const row = await env.NOTES_DB.prepare(`SELECT blocked_until FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`)
+		.bind(key)
+		.first<{ blocked_until: string | null }>();
+	const blockedUntil = row?.blocked_until ? Date.parse(row.blocked_until) : Number.NaN;
+	return Number.isFinite(blockedUntil) && blockedUntil > now.getTime()
+		? Math.max(1, Math.ceil((blockedUntil - now.getTime()) / 1_000))
+		: 0;
+}
+
+export async function clearLoginFailures(request: Request, env: Env): Promise<void> {
+	await ensureDatabase(env);
+	await env.NOTES_DB.prepare(`DELETE FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`)
+		.bind(await loginAttemptKey(request))
+		.run();
 }
 
 function deviceDetails(
@@ -169,7 +242,7 @@ function deviceDetails(
 }
 
 export function sessionCookie(token: string, maxAge = SESSION_TTL_SECONDS): string {
-	return `r2_session=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+	return `r2_session=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
 }
 
 export async function createSession(request: Request, env: Env): Promise<SessionContext> {
@@ -184,30 +257,40 @@ export async function createSession(request: Request, env: Env): Promise<Session
 	await env.NOTES_DB.prepare(
 		`INSERT INTO ${SESSION_TABLE}
 			(id, user_id, token_hash, device_name, browser, platform, device_type, ip, user_agent, created_at, last_seen_at, expires_at)
-			VALUES (?, 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	)
 		.bind(
 			id,
+			DEFAULT_USER,
 			await hashToken(token),
 			device.name,
 			device.browser,
 			device.platform,
 			device.type,
 			device.ip ?? null,
-			request.headers.get('User-Agent'),
+			request.headers.get('User-Agent')?.slice(0, 512) ?? null,
 			now.toISOString(),
 			now.toISOString(),
 			expiresAt,
 		)
 		.run();
-	return { id, token, userId: 'default', expiresAt };
+	return { id, token, userId: DEFAULT_USER, expiresAt };
 }
 
 export function getRequestToken(request: Request): string | null {
 	const bearer = request.headers.get('Authorization');
-	if (bearer?.startsWith('Bearer ')) return bearer.slice(7);
+	if (bearer?.startsWith('Bearer ')) {
+		const token = bearer.slice(7);
+		return isSessionToken(token) ? token : null;
+	}
 	const match = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
-	return match ? decodeURIComponent(match[1]) : null;
+	if (!match) return null;
+	try {
+		const token = decodeURIComponent(match[1]);
+		return isSessionToken(token) ? token : null;
+	} catch {
+		return null;
+	}
 }
 
 export async function authorizeSession(request: Request, env: Env): Promise<SessionContext | null> {
@@ -218,7 +301,8 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 		.bind(await hashToken(token))
 		.first<{ id: string; user_id: string; expires_at: string }>();
 	if (!row) return null;
-	if (Date.parse(row.expires_at) <= Date.now()) {
+	const expiresAtTime = Date.parse(row.expires_at);
+	if (!Number.isFinite(expiresAtTime) || expiresAtTime <= Date.now()) {
 		await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE id = ?`).bind(row.id).run();
 		return null;
 	}
@@ -241,7 +325,7 @@ export async function revokeRequestSession(request: Request, env: Env): Promise<
 		.run();
 }
 
-export async function listSessions(env: Env, currentId: string, userId = 'default'): Promise<DeviceSession[]> {
+export async function listSessions(env: Env, currentId: string, userId = DEFAULT_USER): Promise<DeviceSession[]> {
 	await ensureDatabase(env);
 	await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE expires_at <= ?`).bind(new Date().toISOString()).run();
 	const result = await env.NOTES_DB.prepare(
@@ -264,7 +348,7 @@ export async function listSessions(env: Env, currentId: string, userId = 'defaul
 	}));
 }
 
-export async function revokeSession(env: Env, id: string, userId = 'default'): Promise<boolean> {
+export async function revokeSession(env: Env, id: string, userId = DEFAULT_USER): Promise<boolean> {
 	await ensureDatabase(env);
 	const result = await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE id = ? AND user_id = ?`)
 		.bind(id, userId)
@@ -273,7 +357,8 @@ export async function revokeSession(env: Env, id: string, userId = 'default'): P
 }
 
 export function verifyCredentials(username: string, password: string, env: Env): boolean {
-	return timingSafeEqual(username, env.USERNAME ?? '') && timingSafeEqual(password, env.PASSWORD ?? '');
+	if (!env.USERNAME || !env.PASSWORD || !username || !password) return false;
+	return timingSafeEqual(username, env.USERNAME) && timingSafeEqual(password, env.PASSWORD);
 }
 
 export function verifyBasic(header: string | null, env: Env): boolean {

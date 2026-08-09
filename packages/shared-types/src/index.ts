@@ -1,5 +1,7 @@
 export type ApiErrorCode =
 	| 'BAD_REQUEST'
+	| 'PAYLOAD_TOO_LARGE'
+	| 'RATE_LIMITED'
 	| 'UNAUTHORIZED'
 	| 'FORBIDDEN'
 	| 'NOT_FOUND'
@@ -11,6 +13,72 @@ export type ApiErrorCode =
 export type ApiSuccess<T> = { ok: true; data: T };
 export type ApiFailure = { ok: false; error: { code: ApiErrorCode; message: string } };
 export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
+
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+	return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+export function isSessionToken(value: unknown): value is string {
+	if (typeof value !== 'string') return false;
+	const separator = value.indexOf('.');
+	return (
+		separator > 0 &&
+		value.indexOf('.', separator + 1) < 0 &&
+		isUuid(value.slice(0, separator)) &&
+		/^[A-Za-z0-9_-]{43}$/.test(value.slice(separator + 1))
+	);
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export type BodyReadResult<T> = { ok: true; value: T } | { ok: false; tooLarge: boolean };
+
+type BodySource = Pick<Request, 'body' | 'headers'>;
+
+/** Read a request body without allowing a missing or forged Content-Length to bypass the limit. */
+export async function readTextBody(source: BodySource, maxBytes: number): Promise<BodyReadResult<string>> {
+	const contentLength = source.headers.get('Content-Length');
+	if (contentLength !== null) {
+		const length = Number(contentLength);
+		if (!Number.isFinite(length) || length < 0) return { ok: false, tooLarge: false };
+		if (length > maxBytes) return { ok: false, tooLarge: true };
+	}
+	if (!source.body) return { ok: true, value: '' };
+
+	const reader = source.body.getReader();
+	const decoder = new TextDecoder();
+	let bytes = 0;
+	let value = '';
+	while (true) {
+		const chunk = await reader.read();
+		if (chunk.value) {
+			bytes += chunk.value.byteLength;
+			if (bytes > maxBytes) {
+				await reader.cancel();
+				return { ok: false, tooLarge: true };
+			}
+			value += decoder.decode(chunk.value, { stream: !chunk.done });
+		}
+		if (chunk.done) {
+			value += decoder.decode();
+			return { ok: true, value };
+		}
+	}
+}
+
+export async function readJsonBody(source: BodySource, maxBytes: number): Promise<BodyReadResult<unknown>> {
+	const body = await readTextBody(source, maxBytes);
+	if (!body.ok) return body;
+	try {
+		return { ok: true, value: JSON.parse(body.value) as unknown };
+	} catch {
+		return { ok: false, tooLarge: false };
+	}
+}
 
 export interface FileEntry {
 	name: string;

@@ -66,7 +66,7 @@ Worker variables:
 | `PASSWORD`    | yes        | Basic and browser login password    |
 | `CORS_ORIGIN` | production | Comma-separated exact Pages origins |
 
-Bind the same D1 database as `NOTES_DB` in both `apps/dav-worker/wrangler.toml` and `apps/web/wrangler.toml`. Session tokens expire after 30 days of inactivity; `JWT_SECRET` is only retained for compatibility with older deployments.
+Bind the same D1 database as `NOTES_DB` in both `apps/dav-worker/wrangler.toml` and `apps/web/wrangler.toml`. Random session tokens are stored as hashes in D1 and expire after 30 days of inactivity.
 
 Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do not use `*` for credentialed CORS.
 

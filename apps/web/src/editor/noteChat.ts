@@ -15,7 +15,7 @@ import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { createModalDialog, openConfirmDialog, openTextInputDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import { onDisconnect } from '../ui/lifecycle';
-import { iconButtonMarkup } from '../ui/markup';
+import { html, iconButtonMarkup } from '../ui/markup';
 import {
 	applyChatEditPatches,
 	canSafelyRevert,
@@ -187,7 +187,7 @@ export function bindNoteContextChat(
 		</header>
 		<div class="note-ai-chat-messages" data-chat-messages data-bottom-sheet-scroll>${welcomeHtml()}</div>
 		<div class="note-ai-chat-composer">
-			<div class="note-ai-context-chip"><i data-lucide="${hasSelection ? 'text-select' : 'file-text'}"></i><span>${contextLabel}</span></div>
+			<div class="note-ai-context-chip"><i data-lucide="${hasSelection ? 'text-select' : 'file-text'}"></i><span>${html(contextLabel)}</span></div>
 			<div class="note-ai-chat-input-row"><textarea rows="1" data-chat-input placeholder="${t('使用 AI 处理当前内容…', 'Ask AI about this content…')}" aria-label="${t('向 AI 提问', 'Ask AI')}"></textarea></div>
 			<div class="note-ai-chat-footer">${iconButtonMarkup({ icon: 'sliders-horizontal', label: t('编辑或询问', 'Edit or ask'), attributes: { 'data-chat-settings': true } })}<select class="note-ai-mode" data-chat-mode aria-label="${t('AI 模式', 'AI mode')}"><option value="edit">${t('编辑', 'Edit')}</option><option value="ask">${t('询问', 'Ask')}</option></select><span class="toolbar-spacer"></span><select class="note-ai-model" data-chat-model aria-label="${t('选择模型', 'Choose model')}"></select><button type="button" class="ai-send" data-chat-send title="${t('提交', 'Submit')}" aria-label="${t('提交', 'Submit')}"><i data-lucide="arrow-up"></i></button></div>
 		</div>`;
@@ -332,7 +332,7 @@ export function bindNoteContextChat(
 			const status = document.createElement('div');
 			status.className = 'note-ai-change-status';
 			if (change.status === 'reverted') {
-				status.textContent = t('更改已回撤', 'Change reverted');
+				status.textContent = t('更改已撤销', 'Change reverted');
 				node.append(status);
 				return;
 			}
@@ -346,7 +346,7 @@ export function bindNoteContextChat(
 					options.onError(
 						new Error(
 							t(
-								'当前内容已被手动修改，无法安全回撤。',
+								'当前内容已被手动修改，无法安全撤销。',
 								'The note changed after this edit, so it cannot be safely reverted.',
 							),
 						),
@@ -530,7 +530,7 @@ export function bindNoteContextChat(
 			bar.dataset.chatReview = reviewBarId;
 			bar.innerHTML = `<span class="note-ai-chat-review-label">${t('已更新', 'Updated')}</span>
 				${iconButtonMarkup({ icon: 'eye-off', label: t('隐藏差异', 'Hide diff'), attributes: { 'data-review-diff': true, 'aria-pressed': true } })}
-				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('回撤改动', 'Revert changes'), attributes: { 'data-review-revert': true } })}
+				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert changes'), attributes: { 'data-review-revert': true } })}
 				${iconButtonMarkup({ icon: 'plus', label: t('在下面插入', 'Insert below'), attributes: { 'data-review-below': true } })}
 				<span class="toolbar-spacer"></span>
 				<button type="button" class="button primary" data-review-accept>${t('完成', 'Done')}</button>`;
@@ -547,7 +547,7 @@ export function bindNoteContextChat(
 					options.onError(
 						new Error(
 							t(
-								'当前内容已被手动修改，无法安全回撤。',
+								'当前内容已被手动修改，无法安全撤销。',
 								'The note changed after this edit, so it cannot be safely reverted.',
 							),
 						),

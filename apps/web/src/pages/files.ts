@@ -91,7 +91,7 @@ function fileToolsMarkup(className?: string): string {
 	);
 }
 
-export function fileSidebarMarkup(listing: FileListing): string {
+export function fileSidebarMarkup(): string {
 	const directCurrentChild = (path: string): { path: string; name: string } | null => {
 		if (!currentPath || currentPath === path || (path && !currentPath.startsWith(`${path}/`))) return null;
 		const remainder = path ? currentPath.slice(path.length + 1) : currentPath;
@@ -380,7 +380,7 @@ export function paintFiles(listing: FileListing): void {
 		</div><div id="upload-status"></div>
 		<div class="file-browser-body">${rows ? `<div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
 	const context = sidebarContext();
-	if (context) context.innerHTML = fileSidebarMarkup(listing);
+	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
 	if (fileTreeExpansionPending !== null && context) {
 		const pendingPath = fileTreeExpansionPending;
