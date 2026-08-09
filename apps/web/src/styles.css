@@ -1289,6 +1289,7 @@ textarea.input {
 	flex: 1;
 	display: flex;
 	flex-direction: column;
+	position: relative;
 	background: var(--panel-bg);
 }
 
@@ -1354,40 +1355,19 @@ textarea.input {
 	box-shadow: 0 1px 3px rgb(0 0 0 / 0.09);
 }
 
-.calendar-ai-button {
-	gap: 7px;
-	border-color: color-mix(in srgb, var(--calendar-violet) 32%, var(--line));
-	background: color-mix(in srgb, var(--calendar-violet) 8%, var(--panel-bg));
-	color: color-mix(in srgb, var(--calendar-violet) 82%, var(--ink));
-}
-
-.calendar-ai-button:hover {
-	background: color-mix(in srgb, var(--calendar-violet) 14%, var(--panel-bg));
-}
-
-.calendar-ai-button svg,
-.calendar-create-button svg {
-	width: 15px;
-	height: 15px;
-}
-
-.calendar-create-button {
-	gap: 5px;
-}
-
 .calendar-workbench {
 	min-height: 0;
 	flex: 1;
-	display: grid;
-	grid-template-columns: 238px minmax(0, 1fr);
+	display: flex;
 }
 
-.calendar-picker-panel {
-	min-height: 0;
-	padding: 18px 14px;
-	border-right: 1px solid var(--line);
-	background: color-mix(in srgb, var(--surface) 76%, var(--panel-bg));
-	overflow: auto;
+.calendar-sidebar-button,
+.calendar-sidebar-close {
+	display: none;
+}
+
+.calendar-sidebar-content {
+	padding: 4px 2px 12px;
 }
 
 .mini-calendar-head {
@@ -1529,25 +1509,19 @@ textarea.input {
 	font-weight: 550;
 }
 
-.calendar-picker-tip {
-	display: flex;
-	align-items: flex-start;
-	gap: 8px;
-	margin-top: 24px;
-	padding: 10px;
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--calendar-violet) 7%, var(--panel-bg));
-	color: var(--muted);
-	font-size: 10px;
-	line-height: 1.45;
+.calendar-up-next {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
 }
 
-.calendar-picker-tip svg {
-	width: 13px;
-	height: 13px;
-	flex: none;
-	margin-top: 1px;
-	color: var(--calendar-violet);
+.calendar-up-next > h3 {
+	margin: 0 0 6px;
+	padding: 0 5px;
+	color: var(--quiet);
+	font-size: 10px;
+	font-weight: 650;
+	text-transform: uppercase;
 }
 
 .calendar-stage {
@@ -2081,41 +2055,42 @@ textarea.input {
 	margin: 0 4px;
 }
 
-/* AI calendar review dialog */
-.calendar-ai-dialog {
-	width: min(720px, calc(100vw - 28px));
-	max-width: 720px;
+/* Calendar AI reuses the notes AI workspace rail and review language. */
+.calendar-ai-panel.note-ai-chat-panel {
+	--note-ai-panel-width: min(380px, 32vw);
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: var(--note-ai-panel-width);
+	border-width: 0 0 0 1px;
 }
 
 .calendar-ai-shell {
+	min-height: 0;
+	height: 100%;
 	display: flex;
 	flex-direction: column;
-	max-height: min(780px, calc(100dvh - 36px));
 }
 
 .calendar-ai-head {
-	display: flex;
-	align-items: flex-start;
-	gap: 12px;
-	padding: 20px 22px 16px;
-	border-bottom: 1px solid var(--line);
+	align-items: center;
 }
 
 .calendar-ai-mark {
-	width: 35px;
-	height: 35px;
+	width: 28px;
+	height: 28px;
 	flex: none;
 	display: grid;
 	place-items: center;
-	border-radius: 10px;
-	background: linear-gradient(145deg, #7968eb, #a76cce);
-	color: #fff;
-	box-shadow: 0 5px 15px rgb(124 111 240 / 0.24);
+	border-radius: 7px;
+	background: color-mix(in srgb, var(--calendar-violet) 12%, var(--panel-bg));
+	color: var(--calendar-violet);
 }
 
 .calendar-ai-mark svg {
-	width: 17px;
-	height: 17px;
+	width: 15px;
+	height: 15px;
 }
 
 .calendar-ai-head > div {
@@ -2125,7 +2100,7 @@ textarea.input {
 
 .calendar-ai-head h2 {
 	margin: 0;
-	font-size: 17px;
+	font-size: 13px;
 	font-weight: 680;
 }
 
@@ -2137,8 +2112,11 @@ textarea.input {
 
 .calendar-ai-body {
 	min-height: 0;
-	padding: 18px 22px;
-	overflow: auto;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	padding: 14px;
+	overflow: hidden;
 }
 
 .calendar-ai-body > label {
@@ -2184,11 +2162,12 @@ textarea.input {
 
 .calendar-ai-result {
 	min-height: 150px;
+	flex: 1;
 	margin-top: 18px;
 	border: 1px solid var(--line);
 	border-radius: 10px;
 	background: color-mix(in srgb, var(--surface) 50%, var(--panel-bg));
-	overflow: hidden;
+	overflow: auto;
 }
 
 .calendar-ai-empty,
@@ -2360,8 +2339,18 @@ textarea.input {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 12px 22px;
+	padding: 10px 14px;
 	border-top: 1px solid var(--line);
+}
+
+.calendar-ai-sidebar-open > .calendar-toolbar,
+.calendar-ai-sidebar-open > .calendar-workbench {
+	margin-right: min(380px, 32vw);
+}
+
+.calendar-app > .calendar-toolbar,
+.calendar-app > .calendar-workbench {
+	transition: margin-right var(--motion-base);
 }
 
 .calendar-ai-actions > span {
@@ -2406,14 +2395,6 @@ textarea.input {
 }
 
 @media (max-width: 980px) {
-	.calendar-workbench {
-		grid-template-columns: 204px minmax(0, 1fr);
-	}
-
-	.calendar-picker-panel {
-		padding-inline: 10px;
-	}
-
 	.calendar-app .sync-status {
 		display: none;
 	}
@@ -2429,13 +2410,17 @@ textarea.input {
 	}
 
 	.calendar-app .calendar-toolbar {
-		min-height: auto;
+		min-height: 82px;
+		display: grid;
+		grid-template-columns: 32px minmax(0, 1fr) auto;
+		grid-template-rows: 32px 30px;
 		padding: 8px 10px;
-		gap: 5px;
+		gap: 4px 6px;
 	}
 
 	.calendar-nav {
-		order: 1;
+		grid-column: 3;
+		grid-row: 1;
 	}
 
 	.calendar-nav > .button {
@@ -2443,11 +2428,14 @@ textarea.input {
 	}
 
 	.calendar-app .calendar-toolbar h2 {
-		order: 0;
-		width: calc(100% - 76px);
-		flex: 1 0 auto;
+		grid-column: 2;
+		grid-row: 1;
+		width: auto;
 		margin: 0;
-		font-size: 17px;
+		font-size: 15px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.calendar-toolbar-spacer,
@@ -2456,34 +2444,88 @@ textarea.input {
 	}
 
 	.calendar-view-switch {
-		order: 2;
-		margin-left: auto;
+		grid-column: 1 / -1;
+		grid-row: 2;
+		width: 100%;
+		height: 30px;
 	}
 
 	.calendar-view-switch button {
+		flex: 1;
+		height: 24px;
 		padding-inline: 8px;
 	}
 
-	.calendar-ai-button,
-	.calendar-create-button {
-		order: 0;
-		width: 34px;
-		min-width: 34px !important;
-		padding: 0 !important;
-		justify-content: center;
-	}
-
-	.calendar-ai-button span,
-	.calendar-create-button span {
-		display: none;
+	.calendar-sidebar-button,
+	.calendar-sidebar-close {
+		display: grid;
 	}
 
 	.calendar-workbench {
 		display: flex;
 	}
 
-	.calendar-picker-panel {
-		display: none;
+	.sidebar-context.calendar-sidebar-sheet {
+		position: fixed;
+		z-index: 89;
+		inset: auto 0 0;
+		width: 100%;
+		height: min(84dvh, 720px);
+		min-height: 0;
+		display: flex;
+		padding: 0;
+		border: 1px solid var(--line);
+		border-radius: 16px 16px 0 0;
+		background: var(--sidebar-bg);
+		box-shadow: 0 -18px 48px rgb(0 0 0 / 0.22);
+		overflow: hidden;
+	}
+
+	.calendar-sidebar-sheet > .workspace-context-panel {
+		width: 100%;
+		padding: 14px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+	}
+
+	.calendar-sidebar-sheet .sidebar-context-head {
+		position: relative;
+		padding-top: 8px;
+		touch-action: none;
+	}
+
+	.calendar-sidebar-sheet .sidebar-context-head::before,
+	.calendar-ai-panel.bottom-sheet .calendar-ai-head::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 50%;
+		width: 36px;
+		height: 4px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--quiet) 55%, transparent);
+		transform: translateX(-50%);
+	}
+
+	.calendar-ai-panel.note-ai-chat-panel.workspace-rail.bottom-sheet {
+		position: fixed;
+		z-index: 89;
+		inset: auto 0 0;
+		width: 100%;
+		height: min(84dvh, 720px);
+		max-height: calc(100dvh - 24px);
+		border: 1px solid var(--line);
+		border-radius: 16px 16px 0 0;
+		box-shadow: 0 -18px 48px rgb(0 0 0 / 0.22);
+	}
+
+	.calendar-ai-panel.bottom-sheet .calendar-ai-head {
+		position: relative;
+		padding-top: 16px;
+		touch-action: none;
+	}
+
+	.calendar-ai-sidebar-open > .calendar-toolbar,
+	.calendar-ai-sidebar-open > .calendar-workbench {
+		margin-right: 0;
 	}
 
 	.month-view .weekday-row {
@@ -2497,6 +2539,12 @@ textarea.input {
 
 	.month-view .day-cell {
 		padding: 2px;
+		touch-action: manipulation;
+	}
+
+	.month-view .day-cell.selected {
+		background: color-mix(in srgb, var(--accent) 8%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
 	}
 
 	.month-view .day-meta {
@@ -2569,15 +2617,6 @@ textarea.input {
 
 	.agenda-day > header > small {
 		margin-left: 44px;
-	}
-
-	.calendar-ai-dialog {
-		width: 100vw;
-		height: 100dvh;
-		max-width: none;
-		max-height: none;
-		border: 0;
-		border-radius: 0;
 	}
 
 	.calendar-ai-shell {

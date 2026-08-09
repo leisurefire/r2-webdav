@@ -59,7 +59,7 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 	syncViewport();
 	const onBackdrop = () => requestClose();
 	backdrop.addEventListener('click', onBackdrop);
-	const head = panel.querySelector<HTMLElement>('.note-ai-chat-head');
+	const head = panel.querySelector<HTMLElement>('.workspace-rail-head, .sidebar-context-head');
 	let startY: number | null = null;
 	const onPointerDown = (event: PointerEvent) => {
 		if (event.pointerType === 'mouse') return;
@@ -103,6 +103,7 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 			panel.classList.remove('bottom-sheet');
 		},
 	};
-	unregisterDisconnect = onDisconnect(panel, handle.destroy);
+	// Let the owner clear its open-state as well as the sheet listeners when its panel is removed by navigation.
+	unregisterDisconnect = onDisconnect(panel, onClose);
 	return handle;
 }

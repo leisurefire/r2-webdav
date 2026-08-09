@@ -2,7 +2,7 @@ import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { aiModelForAction, api } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';
-import { createModalDialog, showModalDialog } from '../ui/dialogs';
+import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 
 export type CalendarAiOperation =
 	| { action: 'create'; event: CalendarEvent }
@@ -15,6 +15,7 @@ export interface CalendarAiPlan {
 }
 
 const mutableFields = ['title', 'start', 'end', 'allDay', 'location', 'description'] as const;
+let activeCalendarAiClose: (() => void) | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -192,24 +193,51 @@ export async function openCalendarAi(
 	onApplied: () => Promise<void>,
 ): Promise<void> {
 	const zh = locale === 'zh';
-	const dialog = createModalDialog('large', 'calendar-ai-dialog');
-	dialog.setAttribute('aria-labelledby', 'calendar-ai-title');
-	dialog.innerHTML = `<div class="calendar-ai-shell">
-		<header class="calendar-ai-head"><span class="calendar-ai-mark"><i data-lucide="sparkles"></i></span><div><h2 id="calendar-ai-title">${zh ? 'AI 日程助手' : 'AI schedule assistant'}</h2><p>${zh ? '描述想做的调整，确认预览后才会写入日历。' : 'Describe a change. Nothing is saved until you confirm the preview.'}</p></div><button class="row-action" data-ai-close aria-label="${zh ? '关闭' : 'Close'}"><i data-lucide="x"></i></button></header>
+	const root = document.querySelector<HTMLElement>('.calendar-app');
+	if (!root) return;
+	if (activeCalendarAiClose) {
+		activeCalendarAiClose();
+		return;
+	}
+	const panel = document.createElement('aside');
+	panel.className = 'calendar-ai-panel note-ai-chat-panel workspace-rail workspace-rail-right';
+	panel.setAttribute('aria-labelledby', 'calendar-ai-title');
+	panel.innerHTML = `<div class="calendar-ai-shell">
+		<header class="calendar-ai-head note-ai-chat-head workspace-rail-head"><span class="calendar-ai-mark"><i data-lucide="sparkles"></i></span><div><h2 id="calendar-ai-title">${zh ? 'AI 日程助手' : 'AI schedule assistant'}</h2><p>${zh ? '描述想做的调整，确认后才会写入日历。' : 'Describe a change. Nothing is saved until you confirm.'}</p></div><button class="row-action" data-ai-close aria-label="${zh ? '关闭' : 'Close'}"><i data-lucide="x"></i></button></header>
 		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${zh ? '你想怎样调整日程？' : 'How should your schedule change?'}</label><textarea class="input" id="calendar-ai-prompt" rows="4" placeholder="${zh ? '例如：把明天下午的项目评审延后到 4 点，并在周五上午 10 点增加一小时复盘。' : 'For example: Move tomorrow’s project review to 4 PM and add a one-hour retrospective Friday at 10 AM.'}"></textarea>
 		<div class="calendar-ai-suggestions">${(zh ? ['整理本周日程', '找出时间冲突', '安排两个专注时段'] : ['Tidy this week', 'Find time conflicts', 'Schedule two focus blocks']).map((item) => `<button type="button" data-ai-suggestion="${html(item)}">${html(item)}</button>`).join('')}</div>
-		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite"><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${zh ? 'AI 生成的修改会在这里逐项预览。' : 'Proposed changes will appear here for review.'}</p></div></div></div>
+		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite" data-bottom-sheet-scroll><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${zh ? 'AI 生成的修改会在这里逐项预览。' : 'Proposed changes will appear here for review.'}</p></div></div></div>
 		<footer class="calendar-ai-actions"><span><i data-lucide="shield-check"></i>${zh ? '使用现有 CalDAV 数据，不会自动执行' : 'Uses existing CalDAV data · never auto-applies'}</span><button class="button" data-ai-generate>${zh ? '生成预览' : 'Generate preview'}</button><button class="button primary" data-ai-apply disabled>${zh ? '确认并应用' : 'Confirm and apply'}</button></footer>
 	</div>`;
-	showModalDialog(dialog, { dismissOnBackdrop: true });
+	root.append(panel);
+	root.classList.add('calendar-ai-sidebar-open');
+	let sheet: BottomSheetHandle | null = null;
+	let controller: AbortController | null = null;
+	let closed = false;
+	const close = () => {
+		if (closed) return;
+		closed = true;
+		controller?.abort();
+		controller = null;
+		sheet?.destroy();
+		sheet = null;
+		root.classList.remove('calendar-ai-sidebar-open');
+		panel.classList.add('is-closing');
+		const remove = () => panel.remove();
+		panel.addEventListener('animationend', remove, { once: true });
+		window.setTimeout(remove, 240);
+		if (activeCalendarAiClose === close) activeCalendarAiClose = null;
+	};
+	activeCalendarAiClose = close;
+	sheet = mountBottomSheet(panel, close);
 	refreshIcons();
-	const prompt = dialog.querySelector<HTMLTextAreaElement>('#calendar-ai-prompt')!;
-	const result = dialog.querySelector<HTMLElement>('#calendar-ai-result')!;
-	const generate = dialog.querySelector<HTMLButtonElement>('[data-ai-generate]')!;
-	const apply = dialog.querySelector<HTMLButtonElement>('[data-ai-apply]')!;
+	const prompt = panel.querySelector<HTMLTextAreaElement>('#calendar-ai-prompt')!;
+	const result = panel.querySelector<HTMLElement>('#calendar-ai-result')!;
+	const generate = panel.querySelector<HTMLButtonElement>('[data-ai-generate]')!;
+	const apply = panel.querySelector<HTMLButtonElement>('[data-ai-apply]')!;
 	let plan: CalendarAiPlan | null = null;
-	dialog.querySelector('[data-ai-close]')?.addEventListener('click', () => dialog.close('cancel'));
-	dialog.querySelectorAll<HTMLButtonElement>('[data-ai-suggestion]').forEach((button) =>
+	panel.querySelector('[data-ai-close]')?.addEventListener('click', () => sheet?.requestClose());
+	panel.querySelectorAll<HTMLButtonElement>('[data-ai-suggestion]').forEach((button) =>
 		button.addEventListener('click', () => {
 			prompt.value = button.dataset.aiSuggestion ?? '';
 			prompt.focus();
@@ -225,6 +253,8 @@ export async function openCalendarAi(
 		apply.disabled = true;
 		plan = null;
 		result.innerHTML = `<div class="calendar-ai-loading"><span></span><p>${zh ? '正在理解日程与时间范围…' : 'Reading your schedule and time range…'}</p></div>`;
+		const requestController = new AbortController();
+		controller = requestController;
 		try {
 			let answer = '';
 			await api.ai(
@@ -235,15 +265,18 @@ export async function openCalendarAi(
 					context: contextFor(events, calendar),
 				},
 				(token) => (answer += token),
+				requestController.signal,
 			);
 			plan = parseCalendarAiPlan(answer, events, calendar.id);
 			result.innerHTML = `<div class="calendar-ai-summary"><i data-lucide="sparkles"></i><p>${html(plan.summary || (zh ? '日程修改计划已生成。' : 'Your calendar plan is ready.'))}</p></div>${plan.operations.length ? `<div class="calendar-ai-operations">${plan.operations.map(operationMarkup).join('')}</div>` : `<div class="calendar-ai-empty"><i data-lucide="message-circle-question"></i><p>${zh ? '没有可安全执行的修改，请补充更明确的时间或日程名称。' : 'There are no safe changes to apply. Add a clearer time or event name.'}</p></div>`}`;
 			apply.disabled = plan.operations.length === 0;
 			refreshIcons();
 		} catch (error) {
+			if (requestController.signal.aborted) return;
 			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${zh ? '无法生成可靠的修改' : 'Could not create a reliable plan'}</strong><p>${html(errorMessage(error))}</p></div></div>`;
 			refreshIcons();
 		} finally {
+			if (controller === requestController) controller = null;
 			generate.disabled = false;
 		}
 	});
@@ -265,7 +298,7 @@ export async function openCalendarAi(
 				return;
 			}
 			toast(zh ? `已应用 ${outcome.applied} 项日程修改` : `Applied ${outcome.applied} calendar changes`);
-			dialog.close('applied');
+			close();
 		} catch (error) {
 			toast(errorMessage(error));
 			apply.textContent = zh ? '应用失败' : 'Apply failed';
