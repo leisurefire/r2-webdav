@@ -1356,13 +1356,14 @@ textarea.input {
 }
 
 .calendar-workbench {
+	width: 100%;
 	min-height: 0;
 	flex: 1;
 	display: flex;
 }
 
-.calendar-sidebar-button,
-.calendar-sidebar-close {
+.calendar-toolbar > .calendar-sidebar-button,
+.sidebar-context-tools > .calendar-sidebar-close {
 	display: none;
 }
 
@@ -1525,8 +1526,10 @@ textarea.input {
 }
 
 .calendar-stage {
+	width: 100%;
 	min-width: 0;
 	min-height: 0;
+	flex: 1 1 100%;
 	display: flex;
 	background: var(--panel-bg);
 	overflow: hidden;
@@ -2456,8 +2459,8 @@ textarea.input {
 		padding-inline: 8px;
 	}
 
-	.calendar-sidebar-button,
-	.calendar-sidebar-close {
+	.calendar-toolbar > .calendar-sidebar-button,
+	.sidebar-context-tools > .calendar-sidebar-close {
 		display: grid;
 	}
 
