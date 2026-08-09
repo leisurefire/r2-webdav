@@ -15,11 +15,12 @@ import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import { emptyStateMarkup, errorBannerMarkup, iconButtonMarkup } from '../ui/markup';
 
-type SettingsTab = 'connection' | 'language' | 'ai' | 'devices';
+type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
 
 const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
 	{ id: 'connection', icon: 'cloud', zh: '连接', en: 'Connection' },
 	{ id: 'language', icon: 'languages', zh: '语言', en: 'Language' },
+	{ id: 'calendar', icon: 'calendar-days', zh: '日历', en: 'Calendar' },
 	{ id: 'ai', icon: 'sparkles', zh: 'AI 助手', en: 'AI assistant' },
 	{ id: 'devices', icon: 'laptop', zh: '设备管理', en: 'Devices' },
 ];
@@ -64,6 +65,9 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	else currentDialog?.remove();
 	const davOrigin = API_BASE || location.origin;
 	let models = availableAiModels();
+	const calendarWeekStart = localStorage.getItem('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
+	const calendarLunar = localStorage.getItem('r2_calendar_lunar') !== '0';
+	const calendarChinaHolidays = localStorage.getItem('r2_calendar_china_holidays') !== '0';
 	const dialog = createModalDialog('large', 'settings-dialog');
 	dialog.id = 'settings-dialog';
 	dialog.setAttribute('aria-labelledby', `settings-modal-title-${initialTab}`);
@@ -77,6 +81,11 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 					<div class="field"><label>${t('caldavUrl')}</label><div class="input-row"><input class="input" readonly value="${html(davOrigin)}/caldav/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div></div>
 				</section>
 				<section data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header><div class="field"><label for="language-select">${t('settingsLanguage')}</label><select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select></div></section>
+				<section data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
+					<div class="field"><label for="calendar-week-start">${label('一周的起始与结束', 'Start and end of week')}</label><select class="input" id="calendar-week-start"><option value="monday" ${calendarWeekStart === 'monday' ? 'selected' : ''}>${label('周一开始 · 周日结束', 'Monday – Sunday')}</option><option value="sunday" ${calendarWeekStart === 'sunday' ? 'selected' : ''}>${label('周日开始 · 周六结束', 'Sunday – Saturday')}</option></select><small>${label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.')}</small></div>
+					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span><i data-lucide="moon-star"></i><span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span><input type="checkbox" id="calendar-lunar-setting" ${calendarLunar ? 'checked' : ''}></label></div>
+					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span><i data-lucide="flag"></i><span><strong>${label('2026 年中国节假日', 'China public holidays 2026')}</strong><small>${label('在日历中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays in the calendar.')}</small></span></span><input type="checkbox" id="calendar-china-holidays-setting" ${calendarChinaHolidays ? 'checked' : ''}></label></div>
+				</section>
 				<section data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
 					<div class="settings-ai-grid">${aiActions.map((action) => aiModelField(action, models)).join('')}</div>
 					<div class="settings-inline-action"><button type="button" class="button" id="ai-pull-models"><i data-lucide="refresh-cw"></i><span>${t('aiPullModels')}</span></button><span class="muted">${t('settingsAiHint')}</span></div>
@@ -152,6 +161,22 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	});
 	const languageSelect = dialog.querySelector<HTMLSelectElement>('#language-select');
 	if (languageSelect) enhanceSelect(languageSelect);
+	const calendarWeekStartSelect = dialog.querySelector<HTMLSelectElement>('#calendar-week-start');
+	if (calendarWeekStartSelect) {
+		enhanceSelect(calendarWeekStartSelect);
+		calendarWeekStartSelect.addEventListener('change', () => {
+			localStorage.setItem('r2_calendar_week_start', calendarWeekStartSelect.value);
+			document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
+		});
+	}
+	dialog.querySelector<HTMLInputElement>('#calendar-lunar-setting')?.addEventListener('change', (event) => {
+		localStorage.setItem('r2_calendar_lunar', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
+		document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
+	});
+	dialog.querySelector<HTMLInputElement>('#calendar-china-holidays-setting')?.addEventListener('change', (event) => {
+		localStorage.setItem('r2_calendar_china_holidays', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
+		document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
+	});
 	const modelDropdowns = new Map<HTMLSelectElement, CustomSelectHandle>();
 	const refreshModelSelects = () => {
 		dialog.querySelectorAll<HTMLSelectElement>('[data-ai-model-select]').forEach((select) => {

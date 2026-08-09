@@ -1294,9 +1294,9 @@ textarea.input {
 }
 
 .calendar-app .calendar-toolbar {
-	min-height: 62px;
+	min-height: 74px;
 	margin: 0;
-	padding: 0 16px;
+	padding: 10px 16px;
 	border-bottom: 1px solid var(--line);
 	gap: 8px;
 }
@@ -1308,20 +1308,58 @@ textarea.input {
 }
 
 .calendar-nav > .button {
-	margin-right: 5px;
+	margin-right: 4px;
 	font-weight: 600;
+}
+
+.calendar-heading {
+	min-width: 0;
+	display: grid;
+	align-self: stretch;
+	align-content: end;
+	gap: 2px;
+}
+
+.calendar-heading > div {
+	min-width: 0;
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
 }
 
 .calendar-app .calendar-toolbar h2 {
 	min-width: 0;
-	margin: 0 8px;
+	margin: 0;
 	font-size: 20px;
 	font-weight: 680;
 	letter-spacing: -0.025em;
 }
 
+.calendar-heading > small {
+	color: var(--muted);
+	font-size: 10px;
+	line-height: 1.2;
+}
+
+.calendar-week-badge {
+	padding: 2px 5px;
+	border-radius: 4px;
+	background: var(--surface);
+	color: var(--muted);
+	font-size: 9px;
+	font-weight: 650;
+	white-space: nowrap;
+}
+
 .calendar-toolbar-spacer {
 	flex: 1;
+}
+
+.calendar-toolbar-actions {
+	display: flex;
+	align-items: center;
+	align-self: flex-start;
+	gap: 8px;
 }
 
 .calendar-view-switch {
@@ -1396,11 +1434,12 @@ textarea.input {
 
 .mini-calendar-grid {
 	display: grid;
-	grid-template-columns: repeat(7, 1fr);
+	grid-template-columns: 24px repeat(7, 1fr);
 	gap: 2px;
 }
 
 .mini-weekday,
+.mini-week-number,
 .mini-day {
 	height: 27px;
 	display: grid;
@@ -1414,12 +1453,38 @@ textarea.input {
 	font-weight: 650;
 }
 
+.mini-week-label,
+.mini-week-number {
+	color: var(--quiet);
+	font-size: 9px;
+	font-variant-numeric: tabular-nums;
+}
+
+.mini-week-number {
+	border-right: 1px solid var(--line);
+}
+
 .mini-day {
+	position: relative;
 	padding: 0;
 	border: 0;
 	border-radius: 7px;
 	background: transparent;
 	color: var(--ink);
+}
+
+.mini-day small {
+	position: absolute;
+	right: 1px;
+	bottom: 0;
+	color: var(--calendar-coral);
+	font-size: 6px;
+	font-weight: 750;
+	line-height: 1;
+}
+
+.mini-day.calendar-workday small {
+	color: #b17924;
 }
 
 .mini-day.outside {
@@ -1440,6 +1505,10 @@ textarea.input {
 	background: var(--calendar-coral);
 	color: #fff;
 	font-weight: 700;
+}
+
+.mini-day.selected small {
+	color: inherit;
 }
 
 .calendar-source-list {
@@ -1504,6 +1573,10 @@ textarea.input {
 .calendar-source-icon svg {
 	width: 13px;
 	height: 13px;
+}
+
+.calendar-source-icon.holiday {
+	color: var(--calendar-coral);
 }
 
 .calendar-source-list strong {
@@ -1635,6 +1708,44 @@ textarea.input {
 	gap: 2px;
 }
 
+.holiday-chip {
+	min-width: 0;
+	height: 22px;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 0 6px 0 8px;
+	border-left: 3px solid var(--calendar-coral);
+	border-radius: 5px;
+	background: color-mix(in srgb, var(--calendar-coral) 11%, var(--panel-bg));
+	color: color-mix(in srgb, var(--calendar-coral) 72%, var(--ink));
+	font-size: 9px;
+}
+
+.holiday-chip > span {
+	min-width: 0;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.holiday-chip > strong {
+	font-size: 8px;
+}
+
+.holiday-chip.workday {
+	border-left-color: #b17924;
+	background: color-mix(in srgb, #b17924 10%, var(--panel-bg));
+	color: color-mix(in srgb, #b17924 70%, var(--ink));
+}
+
+.holiday-chip.compact {
+	height: 20px;
+	margin-bottom: 2px;
+	padding-inline: 5px;
+}
+
 .event-chip {
 	position: relative;
 	height: 23px;
@@ -1725,18 +1836,34 @@ textarea.input {
 	color: var(--ink);
 }
 
-.week-view {
+.time-view {
+	--calendar-time-gutter: 58px;
+	--week-grid-min-width: 720px;
+	--week-scrollbar-width: 0px;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 }
 
+.day-view {
+	--week-grid-min-width: 0px;
+}
+
+.week-header-viewport {
+	min-width: 0;
+	margin-right: var(--week-scrollbar-width);
+	flex: none;
+	overflow: hidden;
+}
+
 .week-days-head,
 .week-all-day {
+	width: max(100%, var(--week-grid-min-width));
 	display: grid;
-	grid-template-columns: 58px repeat(7, minmax(0, 1fr));
+	grid-template-columns: var(--calendar-time-gutter) repeat(var(--calendar-day-count), minmax(0, 1fr));
 	flex: none;
+	will-change: transform;
 }
 
 .week-days-head {
@@ -1825,10 +1952,10 @@ textarea.input {
 
 .week-time-grid {
 	position: relative;
-	min-width: 720px;
+	width: max(100%, var(--week-grid-min-width));
 	height: 1344px;
 	display: grid;
-	grid-template-columns: 58px repeat(7, minmax(0, 1fr));
+	grid-template-columns: var(--calendar-time-gutter) repeat(var(--calendar-day-count), minmax(0, 1fr));
 	background: repeating-linear-gradient(to bottom, transparent 0, transparent 55px, var(--line) 55px, var(--line) 56px);
 }
 
@@ -1854,6 +1981,48 @@ textarea.input {
 
 .week-day-column.today {
 	background: color-mix(in srgb, var(--calendar-coral) 2.5%, transparent);
+}
+
+.calendar-current-time {
+	position: absolute;
+	z-index: 5;
+	top: calc(var(--current-minute) * 0.9333px);
+	left: 0;
+	right: 0;
+	height: 1px;
+	display: grid;
+	grid-template-columns: var(--calendar-time-gutter) minmax(0, 1fr);
+	pointer-events: none;
+}
+
+.calendar-current-time time {
+	justify-self: end;
+	margin-right: 4px;
+	padding: 2px 4px;
+	border-radius: 4px;
+	background: var(--calendar-coral);
+	color: #fff;
+	font-size: 8px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	transform: translateY(-50%);
+}
+
+.calendar-current-time span {
+	position: relative;
+	border-top: 1px solid var(--calendar-coral);
+}
+
+.calendar-current-time span::before {
+	content: '';
+	position: absolute;
+	top: -3px;
+	left: -2px;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--calendar-coral);
 }
 
 .week-event {
@@ -2413,26 +2582,29 @@ textarea.input {
 	}
 
 	.calendar-app .calendar-toolbar {
-		min-height: 82px;
+		min-height: 100px;
 		display: grid;
-		grid-template-columns: 32px minmax(0, 1fr) auto;
-		grid-template-rows: 32px 30px;
+		grid-template-columns: 32px minmax(0, 1fr);
+		grid-template-rows: 40px 34px;
 		padding: 8px 10px;
 		gap: 4px 6px;
 	}
 
-	.calendar-nav {
-		grid-column: 3;
+	.calendar-heading {
+		grid-column: 2;
 		grid-row: 1;
+		align-self: center;
 	}
 
-	.calendar-nav > .button {
-		display: none;
+	.calendar-toolbar-actions {
+		width: 100%;
+		grid-column: 1 / -1;
+		grid-row: 2;
+		align-self: center;
+		gap: 5px;
 	}
 
 	.calendar-app .calendar-toolbar h2 {
-		grid-column: 2;
-		grid-row: 1;
 		width: auto;
 		margin: 0;
 		font-size: 15px;
@@ -2447,9 +2619,8 @@ textarea.input {
 	}
 
 	.calendar-view-switch {
-		grid-column: 1 / -1;
-		grid-row: 2;
-		width: 100%;
+		min-width: 0;
+		flex: 1;
 		height: 30px;
 	}
 
@@ -2582,19 +2753,13 @@ textarea.input {
 		display: none;
 	}
 
-	.week-days-head,
-	.week-all-day {
-		grid-template-columns: 36px repeat(7, minmax(62px, 1fr));
-		min-width: 470px;
+	.time-view {
+		--calendar-time-gutter: 36px;
+		--week-grid-min-width: 470px;
 	}
 
-	.week-view {
-		overflow-x: auto;
-	}
-
-	.week-time-grid {
-		grid-template-columns: 36px repeat(7, minmax(62px, 1fr));
-		min-width: 470px;
+	.day-view {
+		--week-grid-min-width: 0px;
 	}
 
 	.week-day-head {
@@ -4117,6 +4282,74 @@ body:has(.app-shell) {
 
 .settings-panels > section {
 	max-width: 800px;
+}
+
+.settings-panels .field > small {
+	display: block;
+	margin-top: 7px;
+	color: var(--quiet);
+	font-size: 11px;
+	line-height: 1.45;
+}
+
+.settings-calendar-group {
+	margin-top: 26px;
+}
+
+.settings-calendar-group h3 {
+	margin-bottom: 9px;
+	font-size: 12px;
+	font-weight: 650;
+	text-transform: none;
+}
+
+.settings-toggle-row {
+	min-height: 62px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--elevated-bg);
+	cursor: pointer;
+}
+
+.settings-toggle-row > span {
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 11px;
+}
+
+.settings-toggle-row > span > svg {
+	width: 17px;
+	height: 17px;
+	flex: none;
+	color: var(--muted);
+}
+
+.settings-toggle-row > span > span {
+	display: grid;
+	gap: 3px;
+}
+
+.settings-toggle-row strong {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.settings-toggle-row small {
+	color: var(--muted);
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.settings-toggle-row > input {
+	width: 16px;
+	height: 16px;
+	flex: none;
 }
 
 .settings-ai-grid {
