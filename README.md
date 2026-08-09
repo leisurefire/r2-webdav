@@ -50,10 +50,9 @@ The default local URLs are `http://localhost:8787` for DAV/API and `http://local
 
 ## Configuration
 
-Configure the R2 bucket name in `apps/dav-worker/wrangler.toml`. Set secrets with Wrangler:
+Configure the R2 bucket name in the root `wrangler.toml`. Keeping the Worker config at the repository root lets Cloudflare Workers Builds run its default `npx wrangler deploy` and `npx wrangler versions upload` commands in this monorepo. Set secrets with Wrangler:
 
 ```bash
-cd apps/dav-worker
 npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
 ```
@@ -66,7 +65,7 @@ Worker variables:
 | `PASSWORD`    | yes        | Basic and browser login password    |
 | `CORS_ORIGIN` | production | Comma-separated exact Pages origins |
 
-Bind the same D1 database as `NOTES_DB` in both `apps/dav-worker/wrangler.toml` and `apps/web/wrangler.toml`. Session tokens expire after 30 days of inactivity; `JWT_SECRET` is only retained for compatibility with older deployments.
+Bind the same D1 database as `NOTES_DB` in both `wrangler.toml` and `apps/web/wrangler.toml`. Session tokens expire after 30 days of inactivity; `JWT_SECRET` is only retained for compatibility with older deployments.
 
 Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do not use `*` for credentialed CORS.
 

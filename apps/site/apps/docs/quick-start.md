@@ -32,7 +32,7 @@ npx wrangler d1 create notes
 
 将命令返回的 Bucket 名称和 D1 `database_id` 分别写入：
 
-- `apps/dav-worker/wrangler.toml`
+- `wrangler.toml`
 - `apps/web/wrangler.toml`
 
 两个项目中的 D1 binding 都必须叫 `NOTES_DB`，并指向同一个数据库。
@@ -40,10 +40,8 @@ npx wrangler d1 create notes
 ## 3. 设置登录凭据
 
 ```bash
-cd apps/dav-worker
 npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
-cd ../..
 ```
 
 使用独立的长密码。WebDAV 与 CalDAV 客户端会使用这组 Basic 凭据；网页登录会将其交换为随机会话令牌。
@@ -58,7 +56,7 @@ npm run db:migrate -w @r2-webdav/dav-worker
 
 ## 5. 部署 Worker
 
-在 `apps/dav-worker/wrangler.toml` 中配置 R2、D1 和前端源：
+在根目录 `wrangler.toml` 中配置 R2、D1 和前端源：
 
 ```toml
 [[r2_buckets]]
@@ -107,7 +105,7 @@ curl https://my-r2-webdav.<subdomain>.workers.dev/api/v1/health
 应返回：
 
 ```json
-{"ok":true,"data":{"status":"ok"}}
+{ "ok": true, "data": { "status": "ok" } }
 ```
 
 登录后依次验证新建目录、上传文件、新建笔记和日历事件。之后按[客户端连接](/clients)配置 WebDAV 或 CalDAV。

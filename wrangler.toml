@@ -1,5 +1,5 @@
 name = "r2-webdav-x"
-main = "src/index.ts"
+main = "apps/dav-worker/src/index.ts"
 compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat"]
 
@@ -11,6 +11,7 @@ bucket_name = "true-bucket"
 binding = "NOTES_DB"
 database_name = "notes"
 database_id = "0dcb94cd-c8b4-4dfa-8a32-4328ddae0aa3"
+migrations_dir = "apps/dav-worker/migrations"
 
 [vars]
 CORS_ORIGIN = "https://webdav-ui.127631.xyz"
