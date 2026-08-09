@@ -154,6 +154,7 @@ export function bindMarkdownAiAssistant(
 			polish: t('AI 润色', 'Polish'),
 			rewrite: t('AI 修改', 'Edit with AI'),
 			chat: t('询问 AI', 'Ask AI'),
+			calendar: t('AI 日程', 'Calendar AI'),
 		}[action];
 		panel.innerHTML = `<div class="ai-panel-shell ai-shimmer-border">
 			<header class="ai-panel-head">

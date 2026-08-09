@@ -38,7 +38,7 @@ npx wrangler whoami
 npx wrangler r2 bucket create my-r2-webdav
 ```
 
-打开 `apps/dav-worker/wrangler.toml`，修改 Bucket 名称和 Worker 名称：
+打开仓库根目录的 `wrangler.toml`，修改 Bucket 名称和 Worker 名称：
 
 ```toml
 name = "my-r2-webdav-worker"
@@ -52,13 +52,7 @@ bucket_name = "my-r2-webdav"
 
 ## 3. 配置登录
 
-进入 Worker 项目目录：
-
-```bash
-cd apps/dav-worker
-```
-
-依次写入两个 Worker Secret：
+在仓库根目录依次写入两个 Worker Secret：
 
 ```bash
 npx wrangler secret put USERNAME
@@ -71,7 +65,7 @@ npx wrangler secret put PASSWORD
 
 ## 4. 配置 D1 数据库
 
-项目通过 `NOTES_DB` binding 访问名为 `notes` 的 D1 数据库。确认 `apps/dav-worker/wrangler.toml` 和 `apps/web/wrangler.toml` 中的 `database_id` 都指向同一个数据库：
+项目通过 `NOTES_DB` binding 访问名为 `notes` 的 D1 数据库。确认 `wrangler.toml` 和 `apps/web/wrangler.toml` 中的 `database_id` 都指向同一个数据库：
 
 ```toml
 [[d1_databases]]
@@ -91,12 +85,12 @@ npm run db:migrate -w @r2-webdav/dav-worker
 升级已有部署时，先迁移数据库，再部署 Worker 和 Pages。`0002` 只新增目录表、字段和索引，不会删除或改写既有便签；旧便签迁移后会显示在“未分类”中。可先查看待应用迁移：
 
 ```bash
-npx wrangler d1 migrations list notes --remote --config apps/dav-worker/wrangler.toml
+npx wrangler d1 migrations list notes --remote --config wrangler.toml
 ```
 
 ## 5. 首次部署 Worker
 
-先在 `apps/dav-worker/wrangler.toml` 中设置 Pages 的预期生产地址。假设 Pages 项目名为 `my-r2-webdav-ui`：
+先在根目录 `wrangler.toml` 中设置 Pages 的预期生产地址。假设 Pages 项目名为 `my-r2-webdav-ui`：
 
 ```toml
 [vars]
@@ -185,7 +179,7 @@ https://my-r2-webdav-ui.pages.dev/login
 
 域名生效后做两处修改：
 
-`apps/dav-worker/wrangler.toml`：
+根目录 `wrangler.toml`：
 
 ```toml
 CORS_ORIGIN = "https://app.example.com"
@@ -256,7 +250,7 @@ npm run format:check
 
 ## 11. 使用 Cloudflare 原生 Git 自动部署
 
-仓库不使用 GitHub Actions 发布。`.github/workflows/ci.yml` 只负责代码检查，不接触 Cloudflare；Worker 与 Pages 分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库。
+仓库不包含 GitHub Actions workflow；Worker 与 Pages 分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库。
 
 ### 11.1 连接 Worker
 
@@ -272,17 +266,18 @@ npm run format:check
 | Root directory                | `/` 或留空（仓库根目录）                     |
 | Build command                 | `npm run typecheck -w @r2-webdav/dav-worker` |
 | Deploy command                | `npm run deploy:worker`                      |
+| Non-production deploy command | `npx wrangler versions upload`               |
 | Build variable                | `NODE_VERSION=22`                            |
 | Non-production branch deploys | 按需开启；生产环境建议先关闭                 |
 
 不要把 Root directory 设置为 `apps/dav-worker`。本项目使用 npm workspaces，并依赖仓库中的 `packages/shared-types`，构建必须从仓库根目录执行。
 
-Worker 的 D1、R2 和普通变量由 `apps/dav-worker/wrangler.toml` 提供。登录密钥继续保存在 Worker 的 **Settings > Variables and Secrets**：
+Worker 的 D1、R2 和普通变量由根目录 `wrangler.toml` 提供。登录密钥继续保存在 Worker 的 **Settings > Variables and Secrets**：
 
 - `USERNAME`
 - `PASSWORD`
 
-Cloudflare 原生 Builds 不需要在 GitHub 中保存 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID`。Build command 只做无副作用的类型检查，Deploy command 交给 Wrangler 完成打包和发布。不要在自动 Build command 中执行 D1 migration：远程迁移可能等待确认或 Cloudflare API 响应，使构建长时间停住。首次部署以及新增 migration 后，按第 4 节从本地显式执行一次 migration，再触发自动部署。
+Cloudflare 原生 Builds 不需要在 GitHub 中保存 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID`。Wrangler 与 Worker 配置位于仓库根目录，因此生产部署和 Cloudflare 默认的非生产版本上传命令都可以从 Root directory 直接运行。Build command 只做无副作用的类型检查，Deploy command 交给 Wrangler 完成打包和发布。不要在自动 Build command 中执行 D1 migration：远程迁移可能等待确认或 Cloudflare API 响应，使构建长时间停住。首次部署以及新增 migration 后，按第 4 节从本地显式执行一次 migration，再触发自动部署。
 
 当前锁定的 Wrangler 要求 Node.js 22 或更高版本，因此 Worker 项目的 **Settings > Builds > Variables and secrets** 中必须设置 `NODE_VERSION=22`。仓库根目录的 `.node-version` 和 `package.json#engines` 也会让本地及其他 CI 环境尽早发现版本不匹配。
 
@@ -318,7 +313,7 @@ NODE_VERSION=22
 
 ### 11.3 CORS 与自定义域名
 
-新 Pages 项目的默认域名可能发生变化。把它加入 `apps/dav-worker/wrangler.toml`：
+新 Pages 项目的默认域名可能发生变化。把它加入根目录 `wrangler.toml`：
 
 ```toml
 [vars]
@@ -337,4 +332,4 @@ git push origin main
 
 Cloudflare 会分别触发 Worker 与 Pages 构建。可在各自项目的 **Deployments** 页面查看日志或回滚。由于两个项目独立构建，首次配置时建议先成功部署 Worker，再启用 Pages 的生产构建。
 
-若不希望 GitHub 继续运行代码检查，可以另外禁用或删除 `.github/workflows/ci.yml`；它不会执行部署，因此默认保留。
+项目没有 GitHub Actions workflow；所有部署状态都来自 Cloudflare Git 集成。

@@ -1,7 +1,7 @@
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { Lunar, Solar } from 'lunar-typescript';
 import { api } from '../api/client';
-import { confirmAction, errorMessage, html, toast } from '../shell';
+import { confirmAction, errorMessage, html, refreshIcons, toast } from '../shell';
 import { locale } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect } from '../ui/dropdown';
@@ -57,6 +57,8 @@ export async function eventDialog(
 						cancel: '取消',
 						save: '保存',
 						invalidLunar: '所选农历日期不存在',
+						datePreview: '对应日期',
+						lunarPreview: '农历',
 					}
 				: {
 						newEvent: 'New event',
@@ -83,6 +85,8 @@ export async function eventDialog(
 						cancel: 'Cancel',
 						save: 'Save',
 						invalidLunar: 'The selected lunar date does not exist',
+						datePreview: 'Converted date',
+						lunarPreview: 'Lunar date',
 					};
 		const monthNames =
 			locale === 'zh'
@@ -133,8 +137,8 @@ export async function eventDialog(
 				<div class="field"><label>${copy.calendar}</label><div class="segment-control compact"><button type="button" data-calendar-system="solar">${copy.solar}</button><button type="button" data-calendar-system="lunar">${copy.lunar}</button></div></div>
 			</div>
 			<div class="field"><label for="event-title">${copy.title}</label><input class="input" id="event-title" value="${html(existing?.title ?? '')}" required></div>
-			<div class="event-dialog-section" id="event-solar-fields"><div class="event-time-grid"><div class="field"><label for="event-start">${copy.starts}</label><input class="input" type="datetime-local" id="event-start" value="${inputDate(start.toISOString())}" required></div><div class="field event-end-field"><label for="event-end">${copy.ends}</label><input class="input" type="datetime-local" id="event-end" value="${inputDate(end.toISOString())}" required></div></div></div>
-			<div class="event-dialog-section" id="event-lunar-fields" hidden><div class="lunar-date-grid"><div class="field"><label for="event-lunar-year">${copy.year}</label><input class="input" type="number" min="1900" max="2100" id="event-lunar-year" value="${initialLunar.year}" required></div><div class="field"><label for="event-lunar-month">${copy.month}</label><select class="input" id="event-lunar-month">${monthNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.month === index + 1 ? 'selected' : ''}>${name}</option>`).join('')}</select></div><div class="field"><label for="event-lunar-day">${copy.day}</label><select class="input" id="event-lunar-day">${dayNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.day === index + 1 ? 'selected' : ''}>${name}</option>`).join('')}</select></div></div><label class="checkbox-row"><input type="checkbox" id="event-lunar-leap" ${initialLunar.leap ? 'checked' : ''}> ${copy.leap}</label><div class="event-time-grid lunar-time-fields"><div class="field"><label for="event-start-time">${copy.starts}</label><input class="input" type="time" id="event-start-time" value="${timeValue(start)}" required></div><div class="field event-end-field"><label for="event-end-time">${copy.ends}</label><input class="input" type="time" id="event-end-time" value="${timeValue(end)}" required></div></div></div>
+			<div class="event-dialog-section" id="event-solar-fields"><div class="event-time-grid"><div class="field"><label for="event-start">${copy.starts}</label><input class="input" type="datetime-local" id="event-start" value="${inputDate(start.toISOString())}" required></div><div class="field event-end-field"><label for="event-end">${copy.ends}</label><input class="input" type="datetime-local" id="event-end" value="${inputDate(end.toISOString())}" required></div></div><div class="date-conversion-preview" id="event-solar-preview"><i data-lucide="moon-star"></i><span></span></div></div>
+			<div class="event-dialog-section" id="event-lunar-fields" hidden><div class="lunar-date-grid"><div class="field"><label for="event-lunar-year">${copy.year}</label><input class="input" type="number" min="1900" max="2100" id="event-lunar-year" value="${initialLunar.year}" required></div><div class="field"><label for="event-lunar-month">${copy.month}</label><select class="input" id="event-lunar-month">${monthNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.month === index + 1 ? 'selected' : ''}>${name}</option>`).join('')}</select></div><div class="field"><label for="event-lunar-day">${copy.day}</label><select class="input" id="event-lunar-day">${dayNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.day === index + 1 ? 'selected' : ''}>${name}</option>`).join('')}</select></div></div><label class="checkbox-row"><input type="checkbox" id="event-lunar-leap" ${initialLunar.leap ? 'checked' : ''}> ${copy.leap}</label><div class="date-conversion-preview" id="event-lunar-preview"><i data-lucide="calendar-days"></i><span></span></div><div class="event-time-grid lunar-time-fields"><div class="field"><label for="event-start-time">${copy.starts}</label><input class="input" type="time" id="event-start-time" value="${timeValue(start)}" required></div><div class="field event-end-field"><label for="event-end-time">${copy.ends}</label><input class="input" type="time" id="event-end-time" value="${timeValue(end)}" required></div></div></div>
 			<div class="field event-all-day-field"><label class="checkbox-row"><input type="checkbox" id="event-all-day" ${existing?.allDay ? 'checked' : ''}> ${copy.allDay}</label></div>
 			<div class="birthday-repeat" id="birthday-repeat" hidden><span>${copy.repeat}</span><strong>${copy.yearly}</strong></div>
 			<div class="field"><label for="event-location">${copy.location}</label><input class="input" id="event-location" value="${html(existing?.location ?? '')}"></div>
@@ -142,7 +146,31 @@ export async function eventDialog(
 			<div class="dialog-actions">${existing ? `<button type="button" class="button danger danger-zone" id="event-delete">${copy.delete}</button>` : ''}<button type="button" class="button" id="event-cancel">${copy.cancel}</button><button class="button primary">${copy.save}</button></div>
 		</form>`;
 		showModalDialog(dialog, { dismissOnBackdrop: true, onClose: () => resolve(null) });
+		refreshIcons();
 		dialog.querySelectorAll<HTMLSelectElement>('select').forEach((select) => enhanceSelect(select));
+		const updateDatePreviews = () => {
+			const solarValue = dialog.querySelector<HTMLInputElement>('#event-start')!.value;
+			const solarDate = new Date(solarValue);
+			const solarPreview = dialog.querySelector<HTMLElement>('#event-solar-preview span')!;
+			if (Number.isFinite(solarDate.getTime())) {
+				const lunar = Solar.fromYmd(solarDate.getFullYear(), solarDate.getMonth() + 1, solarDate.getDate()).getLunar();
+				solarPreview.textContent = `${copy.lunarPreview} · ${lunar.getYearInGanZhi()}年 ${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}${lunar.getJieQi() ? ` · ${lunar.getJieQi()}` : ''}`;
+			}
+			const year = Number(dialog.querySelector<HTMLInputElement>('#event-lunar-year')!.value);
+			const month = Number(dialog.querySelector<HTMLSelectElement>('#event-lunar-month')!.value);
+			const day = Number(dialog.querySelector<HTMLSelectElement>('#event-lunar-day')!.value);
+			const leap = dialog.querySelector<HTMLInputElement>('#event-lunar-leap')!.checked;
+			const lunarPreview = dialog.querySelector<HTMLElement>('#event-lunar-preview span')!;
+			try {
+				const solar = Lunar.fromYmd(year, leap ? -month : month, day).getSolar();
+				const converted = new Date(solar.getYear(), solar.getMonth() - 1, solar.getDay());
+				lunarPreview.textContent = `${copy.datePreview} · ${converted.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}`;
+				dialog.querySelector<HTMLElement>('#event-lunar-preview')!.classList.remove('invalid');
+			} catch {
+				lunarPreview.textContent = copy.invalidLunar;
+				dialog.querySelector<HTMLElement>('#event-lunar-preview')!.classList.add('invalid');
+			}
+		};
 		const setState = () => {
 			dialog
 				.querySelectorAll<HTMLElement>('[data-event-kind]')
@@ -160,6 +188,7 @@ export async function eventDialog(
 			dialog.querySelector<HTMLElement>('.lunar-time-fields')!.hidden = kind === 'birthday';
 			const allDay = dialog.querySelector<HTMLInputElement>('#event-all-day')!;
 			if (kind === 'birthday') allDay.checked = true;
+			updateDatePreviews();
 		};
 		dialog.querySelectorAll<HTMLElement>('[data-event-kind]').forEach((button) =>
 			button.addEventListener('click', () => {
@@ -174,6 +203,14 @@ export async function eventDialog(
 			}),
 		);
 		setState();
+		dialog
+			.querySelectorAll<
+				HTMLInputElement | HTMLSelectElement
+			>('#event-start, #event-lunar-year, #event-lunar-month, #event-lunar-day, #event-lunar-leap')
+			.forEach((input) => {
+				input.addEventListener('input', updateDatePreviews);
+				input.addEventListener('change', updateDatePreviews);
+			});
 		const finish = (result: 'saved' | 'deleted' | null) => {
 			resolve(result);
 			if (dialog.open) dialog.close(result ?? 'cancel');

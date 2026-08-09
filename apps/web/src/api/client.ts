@@ -34,7 +34,7 @@ export class ApiError extends Error {
 }
 
 export type AiModel = 'deepseek-v4-flash' | 'deepseek-v4-pro' | 'kimi-k3';
-export type AiAction = 'generate' | 'summarize' | 'polish' | 'rewrite' | 'chat';
+export type AiAction = 'generate' | 'summarize' | 'polish' | 'rewrite' | 'chat' | 'calendar';
 
 export const AI_MODEL_FALLBACK: AiModel[] = ['deepseek-v4-flash', 'deepseek-v4-pro', 'kimi-k3'];
 const AI_MODELS_KEY = 'r2_ai_models';

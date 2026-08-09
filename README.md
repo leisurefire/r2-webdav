@@ -50,10 +50,9 @@ The default local URLs are `http://localhost:8787` for DAV/API and `http://local
 
 ## Configuration
 
-Configure the R2 bucket name in `apps/dav-worker/wrangler.toml`. Set secrets with Wrangler:
+Configure the R2 bucket name in the root `wrangler.toml`. Keeping the Worker config at the repository root lets Cloudflare Workers Builds run its default `npx wrangler deploy` and `npx wrangler versions upload` commands in this monorepo. Set secrets with Wrangler:
 
 ```bash
-cd apps/dav-worker
 npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
 ```
@@ -66,7 +65,7 @@ Worker variables:
 | `PASSWORD`    | yes        | Basic and browser login password    |
 | `CORS_ORIGIN` | production | Comma-separated exact Pages origins |
 
-Bind the same D1 database as `NOTES_DB` in both `apps/dav-worker/wrangler.toml` and `apps/web/wrangler.toml`. Random session tokens are stored as hashes in D1 and expire after 30 days of inactivity.
+Bind the same D1 database as `NOTES_DB` in both `wrangler.toml` and `apps/web/wrangler.toml`. Random session tokens are stored as hashes in D1 and expire after 30 days of inactivity.
 
 Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do not use `*` for credentialed CORS.
 
@@ -81,6 +80,17 @@ Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do n
 - Product site and docs: `/about/`, `/about/docs/`
 
 WebDAV and CalDAV accept Basic credentials or a random Bearer session token. Browser API routes accept the session through an HttpOnly cookie or `Authorization: Bearer` header. Worker and Pages must bind the same `NOTES_DB` so Pages Functions can validate sessions.
+
+## AI calendar changes
+
+The calendar assistant uses the existing Pages AI function to produce a bounded JSON plan. The browser validates the plan, shows every create/update/delete operation for confirmation, and only then calls the existing calendar endpoints:
+
+- `POST /api/v1/calendars/{calendarId}/events` for create and update
+- `DELETE /api/v1/calendars/{calendarId}/events/{uid}` for delete
+
+There is no second calendar store or AI-only mutation endpoint: browser edits, AI-assisted edits, and CalDAV clients continue to read and write the same `.ics` objects. Update and delete operations must reference an event UID already present in the supplied calendar context, duplicate mutations are rejected, and a single plan is limited to 20 operations.
+
+The feature uses the same Pages `API_KEY` secret as the Notes AI tools. Configure the calendar model in **Settings → AI assistant → Calendar planning**.
 
 ## Verification
 
