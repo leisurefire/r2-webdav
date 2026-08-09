@@ -221,6 +221,8 @@ Pages 的界面模仿OpenAI/ChatGPT风格
 配置 VITE_API_BASE=https://dav.example.com 或同源 /api
 Pages Functions 只实现 Notes 等同源应用功能；不要在 Functions 中实现 WebDAV 或 CalDAV，协议和文件/日历 API 继续由 Worker 提供。
 
+AI 日历修改保持同一边界：Pages AI Function 只输出结构化的 create/update/delete 计划，浏览器完成字段白名单、UID、时间范围、重复操作和数量限制校验，并在用户确认预览后调用原有 `POST /api/v1/calendars/:id/events` 与 `DELETE /api/v1/calendars/:id/events/:uid`。AI 不直接写 R2，也不新增另一套日历数据源。
+
 wrangler / 部署
 Worker
 

@@ -82,6 +82,17 @@ Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do n
 
 WebDAV and CalDAV accept Basic credentials or a random Bearer session token. Browser API routes accept the session through an HttpOnly cookie or `Authorization: Bearer` header. Worker and Pages must bind the same `NOTES_DB` so Pages Functions can validate sessions.
 
+## AI calendar changes
+
+The calendar assistant uses the existing Pages AI function to produce a bounded JSON plan. The browser validates the plan, shows every create/update/delete operation for confirmation, and only then calls the existing calendar endpoints:
+
+- `POST /api/v1/calendars/{calendarId}/events` for create and update
+- `DELETE /api/v1/calendars/{calendarId}/events/{uid}` for delete
+
+There is no second calendar store or AI-only mutation endpoint: browser edits, AI-assisted edits, and CalDAV clients continue to read and write the same `.ics` objects. Update and delete operations must reference an event UID already present in the supplied calendar context, duplicate mutations are rejected, and a single plan is limited to 20 operations.
+
+The feature uses the same Pages `API_KEY` secret as the Notes AI tools. Configure the calendar model in **Settings → AI assistant → Calendar planning**.
+
 ## Verification
 
 ```bash
