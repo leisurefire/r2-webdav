@@ -35,7 +35,6 @@ r2-webdav-x/
 │ │ │ ├── api/ # JSON 管理面
 │ │ │ ├── auth/
 │ │ │ └── shared/ # R2 helpers, xml, ical
-│ │ ├── wrangler.toml
 │ │ └── package.json
 │ └── web/ # Pages SPA
 │ ├── functions/ # Notes 同源 Pages Functions
@@ -48,6 +47,7 @@ r2-webdav-x/
 │ └── package.json
 ├── packages/
 │ └── shared-types/ # API 类型、错误码（前后端共用）
+├── wrangler.toml # Worker 配置（根目录供 Cloudflare Builds 使用）
 ├── package.json # pnpm workspace
 └── README.md
 Fork 起点：把现有 src/index.ts 整文件迁入 apps/dav-worker/src/webdav/，再抽公共层 。
@@ -127,10 +127,10 @@ Env 扩展示例：
 
 text
 
-# apps/dav-worker/wrangler.toml
+# wrangler.toml
 
 name = "r2-webdav-x"
-main = "src/index.ts"
+main = "apps/dav-worker/src/index.ts"
 compatibility_date = "2026-01-01"
 
 [[r2_buckets]]
@@ -221,14 +221,16 @@ Pages 的界面模仿OpenAI/ChatGPT风格
 配置 VITE_API_BASE=https://dav.example.com 或同源 /api
 Pages Functions 只实现 Notes 等同源应用功能；不要在 Functions 中实现 WebDAV 或 CalDAV，协议和文件/日历 API 继续由 Worker 提供。
 
+AI 日历修改保持同一边界：Pages AI Function 只输出结构化的 create/update/delete 计划，浏览器完成字段白名单、UID、时间范围、重复操作和数量限制校验，并在用户确认预览后调用原有 `POST /api/v1/calendars/:id/events` 与 `DELETE /api/v1/calendars/:id/events/:uid`。AI 不直接写 R2，也不新增另一套日历数据源。
+
 wrangler / 部署
 Worker
 
 bash
-cd apps/dav-worker
-pnpm wrangler secret put JWT_SECRET
-pnpm wrangler secret put PASSWORD
-pnpm wrangler deploy
+# 在仓库根目录执行
+npx wrangler secret put JWT_SECRET
+npx wrangler secret put PASSWORD
+npm run deploy:worker
 
 # 绑定自定义域 dav.example.com
 

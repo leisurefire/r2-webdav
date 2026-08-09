@@ -25,6 +25,7 @@ const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
 ];
 
 const aiActions: Array<{ id: AiAction; key: MessageKey | null; zh: string; en: string }> = [
+	{ id: 'calendar', key: null, zh: '日程规划', en: 'Calendar planning' },
 	{ id: 'chat', key: null, zh: '便签问答', en: 'Note Q&A' },
 	{ id: 'generate', key: 'aiActionGenerate', zh: '写作', en: 'Writing' },
 	{ id: 'summarize', key: 'aiActionSummarize', zh: '总结', en: 'Summarize' },

@@ -195,7 +195,10 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 					contextKey: String(chat.contextKey ?? '').slice(0, 200),
 					contextLabel: String(chat.contextLabel ?? '').slice(0, 200),
 					messages: chat.messages
-						.filter((message) => (message?.role === 'user' || message?.role === 'assistant') && typeof message.content === 'string')
+						.filter(
+							(message) =>
+								(message?.role === 'user' || message?.role === 'assistant') && typeof message.content === 'string',
+						)
 						.slice(-80)
 						.map((message) => ({
 							role: message.role,
@@ -251,11 +254,13 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 		if (!input.model?.trim() || input.model.length > 200 || !input.text?.trim() || input.text.length > 120_000)
 			return fail('Invalid AI request', 400);
 		const language =
-			input.action === 'chat'
-				? 'Use the same language as the user request. Follow the response envelope exactly.'
-				: input.action === 'rewrite'
-					? 'Use the same language as the user text. Do not wrap the whole answer in code fences.'
-					: 'Use the same language as the user text. Return Markdown only, without code fences or commentary.';
+			input.action === 'calendar'
+				? 'Use the same language as the user request for titles and the summary. Return JSON only.'
+				: input.action === 'chat'
+					? 'Use the same language as the user request. Follow the response envelope exactly.'
+					: input.action === 'rewrite'
+						? 'Use the same language as the user text. Do not wrap the whole answer in code fences.'
+						: 'Use the same language as the user text. Return Markdown only, without code fences or commentary.';
 		const selectionAction = input.action === 'summarize' || input.action === 'polish' || input.action === 'rewrite';
 		let chatHistory = '';
 		if (input.action === 'chat') {
@@ -277,38 +282,50 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 		}
 		const chatEdit = input.action === 'chat' && input.mode === 'edit';
 		const task =
-			input.action === 'chat'
-				? chatEdit
-					? [
-							'Classify the request as either an edit or a question.',
-							'For an edit, begin with exactly [[R2_EDIT]] on its own line. Then return one or more SEARCH/REPLACE blocks in this exact form:',
-							'<<<<<<< SEARCH\nexact text copied verbatim from Editable Markdown\n=======\nreplacement Markdown\n>>>>>>> REPLACE',
-							'Use the smallest unique passage needed for each edit. Every SEARCH must be copied exactly from Editable Markdown, without line numbers. Use multiple non-overlapping blocks for separate passages. Never omit unrelated text by putting a partial document in a replacement.',
-							'For a question or any request that does not modify the note, begin with exactly [[R2_ANSWER]] on its own line, then answer briefly in Markdown.',
-							'Only answers use citations. Every factual claim taken from the note must end with [[cite:START-END]] using the numbered context. Never add citations inside edit patches.',
-							'If the context does not contain the answer or an edit cannot be expressed safely, return an answer and explain that directly.',
-						].join(' ')
-					: [
-							'Begin with exactly [[R2_ANSWER]] on its own line.',
-							'Answer the user question using the supplied note context.',
-							'Do not propose or perform edits to the note.',
-							'Every factual claim taken from the note must end with one or more citations in the exact form [[cite:START-END]], using the provided line numbers.',
-							'Use the smallest line range that supports the claim. Never invent a line number.',
-							'If the context does not contain the answer, say so directly.',
-						].join(' ')
-				: input.action === 'summarize'
-					? 'Summarize ONLY the selected text below. Do not use or invent content outside that selection. Return only the summary body.'
-					: input.action === 'polish'
-						? 'Polish ONLY the selected text below while preserving meaning and Markdown structure. Do not expand to other document content. Return only the polished Markdown.'
-						: input.action === 'rewrite'
-							? [
-									'Edit ONLY the selected text below according to the instruction.',
-									'Do not rewrite or include content outside the selection.',
-									'First line: one short plain-language sentence (no Markdown heading) describing what you changed.',
-									'Then a blank line.',
-									'Then the full rewritten Markdown for the selection only.',
-								].join(' ')
-							: 'Write a useful Markdown note from the request. Start with a single H1 heading (# Title), then a blank line, then the body.';
+			input.action === 'calendar'
+				? [
+						'Plan calendar changes from the user request and the supplied calendar context.',
+						'Return exactly one JSON object and no Markdown fences: {"summary":"short explanation","operations":[...]}.',
+						'Each operation is one of:',
+						'{"action":"create","event":{"title":"...","start":"ISO-8601 with timezone","end":"ISO-8601 with timezone","allDay":false,"location":"","description":""}}',
+						'{"action":"update","uid":"exact UID from context","changes":{"title":"...","start":"ISO-8601 with timezone","end":"ISO-8601 with timezone","allDay":false,"location":"","description":""}}',
+						'{"action":"delete","uid":"exact UID from context"}.',
+						'Use only the fields that need changing. Never invent a UID for update or delete. Never modify more than 20 events.',
+						'If the request is ambiguous or cannot be completed from context, return an empty operations array and explain what is missing in summary.',
+						'Interpret relative dates from the Current time and Time zone in the context. End must always be later than start.',
+					].join(' ')
+				: input.action === 'chat'
+					? chatEdit
+						? [
+								'Classify the request as either an edit or a question.',
+								'For an edit, begin with exactly [[R2_EDIT]] on its own line. Then return one or more SEARCH/REPLACE blocks in this exact form:',
+								'<<<<<<< SEARCH\nexact text copied verbatim from Editable Markdown\n=======\nreplacement Markdown\n>>>>>>> REPLACE',
+								'Use the smallest unique passage needed for each edit. Every SEARCH must be copied exactly from Editable Markdown, without line numbers. Use multiple non-overlapping blocks for separate passages. Never omit unrelated text by putting a partial document in a replacement.',
+								'For a question or any request that does not modify the note, begin with exactly [[R2_ANSWER]] on its own line, then answer briefly in Markdown.',
+								'Only answers use citations. Every factual claim taken from the note must end with [[cite:START-END]] using the numbered context. Never add citations inside edit patches.',
+								'If the context does not contain the answer or an edit cannot be expressed safely, return an answer and explain that directly.',
+							].join(' ')
+						: [
+								'Begin with exactly [[R2_ANSWER]] on its own line.',
+								'Answer the user question using the supplied note context.',
+								'Do not propose or perform edits to the note.',
+								'Every factual claim taken from the note must end with one or more citations in the exact form [[cite:START-END]], using the provided line numbers.',
+								'Use the smallest line range that supports the claim. Never invent a line number.',
+								'If the context does not contain the answer, say so directly.',
+							].join(' ')
+					: input.action === 'summarize'
+						? 'Summarize ONLY the selected text below. Do not use or invent content outside that selection. Return only the summary body.'
+						: input.action === 'polish'
+							? 'Polish ONLY the selected text below while preserving meaning and Markdown structure. Do not expand to other document content. Return only the polished Markdown.'
+							: input.action === 'rewrite'
+								? [
+										'Edit ONLY the selected text below according to the instruction.',
+										'Do not rewrite or include content outside the selection.',
+										'First line: one short plain-language sentence (no Markdown heading) describing what you changed.',
+										'Then a blank line.',
+										'Then the full rewritten Markdown for the selection only.',
+									].join(' ')
+								: 'Write a useful Markdown note from the request. Start with a single H1 heading (# Title), then a blank line, then the body.';
 		const prompt = [
 			task,
 			language,
@@ -332,9 +349,15 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 			body: JSON.stringify({
 				model: input.model,
 				stream: true,
-				temperature: 0.35,
+				temperature: input.action === 'calendar' ? 0.1 : 0.35,
 				messages: [
-					{ role: 'system', content: 'You are a careful Markdown editor inside a personal notes app.' },
+					{
+						role: 'system',
+						content:
+							input.action === 'calendar'
+								? 'You are a careful calendar planning engine. You propose structured operations but never claim they were applied.'
+								: 'You are a careful Markdown editor inside a personal notes app.',
+					},
 					{ role: 'user', content: prompt },
 				],
 			}),

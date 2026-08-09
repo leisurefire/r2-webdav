@@ -4,23 +4,23 @@ R2 WebDAV X 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐�
 
 ## 资源清单
 
-| 资源 | Binding / 变量 | 使用方 |
-| --- | --- | --- |
-| R2 Bucket | `bucket` | DAV Worker |
-| D1 Database | `NOTES_DB` | DAV Worker、Pages Functions |
-| Worker Secret | `USERNAME`、`PASSWORD` | DAV Worker |
-| Worker Variable | `CORS_ORIGIN` | DAV Worker |
-| Build Variable | `VITE_API_BASE` | Pages 前端 |
+| 资源            | Binding / 变量         | 使用方                      |
+| --------------- | ---------------------- | --------------------------- |
+| R2 Bucket       | `bucket`               | DAV Worker                  |
+| D1 Database     | `NOTES_DB`             | DAV Worker、Pages Functions |
+| Worker Secret   | `USERNAME`、`PASSWORD` | DAV Worker                  |
+| Worker Variable | `CORS_ORIGIN`          | DAV Worker                  |
+| Build Variable  | `VITE_API_BASE`        | Pages 前端                  |
 
 `binding` 名称是代码契约，不要随意更改。
 
 ## Worker 配置
 
-`apps/dav-worker/wrangler.toml` 的最小生产配置：
+根目录 `wrangler.toml` 的最小生产配置：
 
 ```toml
 name = "my-r2-webdav"
-main = "src/index.ts"
+main = "apps/dav-worker/src/index.ts"
 compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat"]
 
@@ -41,7 +41,6 @@ JWT_TTL_SECONDS = "2592000"
 写入 Secret：
 
 ```bash
-cd apps/dav-worker
 npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
 ```
@@ -59,7 +58,7 @@ npm run db:migrate -w @r2-webdav/dav-worker
 检查远端状态：
 
 ```bash
-npx wrangler d1 migrations list notes --remote --config apps/dav-worker/wrangler.toml
+npx wrangler d1 migrations list notes --remote --config wrangler.toml
 ```
 
 升级顺序应为：先迁移 D1，再部署 Worker，最后部署 Pages。
