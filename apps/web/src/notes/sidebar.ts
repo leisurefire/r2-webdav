@@ -131,7 +131,7 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 			attributes: { 'data-note-card-delete': note.id },
 		}),
 	].join('');
-	return `<article class="note-card ${note.id === selected?.id ? 'active' : ''}" draggable="true" data-note-card-id="${html(note.id)}"><button class="note-card-open" data-note="${html(note.id)}">
+	return `<article class="note-card ${note.id === selected?.id ? 'active' : ''}" draggable="true" data-note-card-id="${html(note.id)}"><button type="button" class="note-card-open" data-note="${html(note.id)}">
 		<div class="note-card-title"><span class="note-card-leading" aria-hidden="true"><i data-lucide="${note.pinned ? 'pin' : 'file'}"></i></span><span class="note-card-label">${html(note.title)}</span></div>
 	</button>
 	${actionMenuMarkup({ label: locale === 'zh' ? '更多操作' : 'More actions', items, className: 'note-card-actions' })}

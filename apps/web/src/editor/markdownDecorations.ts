@@ -44,7 +44,11 @@ const inlineFormatNodeNames = new Set([
 ]);
 
 function normalizeReferenceLabel(value: string): string {
-	return value.replace(/\\([\\[\]])/g, '$1').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+	return value
+		.replace(/\\([\\[\]])/g, '$1')
+		.trim()
+		.replace(/\s+/g, ' ')
+		.toLocaleLowerCase();
 }
 
 function markdownDestination(value: string): string {
@@ -75,10 +79,14 @@ function isInsideStructuralBlock(from: number, to: number, blocks: StructuralBlo
 	return blocks.some((block) => from >= block.from && to <= block.to);
 }
 
-export function collectInlineFormatBlocks(state: EditorState, structuralBlocks: StructuralBlock[]): InlineFormatBlock[] {
+export function collectInlineFormatBlocks(
+	state: EditorState,
+	structuralBlocks: StructuralBlock[],
+): InlineFormatBlock[] {
 	const candidates: InlineFormatBlock[] = [];
 	const add = (candidate: InlineFormatBlock) => {
-		if (candidate.to <= candidate.from || isInsideStructuralBlock(candidate.from, candidate.to, structuralBlocks)) return;
+		if (candidate.to <= candidate.from || isInsideStructuralBlock(candidate.from, candidate.to, structuralBlocks))
+			return;
 		candidates.push(candidate);
 	};
 	syntaxTree(state).iterate({
@@ -235,7 +243,11 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 		for (const block of blocks) {
 			const touched = selectionTouchesRange(state, block.from, block.to);
 			if (!touched)
-				add(block.from, block.to, Decoration.replace({ widget: new BlockWidget(block, text.slice(block.from, block.to)), block: true }));
+				add(
+					block.from,
+					block.to,
+					Decoration.replace({ widget: new BlockWidget(block, text.slice(block.from, block.to)), block: true }),
+				);
 			else {
 				let position = block.from;
 				while (position <= block.to && position <= state.doc.length) {
@@ -251,17 +263,37 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 			const source = text.slice(inline.from, inline.to);
 			if (inline.kind === 'comment') add(inline.from, inline.to, Decoration.replace({}));
 			else if (inline.kind === 'math')
-				add(inline.from, inline.to, Decoration.replace({ widget: new InlineMathWidget(source.slice(1, -1), inline.from, inline.to) }));
+				add(
+					inline.from,
+					inline.to,
+					Decoration.replace({ widget: new InlineMathWidget(source.slice(1, -1), inline.from, inline.to) }),
+				);
 			else if (inline.kind === 'link')
-				add(inline.from, inline.to, Decoration.replace({ widget: new LinkWidget(source, inline.from, inline.to, resolvedLinks.get(`${inline.from}:${inline.to}`)) }));
+				add(
+					inline.from,
+					inline.to,
+					Decoration.replace({
+						widget: new LinkWidget(source, inline.from, inline.to, resolvedLinks.get(`${inline.from}:${inline.to}`)),
+					}),
+				);
 			else if (inline.kind === 'image')
 				add(inline.from, inline.to, Decoration.replace({ widget: new ImageWidget(source, inline.from, inline.to) }));
 			else if (inline.kind === 'wikilink' || inline.kind === 'embed') {
 				const wiki = collectWikiLinkRanges(source)[0];
 				if (wiki)
-					add(inline.from, inline.to, Decoration.replace({ widget: new WikiLinkWidget(source, inline.from, inline.to, { ...wiki, from: 0, to: source.length }) }));
+					add(
+						inline.from,
+						inline.to,
+						Decoration.replace({
+							widget: new WikiLinkWidget(source, inline.from, inline.to, { ...wiki, from: 0, to: source.length }),
+						}),
+					);
 			} else
-				add(inline.from, inline.to, Decoration.replace({ widget: new InlineMarkdownWidget(source, inline.from, inline.to, inline.kind) }));
+				add(
+					inline.from,
+					inline.to,
+					Decoration.replace({ widget: new InlineMarkdownWidget(source, inline.from, inline.to, inline.kind) }),
+				);
 		}
 		for (let lineNo = 1; lineNo <= state.doc.lines; lineNo += 1) {
 			const line = state.doc.line(lineNo);
@@ -276,9 +308,16 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 			if (task) {
 				const markerFrom = line.from + task[1].length;
 				const markerTo = markerFrom + 3;
-				const itemRange = containingRange(listItems, markerFrom, Math.min(line.to, markerTo + 1)) ?? { from: line.from, to: line.to };
+				const itemRange = containingRange(listItems, markerFrom, Math.min(line.to, markerTo + 1)) ?? {
+					from: line.from,
+					to: line.to,
+				};
 				if (!selectionTouchesRange(state, itemRange.from, itemRange.to))
-					add(markerFrom, markerTo, Decoration.replace({ widget: new CheckboxWidget(task[2].toLowerCase() === 'x', markerFrom, markerTo) }));
+					add(
+						markerFrom,
+						markerTo,
+						Decoration.replace({ widget: new CheckboxWidget(task[2].toLowerCase() === 'x', markerFrom, markerTo) }),
+					);
 			}
 		}
 		const isInsideInlineBlock = (from: number, to: number) =>
@@ -291,7 +330,8 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 				if (blocks.find((item) => node.from < item.to && node.to > item.from)) return;
 				const isActive = selectionTouchesRange(state, node.from, node.to);
 				if (node.name === 'HorizontalRule') {
-					if (!isActive) add(node.from, node.to, Decoration.replace({ widget: new HorizontalRuleWidget(node.from, node.to) }));
+					if (!isActive)
+						add(node.from, node.to, Decoration.replace({ widget: new HorizontalRuleWidget(node.from, node.to) }));
 					return;
 				}
 				if (isMarkdownHeadingNode(node.name)) {
@@ -301,7 +341,8 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 						const headerMark = node.node.getChild('HeaderMark');
 						if (headerMark) {
 							let contentStart = headerMark.to;
-							while (contentStart < node.to && /\s/.test(state.sliceDoc(contentStart, contentStart + 1))) contentStart += 1;
+							while (contentStart < node.to && /\s/.test(state.sliceDoc(contentStart, contentStart + 1)))
+								contentStart += 1;
 							if (contentStart > headerMark.to) add(headerMark.to, contentStart, Decoration.replace({}));
 						}
 					}
@@ -311,21 +352,37 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 					if (!isActive) add(node.from, node.to, Decoration.replace({}));
 					return false;
 				}
-				if (['HeaderMark', 'EmphasisMark', 'CodeMark', 'LinkMark', 'StrikethroughMark', 'QuoteMark', 'ListMark'].includes(node.name)) {
-					const activationRange = node.name === 'HeaderMark'
-						? containingRange(headings, node.from, node.to)
-						: node.name === 'ListMark'
-							? containingRange(listItems, node.from, node.to)
-							: undefined;
-					const markerActive = activationRange ? selectionTouchesRange(state, activationRange.from, activationRange.to) : isActive;
+				if (
+					['HeaderMark', 'EmphasisMark', 'CodeMark', 'LinkMark', 'StrikethroughMark', 'QuoteMark', 'ListMark'].includes(
+						node.name,
+					)
+				) {
+					const activationRange =
+						node.name === 'HeaderMark'
+							? containingRange(headings, node.from, node.to)
+							: node.name === 'ListMark'
+								? containingRange(listItems, node.from, node.to)
+								: undefined;
+					const markerActive = activationRange
+						? selectionTouchesRange(state, activationRange.from, activationRange.to)
+						: isActive;
 					if (!markerActive && node.name === 'QuoteMark') add(node.from, node.to, Decoration.replace({}));
 					else if (!markerActive && node.name === 'ListMark')
-						add(node.from, node.to, Decoration.replace({ widget: new ListMarkerWidget(state.sliceDoc(node.from, node.to), node.from, node.to) }));
+						add(
+							node.from,
+							node.to,
+							Decoration.replace({
+								widget: new ListMarkerWidget(state.sliceDoc(node.from, node.to), node.from, node.to),
+							}),
+						);
 					else if (!markerActive) add(node.from, node.to, Decoration.replace({}));
 				}
 			},
 		});
-		return Decoration.set(decorations.map((item) => item.value.range(item.from, item.to)), true);
+		return Decoration.set(
+			decorations.map((item) => item.value.range(item.from, item.to)),
+			true,
+		);
 	} catch {
 		return Decoration.none;
 	}
@@ -334,7 +391,9 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 export const livePreviewField = StateField.define<DecorationSet>({
 	create: buildLivePreviewDecorations,
 	update(decorations, transaction) {
-		return transaction.docChanged || transaction.selection || syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
+		return transaction.docChanged ||
+			transaction.selection ||
+			syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
 			? buildLivePreviewDecorations(transaction.state)
 			: decorations;
 	},

@@ -9,15 +9,8 @@ import { aiReviewField } from './markdownAiReview';
 import { markdownClipboardExtensions, type MarkdownClipboardOptions } from './markdownClipboardController';
 import { parsedDeleteRange, type DeleteDirection } from './markdownDeletion';
 import { livePreviewField } from './markdownDecorations';
-import {
-	continueStructuredMarkdownLine,
-	indentStructuredMarkdownLine,
-	toggleMarkdownWrap,
-} from './markdownEditing';
-import {
-	editorHighlightField,
-	editorHighlightPointerHandler,
-} from './editorHighlights';
+import { continueStructuredMarkdownLine, indentStructuredMarkdownLine, toggleMarkdownWrap } from './markdownEditing';
+import { editorHighlightField, editorHighlightPointerHandler } from './editorHighlights';
 import type { MarkdownHeading } from './markdownHeadings';
 import { collectLiveMarkdownHeadings } from './markdownLiveHeadings';
 import { livePreviewMouseSelectionStyle } from './markdownPointer';

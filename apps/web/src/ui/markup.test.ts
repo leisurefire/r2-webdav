@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
 	actionMenuMarkup,
+	buttonMarkup,
+	classNames,
+	dialogActionsMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
+	formFieldMarkup,
 	html,
 	iconButtonMarkup,
 	markupAttributes,
 	menuItemMarkup,
+	navigationButtonMarkup,
+	segmentControlMarkup,
+	syncStatusMarkup,
 } from './markup';
 
 describe('shared UI markup', () => {
@@ -21,6 +28,10 @@ describe('shared UI markup', () => {
 		expect(markupAttributes({ 'data-id': '1', 'bad name': '2', '><script': '3' })).toBe('data-id="1"');
 	});
 
+	it('combines conditional component classes without leaking false values', () => {
+		expect(classNames('button', false, undefined, 'primary')).toBe('button primary');
+	});
+
 	it('builds an accessible icon command', () => {
 		const markup = iconButtonMarkup({
 			icon: 'refresh-cw',
@@ -33,6 +44,22 @@ describe('shared UI markup', () => {
 		expect(markup).toContain('data-refresh');
 		expect(markup).not.toContain('data-refresh="true"');
 		expect(markup).toContain('aria-pressed="false"');
+		expect(markup).toContain('aria-hidden="true"');
+	});
+
+	it('builds standard commands with fixed type, tone, icon, and escaped content', () => {
+		const markup = buttonMarkup({
+			label: 'Save & close',
+			icon: 'save',
+			tone: 'primary',
+			type: 'submit',
+			attributes: { id: 'save-command', type: 'reset', class: 'unsafe' },
+		});
+		expect(markup).toContain('type="submit"');
+		expect(markup).toContain('class="button primary"');
+		expect(markup).not.toContain('unsafe');
+		expect(markup).toContain('Save &amp; close');
+		expect(markup).toContain('aria-hidden="true"');
 	});
 
 	it('builds action menus with one trigger contract', () => {
@@ -51,10 +78,45 @@ describe('shared UI markup', () => {
 		expect(markup).toContain('data-delete="note-1"');
 	});
 
+	it('marks only the current navigation command as the current page', () => {
+		const active = navigationButtonMarkup({ label: 'Files', icon: 'folder', path: '/files', active: true });
+		const inactive = navigationButtonMarkup({ label: 'Notes', icon: 'sticky-note', path: '/notes' });
+		expect(active).toContain('class="nav-button active"');
+		expect(active).toContain('aria-current="page"');
+		expect(inactive).not.toContain('aria-current');
+	});
+
 	it('uses the same escaped feedback structure everywhere', () => {
 		expect(emptyStateMarkup('<Empty>', { icon: 'folder', compact: true })).toBe(
 			'<div class="empty-state empty-state--compact"><i data-lucide="folder" aria-hidden="true"></i><span class="empty-state-message">&lt;Empty&gt;</span></div>',
 		);
 		expect(errorBannerMarkup('<Failed>')).toBe('<div class="error-banner" role="alert">&lt;Failed&gt;</div>');
+	});
+
+	it('builds shared fields, dialog actions, segments, and sync status', () => {
+		expect(
+			formFieldMarkup({
+				label: 'Name & title',
+				controlId: 'name',
+				control: '<input class="input" id="name">',
+				description: 'Required',
+			}),
+		).toContain('<label for="name">Name &amp; title</label>');
+		expect(dialogActionsMarkup([buttonMarkup({ label: 'Cancel' })])).toContain('class="dialog-actions"');
+		const segments = segmentControlMarkup({
+			label: 'View',
+			compact: true,
+			items: [
+				{ label: 'Month', active: true, attributes: { 'data-view': 'month' } },
+				{ label: 'Week', attributes: { 'data-view': 'week' } },
+			],
+		});
+		expect(segments).toContain('class="segment-control compact"');
+		expect(segments).toContain('aria-label="View"');
+		expect(segments).toContain('aria-pressed="true"');
+		expect(segments).toContain('data-view="month"');
+		expect(syncStatusMarkup({ label: 'Syncing…', state: 'syncing', id: 'sync' })).toContain(
+			'class="sync-status syncing"',
+		);
 	});
 });

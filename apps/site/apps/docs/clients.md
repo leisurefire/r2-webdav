@@ -6,12 +6,12 @@ WebDAV 与 CalDAV 都由 DAV Worker 提供，并共用 `USERNAME`、`PASSWORD` �
 
 假设 Worker 域名是 `https://dav.example.com`：
 
-| 用途 | 地址 |
-| --- | --- |
-| WebDAV 根目录 | `https://dav.example.com/` |
-| CalDAV 自动发现 | `https://dav.example.com/.well-known/caldav` |
-| CalDAV 服务根 | `https://dav.example.com/caldav/` |
-| 日历主页 | `https://dav.example.com/caldav/default/calendars/` |
+| 用途            | 地址                                                |
+| --------------- | --------------------------------------------------- |
+| WebDAV 根目录   | `https://dav.example.com/`                          |
+| CalDAV 自动发现 | `https://dav.example.com/.well-known/caldav`        |
+| CalDAV 服务根   | `https://dav.example.com/caldav/`                   |
+| 日历主页        | `https://dav.example.com/caldav/default/calendars/` |
 
 如果客户端支持自动发现，优先填写 CalDAV 服务根或 Worker 域名；只有发现失败时再填写完整日历主页。
 

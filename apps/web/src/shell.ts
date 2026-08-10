@@ -58,7 +58,7 @@ import {
 import { openConfirmDialog } from './ui/dialogs';
 import { api, ApiError } from './api/client';
 import { locale, t } from './i18n';
-import { html } from './ui/markup';
+import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
 
 export { html } from './ui/markup';
 
@@ -170,26 +170,33 @@ export function navigate(path: string): void {
 }
 
 export function shell(page: Page, content = loadingMarkup()): void {
+	const sidebarLabel = sidebarCollapsed
+		? locale === 'zh'
+			? '展开侧栏'
+			: 'Expand sidebar'
+		: locale === 'zh'
+			? '折叠侧栏'
+			: 'Collapse sidebar';
 	app.innerHTML = `<div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
 				<div class="account-menu-wrap brand-menu-wrap">
-					<div class="account-popover" id="account-popover" hidden>
-						<button data-settings-open><i data-lucide="settings"></i><span>${t('settings')}</span></button>
-						<button data-about-open><i data-lucide="info"></i><span>${t('about')}</span></button>
+					<div class="account-popover" id="account-popover" role="menu" aria-label="${locale === 'zh' ? '账户' : 'Account'}" hidden>
+						${menuItemMarkup({ label: t('settings'), icon: 'settings', attributes: { 'data-settings-open': true } })}
+						${menuItemMarkup({ label: t('about'), icon: 'info', attributes: { 'data-about-open': true } })}
 						<div class="account-menu-separator"></div>
-						<button class="account-logout" id="account-logout"><i data-lucide="log-out"></i><span>${t('logout')}</span></button>
+						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
 					</div>
-					<button class="brand brand-menu-button" id="brand-menu-toggle" aria-label="TrueSpace" aria-expanded="false" aria-haspopup="menu"><span class="brand-full">TrueSpace</span><i class="brand-chevron" data-lucide="chevron-down"></i></button>
+					<button type="button" class="brand brand-menu-button" id="brand-menu-toggle" aria-label="TrueSpace" aria-expanded="false" aria-haspopup="menu"><span class="brand-full">TrueSpace</span><i class="brand-chevron" data-lucide="chevron-down" aria-hidden="true"></i></button>
 				</div>
-				<button class="sidebar-toggle" id="sidebar-toggle" title="${sidebarCollapsed ? (locale === 'zh' ? '展开侧栏' : 'Expand sidebar') : locale === 'zh' ? '折叠侧栏' : 'Collapse sidebar'}" aria-label="${sidebarCollapsed ? (locale === 'zh' ? '展开侧栏' : 'Expand sidebar') : locale === 'zh' ? '折叠侧栏' : 'Collapse sidebar'}"><i data-lucide="${sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'}"></i></button>
-				<button class="mobile-account-toggle" id="mobile-account-toggle" aria-label="${locale === 'zh' ? '账户菜单' : 'Account menu'}" aria-expanded="false" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button>
+				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
+				${iconButtonMarkup({ icon: 'more-horizontal', label: locale === 'zh' ? '账户菜单' : 'Account menu', className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
-			<nav class="nav" aria-label="Primary navigation">
-				<button class="nav-button ${page === 'files' ? 'active' : ''}" data-route="/files" title="${t('files')}"><i data-lucide="folder"></i><span>${t('files')}</span></button>
-				<button class="nav-button ${page === 'calendar' ? 'active' : ''}" data-route="/calendar" title="${t('calendar')}"><i data-lucide="calendar-days"></i><span>${t('calendar')}</span></button>
-				<button class="nav-button ${page === 'notes' ? 'active' : ''}" data-route="/notes" title="${t('notes')}"><i data-lucide="sticky-note"></i><span>${t('notes')}</span></button>
-				<button class="nav-button ${page === 'links' ? 'active' : ''}" data-route="/links" title="${t('links')}"><i data-lucide="bookmark"></i><span>${t('links')}</span></button>
+			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
+				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
+				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
+				${navigationButtonMarkup({ label: t('notes'), icon: 'sticky-note', path: '/notes', active: page === 'notes' })}
+				${navigationButtonMarkup({ label: t('links'), icon: 'bookmark', path: '/links', active: page === 'links' })}
 			</nav>
 			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
 		</aside>

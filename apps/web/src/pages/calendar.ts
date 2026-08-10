@@ -2,8 +2,17 @@ import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
-import { emptyStateMarkup, errorBannerMarkup, iconButtonMarkup, workspaceSidebarMarkup } from '../ui/helpers';
+import {
+	buttonMarkup,
+	emptyStateMarkup,
+	errorBannerMarkup,
+	iconButtonMarkup,
+	segmentControlMarkup,
+	syncStatusMarkup,
+	workspaceSidebarMarkup,
+} from '../ui/helpers';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
+import { setControlPressed, setSyncStatus } from '../ui/controls';
 import { openCalendarAi } from './calendarAi';
 import {
 	chinaCalendarDay,
@@ -165,7 +174,7 @@ function eventButton(event: CalendarEvent, calendar: CalendarSummary, compact = 
 				hour: '2-digit',
 				minute: '2-digit',
 			});
-	return `<button class="event-chip ${event.kind === 'birthday' ? 'birthday' : ''} ${compact ? 'compact' : ''}" style="--event-color:${safeColor(calendar)}" data-event="${html(eventCacheKey(event))}" title="${html(event.title)}"><span class="event-chip-title">${time ? `<time>${html(time)}</time>` : ''}${html(event.title)}</span><span class="event-chip-edit" aria-hidden="true"><i data-lucide="pencil"></i></span></button>`;
+	return `<button type="button" class="event-chip ${event.kind === 'birthday' ? 'birthday' : ''} ${compact ? 'compact' : ''}" style="--event-color:${safeColor(calendar)}" data-event="${html(eventCacheKey(event))}" title="${html(event.title)}"><span class="event-chip-title">${time ? `<time>${html(time)}</time>` : ''}${html(event.title)}</span><span class="event-chip-edit" aria-hidden="true"><i data-lucide="pencil"></i></span></button>`;
 }
 
 function holidayMarkup(date: Date, compact = false): string {
@@ -206,11 +215,11 @@ function miniCalendarMarkup(): string {
 							? '班'
 							: 'Work'
 					: '';
-				return `<button class="mini-day ${date.getMonth() !== first.getMonth() ? 'outside' : ''} ${key === selected ? 'selected' : ''} ${key === today ? 'today' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-mini-day="${key}" ${holiday ? `title="${html(locale === 'zh' ? holiday.nameZh : holiday.nameEn)}"` : ''}><span>${date.getDate()}</span>${holiday ? `<small>${holidayLabel}</small>` : ''}</button>`;
+				return `<button type="button" class="mini-day ${date.getMonth() !== first.getMonth() ? 'outside' : ''} ${key === selected ? 'selected' : ''} ${key === today ? 'today' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-mini-day="${key}" ${holiday ? `title="${html(locale === 'zh' ? holiday.nameZh : holiday.nameEn)}"` : ''}><span>${date.getDate()}</span>${holiday ? `<small>${holidayLabel}</small>` : ''}</button>`;
 			},
 		).join('')}`;
 	}).join('');
-	return `<div class="mini-calendar"><div class="mini-calendar-head"><strong>${miniCalendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' })}</strong><span><button class="row-action" data-mini-prev aria-label="${locale === 'zh' ? '上个月' : 'Previous month'}"><i data-lucide="chevron-left"></i></button><button class="row-action" data-mini-next aria-label="${locale === 'zh' ? '下个月' : 'Next month'}"><i data-lucide="chevron-right"></i></button></span></div><div class="mini-calendar-grid"><span class="mini-weekday mini-week-label">${locale === 'zh' ? '周' : 'W'}</span>${weekdays.map((day) => `<span class="mini-weekday">${day}</span>`).join('')}${weeks}</div></div>`;
+	return `<div class="mini-calendar"><div class="mini-calendar-head"><strong>${miniCalendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' })}</strong><span>${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '上个月' : 'Previous month', attributes: { 'data-mini-prev': true } })}${iconButtonMarkup({ icon: 'chevron-right', label: locale === 'zh' ? '下个月' : 'Next month', attributes: { 'data-mini-next': true } })}</span></div><div class="mini-calendar-grid"><span class="mini-weekday mini-week-label">${locale === 'zh' ? '周' : 'W'}</span>${weekdays.map((day) => `<span class="mini-weekday">${day}</span>`).join('')}${weeks}</div></div>`;
 }
 
 function paintMiniCalendar(): void {
@@ -253,12 +262,12 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 			const lunar = lunarDate(date);
 			const holiday = showChinaHolidays ? chinaCalendarDay(date) : null;
 			const dayEvents = events.filter((event) => localDateKey(new Date(event.start)) === key);
-			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${key === localDateKey(calendarCursor) ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}"><div class="day-meta" title="${html(lunar.full)}"><span class="day-number">${date.getDate()}</span>${showLunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}<button class="day-quick-add" data-day-create="${key}" aria-label="${locale === 'zh' ? '在这一天新建日程' : 'Create an event on this day'}"><i data-lucide="plus"></i></button></div><div class="day-events">${holidayMarkup(date)}${dayEvents
+			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${key === localDateKey(calendarCursor) ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}"><div class="day-meta" title="${html(lunar.full)}"><span class="day-number">${date.getDate()}</span>${showLunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}<button type="button" class="day-quick-add" data-day-create="${key}" aria-label="${locale === 'zh' ? '在这一天新建日程' : 'Create an event on this day'}"><i data-lucide="plus"></i></button></div><div class="day-events">${holidayMarkup(date)}${dayEvents
 				.slice(0, 4)
 				.map((event) => eventButton(event, calendar))
 				.join(
 					'',
-				)}${dayEvents.length > 4 ? `<button class="day-more" data-agenda-day="${key}">+${dayEvents.length - 4} ${locale === 'zh' ? '项' : 'more'}</button>` : ''}</div></div>`;
+				)}${dayEvents.length > 4 ? `<button type="button" class="day-more" data-agenda-day="${key}">+${dayEvents.length - 4} ${locale === 'zh' ? '项' : 'more'}</button>` : ''}</div></div>`;
 		},
 	).join('')}</div></div>`;
 }
@@ -280,7 +289,7 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 	return `<div class="calendar time-view ${dayCount === 1 ? 'day-view' : 'week-view'}" style="--calendar-day-count:${dayCount}"><div class="week-header-viewport"><div class="week-days-head"><div class="week-time-zone">${Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}</div>${days
 		.map((date) => {
 			const lunar = lunarDate(date);
-			return `<button class="week-day-head ${localDateKey(date) === today ? 'today' : ''}" data-focus-day="${localDateKey(date)}"><span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${showLunar ? `<small>${html(lunar.short)}</small>` : ''}</button>`;
+			return `<button type="button" class="week-day-head ${localDateKey(date) === today ? 'today' : ''}" data-focus-day="${localDateKey(date)}"><span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${showLunar ? `<small>${html(lunar.short)}</small>` : ''}</button>`;
 		})
 		.join('')}</div><div class="week-all-day"><span>${locale === 'zh' ? '全天' : 'all-day'}</span>${days
 		.map(
@@ -304,7 +313,7 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 						24,
 						Math.min(24 * 60 - minutes, (Date.parse(event.end) - Date.parse(event.start)) / 60_000),
 					);
-					return `<button class="week-event" style="--event-color:${safeColor(calendar)};--event-top:${minutes};--event-height:${duration}" data-event="${html(eventCacheKey(event))}"><time>${starts.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</time><strong>${html(event.title)}</strong>${event.location ? `<small>${html(event.location)}</small>` : ''}<span class="event-chip-edit"><i data-lucide="pencil"></i></span></button>`;
+					return `<button type="button" class="week-event" style="--event-color:${safeColor(calendar)};--event-top:${minutes};--event-height:${duration}" data-event="${html(eventCacheKey(event))}"><time>${starts.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</time><strong>${html(event.title)}</strong>${event.location ? `<small>${html(event.location)}</small>` : ''}<span class="event-chip-edit"><i data-lucide="pencil"></i></span></button>`;
 				})
 				.join('')}</div>`;
 		})
@@ -329,7 +338,7 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEv
 		(date) => groups.has(localDateKey(date)) || (showChinaHolidays && chinaCalendarDay(date)),
 	);
 	if (days.length === 0)
-		return `<div class="calendar agenda-view"><div class="calendar-empty"><i data-lucide="calendar-check-2"></i><h3>${locale === 'zh' ? '接下来很从容' : 'Your schedule is clear'}</h3><p>${locale === 'zh' ? '未来 31 天没有日程。' : 'No events in the next 31 days.'}</p><button class="button primary" data-day-create="${localDateKey(start)}">${locale === 'zh' ? '添加日程' : 'Add event'}</button></div></div>`;
+		return `<div class="calendar agenda-view"><div class="calendar-empty"><i data-lucide="calendar-check-2"></i><h3>${locale === 'zh' ? '接下来很从容' : 'Your schedule is clear'}</h3><p>${locale === 'zh' ? '未来 31 天没有日程。' : 'No events in the next 31 days.'}</p>${buttonMarkup({ label: locale === 'zh' ? '添加日程' : 'Add event', tone: 'primary', attributes: { 'data-day-create': localDateKey(start) } })}</div></div>`;
 	return `<div class="calendar agenda-view"><div class="agenda-list">${days
 		.map((date) => {
 			const key = localDateKey(date);
@@ -339,11 +348,11 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEv
 			)
 				.map(
 					(event) =>
-						`<button class="agenda-event" style="--event-color:${safeColor(calendar)}" data-event="${html(eventCacheKey(event))}"><span class="agenda-event-time">${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : new Date(event.start).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</span><span><strong>${html(event.title)}</strong>${event.location ? `<small><i data-lucide="map-pin"></i>${html(event.location)}</small>` : ''}</span><i data-lucide="pencil"></i></button>`,
+						`<button type="button" class="agenda-event" style="--event-color:${safeColor(calendar)}" data-event="${html(eventCacheKey(event))}"><span class="agenda-event-time">${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : new Date(event.start).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</span><span><strong>${html(event.title)}</strong>${event.location ? `<small><i data-lucide="map-pin"></i>${html(event.location)}</small>` : ''}</span><i data-lucide="pencil"></i></button>`,
 				)
 				.join(
 					'',
-				)}<button class="agenda-add" data-day-create="${key}"><i data-lucide="plus"></i>${locale === 'zh' ? '添加' : 'Add'}</button></div></section>`;
+				)}<button type="button" class="agenda-add" data-day-create="${key}"><i data-lucide="plus"></i>${locale === 'zh' ? '添加' : 'Add'}</button></div></section>`;
 		})
 		.join('')}</div></div>`;
 }
@@ -486,7 +495,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 		? recent
 				.map((event) => {
 					const startsAt = new Date(event.start);
-					return `<button class="recent-event collection-tree-row" data-recent-event="${html(eventCacheKey(event))}"><span class="recent-event-dot" style="--event-color:${safeColor(calendar)}"></span><span class="recent-event-copy"><strong>${html(event.title)}</strong><small>${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : startsAt.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</small></span><time class="recent-event-date">${startsAt.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short', day: 'numeric' })}</time></button>`;
+					return `<button type="button" class="recent-event collection-tree-row" data-recent-event="${html(eventCacheKey(event))}"><span class="recent-event-dot" style="--event-color:${safeColor(calendar)}"></span><span class="recent-event-copy"><strong>${html(event.title)}</strong><small>${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : startsAt.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</small></span><time class="recent-event-date">${startsAt.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short', day: 'numeric' })}</time></button>`;
 				})
 				.join('')
 		: emptyStateMarkup(zh ? '暂无日程' : 'No events', { compact: true });
@@ -637,7 +646,16 @@ function buildCalendarShell(): void {
 		day: zh ? '日' : 'Day',
 		agenda: zh ? '日程' : 'Agenda',
 	};
-	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row"><button class="row-action calendar-sidebar-button" data-calendar-sidebar aria-label="${zh ? '打开日历侧栏' : 'Open calendar sidebar'}"><i data-lucide="panel-left"></i></button><div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions"><span class="sync-status" id="calendar-sync"><span class="status-dot"></span>${zh ? '已缓存' : 'Cached'}</span><div class="calendar-view-switch" role="group" aria-label="${zh ? '日历视图' : 'Calendar view'}">${(['month', 'week', 'day', 'agenda'] as const).map((view) => `<button data-calendar-view="${view}" class="${calendarView === view ? 'active' : ''}">${viewNames[view]}</button>`).join('')}</div><div class="calendar-nav"><button class="button" id="cal-today">${zh ? '今天' : 'Today'}</button><button class="row-action" id="cal-prev" aria-label="${zh ? '上一段' : 'Previous'}"><i data-lucide="chevron-left"></i></button><button class="row-action" id="cal-next" aria-label="${zh ? '下一段' : 'Next'}"><i data-lucide="chevron-right"></i></button></div></div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	const viewSwitch = segmentControlMarkup({
+		label: zh ? '日历视图' : 'Calendar view',
+		className: 'calendar-view-switch',
+		items: (['month', 'week', 'day', 'agenda'] as const).map((view) => ({
+			label: viewNames[view],
+			active: calendarView === view,
+			attributes: { 'data-calendar-view': view },
+		})),
+	});
+	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div></div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
 	content.querySelector('[data-calendar-sidebar]')?.addEventListener('click', openCalendarSidebar);
 	content.querySelector('#cal-prev')?.addEventListener('click', () => {
 		moveCursor(-1);
@@ -658,8 +676,8 @@ function buildCalendarShell(): void {
 			calendarView = button.dataset.calendarView as CalendarView;
 			localStorage.setItem('r2_calendar_view', calendarView);
 			content
-				.querySelectorAll('[data-calendar-view]')
-				.forEach((item) => item.classList.toggle('active', item === button));
+				.querySelectorAll<HTMLElement>('[data-calendar-view]')
+				.forEach((item) => setControlPressed(item, item === button));
 			void renderCalendar();
 		}),
 	);
@@ -685,21 +703,21 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		const calendar = calendarCache.calendars[0];
 		if (!content.querySelector('.calendar-app')) buildCalendarShell();
 		content
-			.querySelectorAll('[data-calendar-view]')
-			.forEach((item) => item.classList.toggle('active', (item as HTMLElement).dataset.calendarView === calendarView));
+			.querySelectorAll<HTMLElement>('[data-calendar-view]')
+			.forEach((item) => setControlPressed(item, item.dataset.calendarView === calendarView));
 		updateCalendarToolbar();
 		const window = visibleWindow();
 		paintCalendarGrid(calendar, window.start);
 
 		const visibleRange = { from: window.start.getTime(), to: window.end.getTime() };
 		const ranges = forceSync ? [visibleRange] : missingRanges(calendarValidatedRanges, visibleRange);
-		const syncStatus = document.querySelector<HTMLSpanElement>('#calendar-sync')!;
+		const syncStatus = document.querySelector<HTMLSpanElement>('#calendar-sync');
+		if (!syncStatus) return;
 		if (ranges.length === 0) {
-			syncStatus.innerHTML = `<span class="status-dot"></span>${locale === 'zh' ? '已缓存' : 'Cached'}`;
+			setSyncStatus(syncStatus, locale === 'zh' ? '已缓存' : 'Cached', 'idle');
 			return;
 		}
-		syncStatus.classList.add('syncing');
-		syncStatus.innerHTML = `<span class="status-dot"></span>${locale === 'zh' ? '同步中' : 'Syncing'}`;
+		setSyncStatus(syncStatus, locale === 'zh' ? '同步中' : 'Syncing', 'syncing');
 		const responses = await Promise.all(
 			ranges.map((range) =>
 				api.events(calendar.id, new Date(range.from).toISOString(), new Date(range.to).toISOString()),
@@ -716,14 +734,12 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		persistCalendarCache();
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		paintCalendarGrid(calendar, window.start);
-		syncStatus.classList.remove('syncing');
-		syncStatus.innerHTML = `<span class="status-dot"></span>${locale === 'zh' ? '已同步' : 'Up to date'}`;
+		setSyncStatus(syncStatus, locale === 'zh' ? '已同步' : 'Up to date', 'success');
 	} catch (error) {
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		const syncStatus = document.querySelector<HTMLSpanElement>('#calendar-sync');
 		if (syncStatus) {
-			syncStatus.classList.remove('syncing');
-			syncStatus.textContent = locale === 'zh' ? '同步失败' : 'Sync failed';
+			setSyncStatus(syncStatus, locale === 'zh' ? '同步失败' : 'Sync failed', 'failed');
 			toast(errorMessage(error));
 		} else content.innerHTML = errorBannerMarkup(errorMessage(error));
 	}

@@ -26,8 +26,8 @@ JSON 成功响应：
 
 ```json
 {
-  "ok": true,
-  "data": {}
+	"ok": true,
+	"data": {}
 }
 ```
 
@@ -35,11 +35,11 @@ JSON 错误响应：
 
 ```json
 {
-  "ok": false,
-  "error": {
-    "code": "NOT_FOUND",
-    "message": "File not found"
-  }
+	"ok": false,
+	"error": {
+		"code": "NOT_FOUND",
+		"message": "File not found"
+	}
 }
 ```
 
@@ -56,7 +56,7 @@ curl https://dav.example.com/api/v1/health
 ```
 
 ```json
-{"ok":true,"data":{"status":"ok"}}
+{ "ok": true, "data": { "status": "ok" } }
 ```
 
 ## 登录与设备
@@ -73,11 +73,11 @@ curl -X POST https://dav.example.com/api/v1/auth/login \
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "token": "r2s_example",
-    "expiresAt": "2026-08-24T12:00:00.000Z"
-  }
+	"ok": true,
+	"data": {
+		"token": "r2s_example",
+		"expiresAt": "2026-08-24T12:00:00.000Z"
+	}
 }
 ```
 
@@ -88,30 +88,30 @@ curl -X POST https://dav.example.com/api/v1/auth/login \
 撤销当前会话并清除 Cookie。
 
 ```json
-{"ok":true,"data":{"loggedOut":true}}
+{ "ok": true, "data": { "loggedOut": true } }
 ```
 
 ### `GET /api/v1/auth/devices`
 
 返回当前账号的设备会话，字段包括：
 
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | UUID | 会话 ID |
-| `name` | string | 设备名称 |
-| `browser` | string | 浏览器 |
-| `platform` | string | 操作系统 |
-| `type` | string | `desktop`、`mobile`、`tablet` 或 `unknown` |
-| `lastSeenAt` | ISO date | 最近活动时间 |
-| `expiresAt` | ISO date | 过期时间 |
-| `current` | boolean | 是否为当前会话 |
+| 字段         | 类型     | 说明                                       |
+| ------------ | -------- | ------------------------------------------ |
+| `id`         | UUID     | 会话 ID                                    |
+| `name`       | string   | 设备名称                                   |
+| `browser`    | string   | 浏览器                                     |
+| `platform`   | string   | 操作系统                                   |
+| `type`       | string   | `desktop`、`mobile`、`tablet` 或 `unknown` |
+| `lastSeenAt` | ISO date | 最近活动时间                               |
+| `expiresAt`  | ISO date | 过期时间                                   |
+| `current`    | boolean  | 是否为当前会话                             |
 
 ### `DELETE /api/v1/auth/devices/{id}`
 
 撤销指定会话。撤销当前会话时也会清除 Cookie。
 
 ```json
-{"ok":true,"data":{"deleted":true,"current":false}}
+{ "ok": true, "data": { "deleted": true, "current": false } }
 ```
 
 ## 文件
@@ -129,21 +129,21 @@ curl "https://dav.example.com/api/v1/fs?path=documents" \
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "path": "documents",
-    "entries": [
-      {
-        "name": "readme.md",
-        "path": "documents/readme.md",
-        "type": "file",
-        "size": 1536,
-        "contentType": "text/markdown",
-        "modifiedAt": "2026-07-25T12:00:00.000Z",
-        "etag": "\"example\""
-      }
-    ]
-  }
+	"ok": true,
+	"data": {
+		"path": "documents",
+		"entries": [
+			{
+				"name": "readme.md",
+				"path": "documents/readme.md",
+				"type": "file",
+				"size": 1536,
+				"contentType": "text/markdown",
+				"modifiedAt": "2026-07-25T12:00:00.000Z",
+				"etag": "\"example\""
+			}
+		]
+	}
 }
 ```
 
@@ -166,16 +166,16 @@ curl -X PUT "https://dav.example.com/api/v1/fs/content?path=documents/readme.md"
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "path": "documents/readme.md",
-    "name": "readme.md",
-    "size": 1536,
-    "contentType": "text/markdown",
-    "modifiedAt": "2026-07-25T12:00:00.000Z",
-    "etag": "\"example\"",
-    "downloadUrl": "/api/v1/fs/content?path=documents%2Freadme.md&download=1"
-  }
+	"ok": true,
+	"data": {
+		"path": "documents/readme.md",
+		"name": "readme.md",
+		"size": 1536,
+		"contentType": "text/markdown",
+		"modifiedAt": "2026-07-25T12:00:00.000Z",
+		"etag": "\"example\"",
+		"downloadUrl": "/api/v1/fs/content?path=documents%2Freadme.md&download=1"
+	}
 }
 ```
 
@@ -190,7 +190,7 @@ curl -L "https://dav.example.com/api/v1/fs/content?path=documents/readme.md&down
 ### `POST /api/v1/fs/mkdir`
 
 ```json
-{"path":"documents/projects"}
+{ "path": "documents/projects" }
 ```
 
 ### `POST /api/v1/fs/move`
@@ -199,9 +199,9 @@ curl -L "https://dav.example.com/api/v1/fs/content?path=documents/readme.md&down
 
 ```json
 {
-  "from": "documents/old.md",
-  "to": "archive/new.md",
-  "overwrite": false
+	"from": "documents/old.md",
+	"to": "archive/new.md",
+	"overwrite": false
 }
 ```
 
@@ -228,15 +228,15 @@ curl https://dav.example.com/api/v1/bookmarks \
 
 ```json
 {
-  "ok": true,
-  "data": [
-    {
-      "id": "default",
-      "displayName": "Default",
-      "color": "#2383e2",
-      "ctag": "12"
-    }
-  ]
+	"ok": true,
+	"data": [
+		{
+			"id": "default",
+			"displayName": "Default",
+			"color": "#2383e2",
+			"ctag": "12"
+		}
+	]
 }
 ```
 
@@ -255,12 +255,12 @@ curl "https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01T00
 
 ```json
 {
-  "title": "项目复盘",
-  "start": "2026-07-26T09:00:00+08:00",
-  "end": "2026-07-26T10:00:00+08:00",
-  "allDay": false,
-  "description": "整理本周变更",
-  "location": "线上"
+	"title": "项目复盘",
+	"start": "2026-07-26T09:00:00+08:00",
+	"end": "2026-07-26T10:00:00+08:00",
+	"allDay": false,
+	"description": "整理本周变更",
+	"location": "线上"
 }
 ```
 
@@ -271,24 +271,24 @@ curl "https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01T00
 删除指定 UID 的事件，并递增日历 ctag。
 
 ```json
-{"ok":true,"data":{"deleted":true}}
+{ "ok": true, "data": { "deleted": true } }
 ```
 
 ## Notes API
 
 笔记接口由 Pages Functions 在 Web App 同源提供，而不是 DAV Worker：
 
-| 方法 | 路径 | 用途 |
-| --- | --- | --- |
-| `GET` | `/api/v1/notes` | 分页查询笔记 |
-| `POST` | `/api/v1/notes` | 创建笔记 |
-| `GET` | `/api/v1/notes/{id}` | 获取笔记 |
-| `PATCH` | `/api/v1/notes/{id}` | 更新笔记 |
-| `DELETE` | `/api/v1/notes/{id}` | 删除笔记 |
-| `GET` | `/api/v1/notes/folders` | 查询目录 |
-| `POST` | `/api/v1/notes/folders` | 创建目录 |
-| `PATCH` | `/api/v1/notes/folders/{id}` | 重命名目录 |
-| `DELETE` | `/api/v1/notes/folders/{id}` | 删除目录 |
+| 方法     | 路径                         | 用途         |
+| -------- | ---------------------------- | ------------ |
+| `GET`    | `/api/v1/notes`              | 分页查询笔记 |
+| `POST`   | `/api/v1/notes`              | 创建笔记     |
+| `GET`    | `/api/v1/notes/{id}`         | 获取笔记     |
+| `PATCH`  | `/api/v1/notes/{id}`         | 更新笔记     |
+| `DELETE` | `/api/v1/notes/{id}`         | 删除笔记     |
+| `GET`    | `/api/v1/notes/folders`      | 查询目录     |
+| `POST`   | `/api/v1/notes/folders`      | 创建目录     |
+| `PATCH`  | `/api/v1/notes/folders/{id}` | 重命名目录   |
+| `DELETE` | `/api/v1/notes/folders/{id}` | 删除目录     |
 
 Notes API 通过同源 Cookie 验证会话，Pages 与 Worker 必须绑定同一个 `NOTES_DB`。
 

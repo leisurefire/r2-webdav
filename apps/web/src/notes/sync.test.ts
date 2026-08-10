@@ -38,7 +38,12 @@ describe('incremental note scope reconciliation', () => {
 			['second', new Set(['folderId'])],
 		]);
 
-		const result = reconcileNoteScope([first, second], [note('first', 'folder', 'stale title')], 'folder', protectedFields);
+		const result = reconcileNoteScope(
+			[first, second],
+			[note('first', 'folder', 'stale title')],
+			'folder',
+			protectedFields,
+		);
 
 		expect(result.map((item) => item.id)).toEqual(['first', 'second']);
 		expect(first.title).toBe('stale title');

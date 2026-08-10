@@ -58,7 +58,8 @@ function syntaxDeleteRange(state: EditorState, position: number, direction: Dele
 			const content = syntaxNodeContent(state.sliceDoc(node.from, node.to), node.name);
 			if (!content) return;
 			const candidate = { from: node.from + content.from, to: node.from + content.to };
-			if (!contentRange || candidate.to - candidate.from < contentRange.to - contentRange.from) contentRange = candidate;
+			if (!contentRange || candidate.to - candidate.from < contentRange.to - contentRange.from)
+				contentRange = candidate;
 		},
 	});
 	if (contentRange) {
@@ -93,7 +94,12 @@ function syntaxDeleteRange(state: EditorState, position: number, direction: Dele
 		: { from: contentRange.from, to: nextCodePointEnd(state.doc.toString(), contentRange.from) };
 }
 
-function markerContentRange(source: string, markerFrom: number, markerTo: number, direction: DeleteDirection): DeleteRange | null {
+function markerContentRange(
+	source: string,
+	markerFrom: number,
+	markerTo: number,
+	direction: DeleteDirection,
+): DeleteRange | null {
 	const marker = source.slice(markerFrom, markerTo);
 	if (!/^[*_~=`]{1,3}$/.test(marker)) return null;
 	const opening = source.lastIndexOf(marker, markerFrom - 1);

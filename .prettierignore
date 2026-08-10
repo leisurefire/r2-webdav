@@ -1,4 +1,7 @@
 apps/web/dist
+apps/site/apps/docs/.vitepress/cache
+apps/site/apps/site/404.html
+apps/site/apps/site/docs
 development.md
 node_modules
 .wrangler

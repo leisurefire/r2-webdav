@@ -34,13 +34,13 @@ R2 WebDAV X 是一个面向个人使用的单用户、自托管云端工作区�
 
 ## 组成
 
-| 组件 | 职责 | 数据 |
-| --- | --- | --- |
-| DAV Worker | WebDAV、CalDAV、文件/日历/会话 JSON API、鉴权 | 读写 R2 与 D1 |
-| Pages SPA | 文件、日历、笔记、书签、设备与设置界面 | 通过 API 访问 |
-| Pages Functions | 同源 Notes API | D1 中的笔记和目录 |
-| R2 Bucket | 文件对象、目录元数据与 `.ics` 日历对象 | `fs/default/`、`caldav/default/` |
-| D1 | 会话、笔记、笔记目录与 AI 对话 | `NOTES_DB` |
+| 组件            | 职责                                          | 数据                             |
+| --------------- | --------------------------------------------- | -------------------------------- |
+| DAV Worker      | WebDAV、CalDAV、文件/日历/会话 JSON API、鉴权 | 读写 R2 与 D1                    |
+| Pages SPA       | 文件、日历、笔记、书签、设备与设置界面        | 通过 API 访问                    |
+| Pages Functions | 同源 Notes API                                | D1 中的笔记和目录                |
+| R2 Bucket       | 文件对象、目录元数据与 `.ics` 日历对象        | `fs/default/`、`caldav/default/` |
+| D1              | 会话、笔记、笔记目录与 AI 对话                | `NOTES_DB`                       |
 
 ## 功能边界
 

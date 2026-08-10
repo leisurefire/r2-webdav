@@ -14,11 +14,7 @@ function commonSuffixLength(a: string, b: string, aFrom = 0, bFrom = 0): number 
 	const bLen = b.length - bFrom;
 	const limit = Math.min(aLen, bLen);
 	let index = 0;
-	while (
-		index < limit &&
-		a.charCodeAt(a.length - 1 - index) === b.charCodeAt(b.length - 1 - index)
-	)
-		index += 1;
+	while (index < limit && a.charCodeAt(a.length - 1 - index) === b.charCodeAt(b.length - 1 - index)) index += 1;
 	return index;
 }
 
@@ -59,8 +55,7 @@ function myers(a: string, b: string): DiffOp[] {
 					const prev = trace[depth];
 					const kk = rx - ry;
 					let prevK: number;
-					if (kk === -depth || (kk !== depth && prev[offset + kk - 1] < prev[offset + kk + 1]))
-						prevK = kk + 1;
+					if (kk === -depth || (kk !== depth && prev[offset + kk - 1] < prev[offset + kk + 1])) prevK = kk + 1;
 					else prevK = kk - 1;
 					const prevX = prev[offset + prevK];
 					const prevY = prevX - prevK;

@@ -1,5 +1,5 @@
 import type { NoteFolder } from '@r2-webdav/shared-types';
-import { html } from './markup';
+import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html } from './markup';
 import { buildNoteFolderTree, flattenNoteFolderTree, noteFolderPath } from '../notes/folderTree';
 import { locale } from '../i18n';
 import { enhanceSelect } from './dropdown';
@@ -7,11 +7,16 @@ import { createModalDialog, openTextInputDialog, showModalDialog } from './dialo
 
 export {
 	actionMenuMarkup,
+	buttonMarkup,
+	dialogActionsMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
+	formFieldMarkup,
 	iconButtonMarkup,
 	iconToolbarMarkup,
 	menuItemMarkup,
+	segmentControlMarkup,
+	syncStatusMarkup,
 } from './markup';
 
 export function openTextDialog(title: string, label: string, initial = ''): Promise<string | null> {
@@ -45,8 +50,27 @@ export function openFolderDialog(
 		].join('');
 		const dialog = createModalDialog('small', 'folder-dialog');
 		dialog.setAttribute('aria-labelledby', 'folder-dialog-title');
-		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="folder-dialog-title">${html(title)}</h2><div class="field"><label for="dialog-folder">${locale === 'zh' ? '目标目录' : 'Destination'}</label><select class="input" id="dialog-folder">${options}</select></div><div class="dialog-actions"><button class="button" value="cancel">${locale === 'zh' ? '取消' : 'Cancel'}</button><button class="button primary" value="confirm">${locale === 'zh' ? '移动' : 'Move'}</button></div></form>`;
-		const select = dialog.querySelector<HTMLSelectElement>('#dialog-folder')!;
+		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="folder-dialog-title">${html(title)}</h2>${formFieldMarkup(
+			{
+				label: locale === 'zh' ? '目标目录' : 'Destination',
+				controlId: 'dialog-folder',
+				control: `<select class="input" id="dialog-folder">${options}</select>`,
+			},
+		)}${dialogActionsMarkup([
+			buttonMarkup({
+				label: locale === 'zh' ? '取消' : 'Cancel',
+				type: 'submit',
+				attributes: { value: 'cancel' },
+			}),
+			buttonMarkup({
+				label: locale === 'zh' ? '移动' : 'Move',
+				tone: 'primary',
+				type: 'submit',
+				attributes: { value: 'confirm' },
+			}),
+		])}</form>`;
+		const select = dialog.querySelector<HTMLSelectElement>('#dialog-folder');
+		if (!select) throw new Error('Folder dialog is missing its destination control');
 		showModalDialog(dialog, {
 			dismissOnBackdrop: true,
 			onClose: () => {

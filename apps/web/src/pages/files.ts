@@ -15,6 +15,7 @@ import {
 import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
+	buttonMarkup,
 	collapseTreeBranch,
 	emptyStateMarkup,
 	errorBannerMarkup,
@@ -65,13 +66,13 @@ export function breadcrumbMarkup(path: string): string {
 	const parts = path ? path.split('/') : [];
 	let built = '';
 	const crumbs = [
-		`<button class="crumb ${parts.length ? '' : 'current'}" data-path="">${locale === 'zh' ? '我的文件' : 'My files'}</button>`,
+		`<button type="button" class="crumb ${parts.length ? '' : 'current'}" data-path="">${locale === 'zh' ? '我的文件' : 'My files'}</button>`,
 	];
 	parts.forEach((part, index) => {
 		built = built ? `${built}/${part}` : part;
 		crumbs.push('<span class="crumb-separator">/</span>');
 		crumbs.push(
-			`<button class="crumb ${index === parts.length - 1 ? 'current' : ''}" data-path="${html(built)}">${html(part)}</button>`,
+			`<button type="button" class="crumb ${index === parts.length - 1 ? 'current' : ''}" data-path="${html(built)}">${html(part)}</button>`,
 		);
 	});
 	return crumbs.join('');
@@ -266,7 +267,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					/* Keep invalid JSON editable. */
 				}
 			}
-			body.innerHTML = `<div class="file-text-editor"><textarea class="file-text-source" spellcheck="false" aria-label="${html(entry.name)}">${html(value)}</textarea><div class="file-preview-actions"><span class="muted" data-file-save-status></span><button class="button primary" data-file-save><i data-lucide="save"></i><span>${locale === 'zh' ? '手动保存' : 'Save manually'}</span></button></div></div>`;
+			body.innerHTML = `<div class="file-text-editor"><textarea class="file-text-source" spellcheck="false" aria-label="${html(entry.name)}">${html(value)}</textarea><div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: locale === 'zh' ? '手动保存' : 'Save manually', icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
 			body.querySelector('[data-file-save]')?.addEventListener('click', async () => {
 				const button = body.querySelector<HTMLButtonElement>('[data-file-save]')!;
 				const status = body.querySelector<HTMLElement>('[data-file-save-status]')!;
@@ -289,7 +290,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			});
 		} else if (ext === 'md' || type === 'text/markdown') {
 			const value = await blob.text();
-			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions"><button class="button primary" data-migrate-md><i data-lucide="file-down"></i><span>${locale === 'zh' ? '迁移到便签' : 'Move to notes'}</span></button></div>`;
+			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '迁移到便签' : 'Move to notes', icon: 'file-down', tone: 'primary', attributes: { 'data-migrate-md': true } })}</div>`;
 			body.querySelector('[data-migrate-md]')?.addEventListener('click', async () => {
 				if (
 					!(await confirmAction(

@@ -16,6 +16,7 @@
 	--accent-text: #0b6bcb;
 	--danger: #eb5757;
 	--danger-soft: rgb(235 87 87 / 0.1);
+	--success: #2f9e69;
 	--line: #e9e9e7;
 	--soft-line: #f1f1ef;
 	--line-strong: #d3d1cb;
@@ -252,9 +253,37 @@ body {
 }
 
 /* Fields and enhanced selects */
+.field {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+.field label {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.field > small {
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.45;
+}
+
 .input {
 	width: 100%;
 	padding: 9px 11px;
+}
+
+textarea.input {
+	min-height: 88px;
+	resize: vertical;
+}
+
+.input-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--control-height);
+	gap: 8px;
 }
 
 :where(.input, .custom-select-trigger, .note-ai-mode, .note-ai-model) {
@@ -285,6 +314,46 @@ body {
 .input::placeholder,
 textarea::placeholder {
 	color: var(--quiet);
+}
+
+/* Exclusive choices */
+.segment-control {
+	display: inline-flex;
+	padding: 3px;
+	border: 1px solid var(--line);
+	border-radius: var(--pill-radius);
+	background: var(--surface);
+}
+
+.segment-control button {
+	height: var(--compact-control-height);
+	padding: 0 15px;
+	border: 0;
+	border-radius: var(--pill-radius);
+	background: transparent;
+	color: var(--muted);
+	font-size: 13px;
+	transition:
+		background-color var(--motion-fast),
+		color var(--motion-fast),
+		box-shadow var(--motion-fast);
+}
+
+.segment-control button:hover:not(:disabled) {
+	color: var(--ink);
+}
+
+.segment-control button.active,
+.segment-control button[aria-pressed='true'] {
+	background: var(--elevated-bg);
+	color: var(--ink);
+	box-shadow: var(--control-shadow);
+}
+
+.segment-control.compact button {
+	min-width: 0;
+	flex: 1;
+	padding-inline: 10px;
 }
 
 /* Toolbars and navigation rows */
@@ -462,6 +531,41 @@ textarea::placeholder {
 }
 
 /* Dialogs */
+.dialog-body {
+	padding: 0;
+}
+
+.dialog-body h2 {
+	margin: 0;
+	padding: 20px 24px 10px;
+	font-size: 19px;
+	font-weight: 650;
+	line-height: 1.26;
+}
+
+.dialog-body > .field,
+.dialog-body > .muted,
+.dialog-body > .event-dialog-options {
+	margin-right: 24px;
+	margin-left: 24px;
+}
+
+.dialog-body > .field:first-of-type {
+	margin-top: 20px;
+}
+
+.dialog-body > .muted {
+	margin-top: 20px;
+}
+
+.dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 22px;
+	padding: 0 24px 20px;
+}
+
 dialog {
 	border: 1px solid var(--line);
 	border-radius: var(--overlay-radius);
@@ -549,10 +653,6 @@ dialog::backdrop {
 	min-height: 32px;
 }
 
-.dialog-actions {
-	border-top-color: var(--line);
-}
-
 /* Status and feedback */
 .empty-state {
 	min-height: 180px;
@@ -604,6 +704,18 @@ dialog::backdrop {
 .note-save-status[data-state='pending'],
 .note-save-status[data-state='syncing'] {
 	background: var(--accent);
+}
+
+.sync-status[data-state='success'] .status-dot {
+	background: var(--success);
+}
+
+.sync-status[data-state='failed'] {
+	color: var(--danger);
+}
+
+.sync-status[data-state='failed'] .status-dot {
+	background: var(--danger);
 }
 
 .note-save-status[data-state='failed'] {

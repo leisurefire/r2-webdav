@@ -1,4 +1,4 @@
-import { html } from './markup';
+import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html } from './markup';
 
 export type ModalSize = 'small' | 'medium' | 'large';
 
@@ -40,7 +40,21 @@ export function openConfirmDialog(
 	return new Promise((resolve) => {
 		const dialog = createModalDialog('small', 'confirm-dialog');
 		dialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
-		dialog.innerHTML = `<form method="dialog" class="dialog-body confirm-dialog-body"><h2 id="confirm-dialog-title">${html(title)}</h2>${message ? `<p class="muted">${html(message)}</p>` : ''}<div class="dialog-actions"><button class="button danger" value="confirm">${html(confirmLabel)}</button><button class="button" value="cancel" autofocus>${html(cancelLabel)}</button></div></form>`;
+		dialog.innerHTML = `<form method="dialog" class="dialog-body confirm-dialog-body"><h2 id="confirm-dialog-title">${html(title)}</h2>${message ? `<p class="muted">${html(message)}</p>` : ''}${dialogActionsMarkup(
+			[
+				buttonMarkup({
+					label: confirmLabel,
+					tone: 'danger',
+					type: 'submit',
+					attributes: { value: 'confirm' },
+				}),
+				buttonMarkup({
+					label: cancelLabel,
+					type: 'submit',
+					attributes: { value: 'cancel', autofocus: true },
+				}),
+			],
+		)}</form>`;
 		showModalDialog(dialog, {
 			dismissOnBackdrop: true,
 			onClose: () => resolve(dialog.returnValue === 'confirm'),
@@ -58,17 +72,34 @@ export function openTextInputDialog(
 	return new Promise((resolve) => {
 		const dialog = createModalDialog('small', 'input-dialog');
 		dialog.setAttribute('aria-labelledby', 'input-dialog-title');
-		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="input-dialog-title">${html(title)}</h2><div class="field"><label for="dialog-value">${html(label)}</label><input class="input" id="dialog-value" value="${html(initial)}" required autocomplete="off"></div><div class="dialog-actions"><button class="button" value="cancel" formnovalidate>${html(cancelLabel)}</button><button class="button primary" value="confirm">${html(saveLabel)}</button></div></form>`;
+		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="input-dialog-title">${html(title)}</h2>${formFieldMarkup(
+			{
+				label,
+				controlId: 'dialog-value',
+				control: `<input class="input" id="dialog-value" value="${html(initial)}" required autocomplete="off">`,
+			},
+		)}${dialogActionsMarkup([
+			buttonMarkup({
+				label: cancelLabel,
+				type: 'submit',
+				attributes: { value: 'cancel', formnovalidate: true },
+			}),
+			buttonMarkup({
+				label: saveLabel,
+				tone: 'primary',
+				type: 'submit',
+				attributes: { value: 'confirm' },
+			}),
+		])}</form>`;
+		const input = dialog.querySelector<HTMLInputElement>('#dialog-value');
+		if (!input) throw new Error('Text input dialog is missing its input control');
 		showModalDialog(dialog, {
 			dismissOnBackdrop: true,
 			onClose: () => {
-				const value =
-					dialog.returnValue === 'confirm'
-						? dialog.querySelector<HTMLInputElement>('#dialog-value')!.value.trim()
-						: null;
+				const value = dialog.returnValue === 'confirm' ? input.value.trim() : null;
 				resolve(value);
 			},
 		});
-		dialog.querySelector<HTMLInputElement>('input')?.select();
+		input.select();
 	});
 }

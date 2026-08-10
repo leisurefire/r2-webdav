@@ -13,7 +13,7 @@ import { confirmAction, errorMessage, html, loadingMarkup, navigate, refreshIcon
 import { locale, setLocale, t, type Locale, type MessageKey } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
-import { emptyStateMarkup, errorBannerMarkup, iconButtonMarkup } from '../ui/markup';
+import { buttonMarkup, emptyStateMarkup, errorBannerMarkup, formFieldMarkup, iconButtonMarkup } from '../ui/markup';
 
 type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
 
@@ -42,20 +42,23 @@ function aiModelField(action: (typeof aiActions)[number], models: string[]): str
 	const current = aiModelForAction(action.id);
 	const known = models.includes(current);
 	const actionLabel = action.key ? t(action.key) : label(action.zh, action.en);
-	return `<div class="field settings-model-field"><label for="ai-model-${action.id}">${actionLabel}</label>
-		<select class="input" id="ai-model-${action.id}" data-ai-model-select="${action.id}">
+	return formFieldMarkup({
+		label: actionLabel,
+		controlId: `ai-model-${action.id}`,
+		className: 'settings-model-field',
+		control: `<select class="input" id="ai-model-${action.id}" data-ai-model-select="${action.id}">
 			${models.map((model) => `<option value="${html(model)}" ${model === current ? 'selected' : ''}>${html(model)}</option>`).join('')}
 			<option value="__custom__" ${known ? '' : 'selected'}>${label('自定义模型 ID…', 'Custom model ID…')}</option>
 		</select>
-		<input class="input settings-custom-model" data-ai-model-custom="${action.id}" value="${known ? '' : html(current)}" placeholder="${label('输入模型 ID', 'Enter model ID')}" autocomplete="off" spellcheck="false" ${known ? 'hidden' : ''}>
-	</div>`;
+		<input class="input settings-custom-model" data-ai-model-custom="${action.id}" value="${known ? '' : html(current)}" placeholder="${label('输入模型 ID', 'Enter model ID')}" autocomplete="off" spellcheck="false" ${known ? 'hidden' : ''}>`,
+	});
 }
 
 function deviceMarkup(device: DeviceSession): string {
 	return `<article class="settings-device-card">
 		<div class="device-icon"><i data-lucide="${device.type === 'mobile' ? 'smartphone' : 'laptop'}"></i></div>
 		<div class="device-info"><div><h3>${html(device.name)}</h3>${device.current ? `<span class="current-badge"><span class="status-dot"></span>${t('currentDevice')}</span>` : ''}</div><p>${html(device.browser)} · ${html(device.platform)}${device.ip ? ` · ${html(device.ip)}` : ''}</p><dl><div><dt>${t('lastActive')}</dt><dd>${new Date(device.lastSeenAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</dd></div><div><dt>${t('expires')}</dt><dd>${new Date(device.expiresAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</dd></div></dl></div>
-		<button type="button" class="button ${device.current ? 'danger' : ''}" data-revoke="${html(device.id)}">${t('revoke')}</button>
+		${buttonMarkup({ label: t('revoke'), tone: device.current ? 'danger' : 'neutral', attributes: { 'data-revoke': device.id } })}
 	</article>`;
 }
 
@@ -77,18 +80,18 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" aria-label="${t('settings')}">${tabs.map((tab) => `<button type="button" data-settings-tab="${tab.id}" class="${tab.id === initialTab ? 'active' : ''}"><i data-lucide="${tab.icon}"></i><span>${label(tab.zh, tab.en)}</span></button>`).join('')}</nav></aside>
 			<div class="settings-panels">
 		<section data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${label('用于第三方客户端连接 TrueSpace。', 'Use these endpoints to connect third-party clients.')}</p></header>
-					<div class="field"><label>${t('webdavUrl')}</label><div class="input-row"><input class="input" readonly value="${html(davOrigin)}/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div></div>
-					<div class="field"><label>${t('caldavUrl')}</label><div class="input-row"><input class="input" readonly value="${html(davOrigin)}/caldav/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div></div>
+					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row"><input class="input" id="settings-webdav-url" readonly value="${html(davOrigin)}/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
+					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row"><input class="input" id="settings-caldav-url" readonly value="${html(davOrigin)}/caldav/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
 				</section>
-				<section data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header><div class="field"><label for="language-select">${t('settingsLanguage')}</label><select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select></div></section>
+				<section data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: `<select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select>` })}</section>
 				<section data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
-					<div class="field"><label for="calendar-week-start">${label('一周的起始与结束', 'Start and end of week')}</label><select class="input" id="calendar-week-start"><option value="monday" ${calendarWeekStart === 'monday' ? 'selected' : ''}>${label('周一开始 · 周日结束', 'Monday – Sunday')}</option><option value="sunday" ${calendarWeekStart === 'sunday' ? 'selected' : ''}>${label('周日开始 · 周六结束', 'Sunday – Saturday')}</option></select><small>${label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.')}</small></div>
+					${formFieldMarkup({ label: label('一周的起始与结束', 'Start and end of week'), controlId: 'calendar-week-start', control: `<select class="input" id="calendar-week-start"><option value="monday" ${calendarWeekStart === 'monday' ? 'selected' : ''}>${label('周一开始 · 周日结束', 'Monday – Sunday')}</option><option value="sunday" ${calendarWeekStart === 'sunday' ? 'selected' : ''}>${label('周日开始 · 周六结束', 'Sunday – Saturday')}</option></select>`, description: label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.') })}
 					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span><i data-lucide="moon-star"></i><span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span><input type="checkbox" id="calendar-lunar-setting" ${calendarLunar ? 'checked' : ''}></label></div>
 					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span><i data-lucide="flag"></i><span><strong>${label('2026 年中国节假日', 'China public holidays 2026')}</strong><small>${label('在日历中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays in the calendar.')}</small></span></span><input type="checkbox" id="calendar-china-holidays-setting" ${calendarChinaHolidays ? 'checked' : ''}></label></div>
 				</section>
 				<section data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
 					<div class="settings-ai-grid">${aiActions.map((action) => aiModelField(action, models)).join('')}</div>
-					<div class="settings-inline-action"><button type="button" class="button" id="ai-pull-models"><i data-lucide="refresh-cw"></i><span>${t('aiPullModels')}</span></button><span class="muted">${t('settingsAiHint')}</span></div>
+					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
 				</section>
 				<section data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
 			</div>

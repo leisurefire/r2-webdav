@@ -15,7 +15,7 @@ import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { createModalDialog, openConfirmDialog, openTextInputDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import { onDisconnect } from '../ui/lifecycle';
-import { html, iconButtonMarkup } from '../ui/markup';
+import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
 import {
 	applyChatEditPatches,
 	canSafelyRevert,
@@ -533,7 +533,7 @@ export function bindNoteContextChat(
 				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert changes'), attributes: { 'data-review-revert': true } })}
 				${iconButtonMarkup({ icon: 'plus', label: t('在下面插入', 'Insert below'), attributes: { 'data-review-below': true } })}
 				<span class="toolbar-spacer"></span>
-				<button type="button" class="button primary" data-review-accept>${t('完成', 'Done')}</button>`;
+				${buttonMarkup({ label: t('完成', 'Done'), tone: 'primary', attributes: { 'data-review-accept': true } })}`;
 			composer.prepend(bar);
 			paintIcons(bar);
 			review.button = bar.querySelector<HTMLButtonElement>('[data-review-diff]')!;
@@ -644,7 +644,7 @@ export function bindNoteContextChat(
 					answerNode.innerHTML = `<div class="ai-review-note">${t('已停止生成', 'Generation stopped')}</div>`;
 					return;
 				}
-				answerNode.innerHTML = `<div class="ai-error"><span>${t('回答失败', 'Could not answer.')}</span><button type="button" class="button" data-ai-retry><i data-lucide="rotate-ccw"></i><span>${t('重试', 'Retry')}</span></button></div>`;
+				answerNode.innerHTML = `<div class="ai-error"><span>${t('回答失败', 'Could not answer.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
 				paintIcons(answerNode);
 				answerNode.querySelector('[data-ai-retry]')?.addEventListener('click', () => {
 					answerNode.remove();

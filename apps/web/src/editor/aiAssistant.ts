@@ -10,7 +10,7 @@ import { markdownMarkerCoverage } from './markdownFormatting';
 import { normalizeAiMarkdown, splitAiTitle, splitRewriteSummary } from './aiParsing';
 import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
-import { html, iconButtonMarkup } from '../ui/markup';
+import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
 
 export {
 	applyChatEditPatches,
@@ -171,10 +171,10 @@ export function bindMarkdownAiAssistant(
 			<footer class="ai-panel-actions" data-ai-actions hidden>
 				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('重新编辑要求', 'Edit request'), attributes: { 'data-ai-edit': true } })}
 				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert change'), attributes: { 'data-ai-revert': true, hidden: true } })}
-				<button class="button" type="button" data-ai-insert-below hidden title="${t('保留原文并在下方插入 AI 结果', 'Keep the selection and insert the AI result below')}">${t('在下面插入', 'Insert below')}</button>
+				${buttonMarkup({ label: t('在下面插入', 'Insert below'), title: t('保留原文并在下方插入 AI 结果', 'Keep the selection and insert the AI result below'), attributes: { 'data-ai-insert-below': true, hidden: true } })}
 				${iconButtonMarkup({ icon: 'message-circle', label: t('在侧栏中打开对话', 'Open conversation in sidebar'), attributes: { 'data-ai-open-chat': true, hidden: true } })}
 				<span class="toolbar-spacer"></span>
-				<button class="button primary" type="button" data-ai-main></button>
+				${buttonMarkup({ label: '', tone: 'primary', attributes: { 'data-ai-main': true, 'aria-live': 'polite' } })}
 			</footer>
 		</div>`;
 		// Mount inside the compose grid so the sidebar takes real editor space.
@@ -425,7 +425,7 @@ export function bindMarkdownAiAssistant(
 			} catch (error) {
 				if (destroyed || !panel?.isConnected) return;
 				if (controller.signal.aborted) return;
-				resultNode.innerHTML = `<div class="ai-error"><span>${t('生成失败', 'Generation failed.')}</span><button type="button" class="button" data-ai-retry><i data-lucide="rotate-ccw"></i><span>${t('重试', 'Retry')}</span></button></div>`;
+				resultNode.innerHTML = `<div class="ai-error"><span>${t('生成失败', 'Generation failed.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
 				setStage('done');
 				editButton.hidden = false;
 				paintIcons(resultNode);

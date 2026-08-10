@@ -5,6 +5,34 @@ interface BusyControlState {
 
 const busyControlStates = new WeakMap<HTMLButtonElement, BusyControlState>();
 
+export type SyncStatusState = 'idle' | 'syncing' | 'success' | 'failed';
+
+export function setControlPressed(control: HTMLElement, pressed: boolean): void {
+	control.classList.toggle('active', pressed);
+	control.setAttribute('aria-pressed', String(pressed));
+}
+
+/** Update a shared sync indicator without making feature code rebuild its DOM contract. */
+export function setSyncStatus(status: HTMLElement, label: string, state: SyncStatusState): void {
+	status.classList.toggle('syncing', state === 'syncing');
+	status.dataset.state = state;
+	status.setAttribute('role', 'status');
+	status.setAttribute('aria-live', 'polite');
+	let dot = status.querySelector<HTMLElement>('.status-dot');
+	let copy = status.querySelector<HTMLElement>('[data-sync-status-label]');
+	if (!dot) {
+		dot = document.createElement('span');
+		dot.className = 'status-dot';
+		dot.setAttribute('aria-hidden', 'true');
+	}
+	if (!copy) {
+		copy = document.createElement('span');
+		copy.dataset.syncStatusLabel = '';
+	}
+	copy.textContent = label;
+	status.replaceChildren(dot, copy);
+}
+
 export function setControlsBusy(controls: Iterable<HTMLButtonElement>, busy: boolean): void {
 	for (const control of controls) {
 		const current = busyControlStates.get(control);
