@@ -1,4 +1,5 @@
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
+import '../styles/ai.css';
 import { aiModelForAction, api } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';

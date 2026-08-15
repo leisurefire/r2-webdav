@@ -1,8 +1,15 @@
 import type { Env } from '../env';
-import { readTextBody } from '@r2-webdav/shared-types';
-import { bumpCalendarCtag, calendarKey, listAll, readCalendarMeta, writeCalendarMeta } from '../shared/storage';
+import { mapConcurrent, readTextBody } from '@r2-webdav/shared-types';
+import {
+	bumpCalendarCtag,
+	calendarKey,
+	listAll,
+	R2_READ_CONCURRENCY,
+	readCalendarMeta,
+	writeCalendarMeta,
+} from '../shared/storage';
 import { escapeXml } from '../shared/http';
-import { parseIcs } from '../shared/ical';
+import { calendarEventMetadata, calendarEventMetadataOverlaps, parseIcs } from '../shared/ical';
 
 const DAV_METHODS = ['OPTIONS', 'PROPFIND', 'REPORT', 'MKCALENDAR', 'GET', 'HEAD', 'PUT', 'DELETE'];
 const XML_HEADERS = { 'Content-Type': 'application/xml; charset=utf-8' };
@@ -160,34 +167,38 @@ async function handleReport(
 	const range = body.match(/time-range[^>]*start="(\d{8}T\d{6}Z)"[^>]*end="(\d{8}T\d{6}Z)"/i);
 	const parseRange = (value: string) =>
 		Date.parse(value.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3T$4:$5:$6Z'));
+	const fromTime = range ? parseRange(range[1]) : Number.NEGATIVE_INFINITY;
+	const toTime = range ? parseRange(range[2]) : Number.POSITIVE_INFINITY;
 	let responses = '';
 	let responseBytes = 0;
 	const objects = await listAll(env.bucket, `${calendarKey(target.calendarId)}/`, MAX_CALENDAR_OBJECTS + 1);
 	if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
-	for (const object of objects) {
-		if (!object.key.endsWith('.ics')) continue;
-		if (object.size > MAX_XML_BODY_BYTES) continue;
-		const fileName = object.key.split('/').at(-1)!;
-		if (requestedNames.size > 0 && !requestedNames.has(fileName)) continue;
+	const candidates = objects.filter((object) => {
+		if (!object.key.endsWith('.ics') || object.size > MAX_XML_BODY_BYTES) return false;
+		if (requestedNames.size > 0 && !requestedNames.has(object.key.split('/').at(-1)!)) return false;
+		return calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false;
+	});
+	const parts = await mapConcurrent(candidates, R2_READ_CONCURRENCY, async (object) => {
 		const bodyObject = await env.bucket.get(object.key);
-		if (bodyObject === null) continue;
+		if (bodyObject === null) return null;
 		const source = await bodyObject.text();
-		if (range) {
+		if (range && calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) === null) {
 			try {
 				const event = parseIcs(source, target.calendarId);
-				if (
-					event.recurrence !== 'yearly' &&
-					(Date.parse(event.end) < parseRange(range[1]) || Date.parse(event.start) >= parseRange(range[2]))
-				)
-					continue;
+				if (event.recurrence !== 'yearly' && (Date.parse(event.end) <= fromTime || Date.parse(event.start) >= toTime))
+					return null;
 			} catch {
-				continue;
+				return null;
 			}
 		}
-		const response = propResponse(
+		const fileName = object.key.split('/').at(-1)!;
+		return propResponse(
 			`${calendarHref(target.calendarId)}${encodeURIComponent(fileName)}`,
 			`<d:getetag>${escapeXml(object.httpEtag)}</d:getetag><c:calendar-data>${escapeXml(source)}</c:calendar-data>`,
 		);
+	});
+	for (const response of parts) {
+		if (response === null) continue;
 		const encodedBytes = encoder.encode(response).byteLength;
 		if (responseBytes + encodedBytes > MAX_REPORT_RESPONSE_BYTES) {
 			return new Response('Insufficient Storage', { status: 507 });
@@ -247,8 +258,9 @@ export async function handleCalDav(request: Request, env: Env): Promise<Response
 		if (!body.ok)
 			return new Response(body.tooLarge ? 'Payload Too Large' : 'Bad Request', { status: body.tooLarge ? 413 : 400 });
 		const source = body.value;
+		let event: ReturnType<typeof parseIcs>;
 		try {
-			parseIcs(source, target.calendarId);
+			event = parseIcs(source, target.calendarId);
 		} catch (error) {
 			return new Response(error instanceof Error ? error.message : 'Invalid iCalendar data', { status: 400 });
 		}
@@ -256,6 +268,7 @@ export async function handleCalDav(request: Request, env: Env): Promise<Response
 		await env.bucket.put(key, source, {
 			onlyIf: request.headers,
 			httpMetadata: { contentType: 'text/calendar; charset=utf-8' },
+			customMetadata: calendarEventMetadata(event),
 		});
 		await bumpCalendarCtag(env.bucket, target.calendarId);
 		return new Response(null, { status: existing ? 204 : 201, headers: { Location: url.pathname } });

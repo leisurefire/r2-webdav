@@ -1,3 +1,4 @@
+import 'katex/dist/katex.min.css';
 import DOMPurify from 'dompurify';
 import { Marked, type Token } from 'marked';
 import markedKatex from 'marked-katex-extension';

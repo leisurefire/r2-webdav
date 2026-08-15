@@ -1296,10 +1296,6 @@ button {
 	min-width: 190px;
 }
 
-.calendar-action-more [data-calendar-ai] > svg {
-	color: var(--accent-text);
-}
-
 .calendar-view-switch {
 	height: 34px;
 	display: flex;

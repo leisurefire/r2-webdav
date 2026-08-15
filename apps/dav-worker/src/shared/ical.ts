@@ -22,6 +22,33 @@ function foldLine(value: string): string {
 	return chunks.join('\r\n ');
 }
 
+const EVENT_START_METADATA = 'eventStart';
+const EVENT_END_METADATA = 'eventEnd';
+const EVENT_RECURRENCE_METADATA = 'eventRecurrence';
+
+/** Store range hints beside an ICS object so range queries can skip unrelated bodies. */
+export function calendarEventMetadata(event: CalendarEvent): Record<string, string> {
+	return {
+		[EVENT_START_METADATA]: event.start,
+		[EVENT_END_METADATA]: event.end,
+		...(event.recurrence ? { [EVENT_RECURRENCE_METADATA]: event.recurrence } : {}),
+	};
+}
+
+/** `null` means a legacy object has no trustworthy range metadata and must be parsed. */
+export function calendarEventMetadataOverlaps(
+	metadata: Readonly<Record<string, string>> | undefined,
+	fromTime: number,
+	toTime: number,
+): boolean | null {
+	if (!metadata) return null;
+	if (metadata[EVENT_RECURRENCE_METADATA] === 'yearly') return true;
+	const start = Date.parse(metadata[EVENT_START_METADATA] ?? '');
+	const end = Date.parse(metadata[EVENT_END_METADATA] ?? '');
+	if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+	return end > fromTime && start < toTime;
+}
+
 export function parseIcs(source: string, calendarId: string): CalendarEvent {
 	const component = new ICAL.Component(ICAL.parse(source));
 	const vevent = component.getFirstSubcomponent('vevent');

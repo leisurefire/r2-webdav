@@ -1,6 +1,7 @@
 import {
 	isRecord,
 	isUuid,
+	mapConcurrent,
 	readJsonBody,
 	type BookmarkHub,
 	type BookmarkNode,
@@ -24,9 +25,17 @@ import {
 	verifyCredentials,
 } from '../auth';
 import { handleWebDav } from '../webdav';
-import { createIcs, parseIcs } from '../shared/ical';
+import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../shared/ical';
 import { errorFromStatus, jsonData, jsonError } from '../shared/http';
-import { bumpCalendarCtag, calendarKey, fileKey, listAll, normalizePath, readCalendarMeta } from '../shared/storage';
+import {
+	bumpCalendarCtag,
+	calendarKey,
+	fileKey,
+	listAll,
+	normalizePath,
+	R2_READ_CONCURRENCY,
+	readCalendarMeta,
+} from '../shared/storage';
 
 const MAX_JSON_BYTES = 64 * 1024;
 const MAX_CALENDAR_RANGE_MS = 5 * 366 * 24 * 60 * 60_000;
@@ -209,20 +218,23 @@ async function listCalendars(env: Env): Promise<Response> {
 			cursor,
 			include: ['customMetadata'],
 		});
-		for (const object of page.objects) {
-			if (object.key.split('/').length !== 4 || !object.customMetadata?.resourcetype?.includes('calendar')) continue;
-			const id = object.key.split('/').at(-1)!;
-			const meta = await readCalendarMeta(env.bucket, id);
-			calendars.push({
-				id,
-				displayName: meta?.displayName ?? id,
-				color: meta?.color ?? '#10a37f',
-				ctag: meta?.ctag ?? object.customMetadata.ctag ?? '1',
-			});
-			if (calendars.length > MAX_CALENDAR_OBJECTS) {
-				return jsonError('PAYLOAD_TOO_LARGE', 'Too many calendars to list', 413);
-			}
-		}
+		const candidates = page.objects.filter(
+			(object) => object.key.split('/').length === 4 && object.customMetadata?.resourcetype?.includes('calendar'),
+		);
+		if (calendars.length + candidates.length > MAX_CALENDAR_OBJECTS)
+			return jsonError('PAYLOAD_TOO_LARGE', 'Too many calendars to list', 413);
+		calendars.push(
+			...(await mapConcurrent(candidates, R2_READ_CONCURRENCY, async (object) => {
+				const id = object.key.split('/').at(-1)!;
+				const meta = await readCalendarMeta(env.bucket, id);
+				return {
+					id,
+					displayName: meta?.displayName ?? id,
+					color: meta?.color ?? '#10a37f',
+					ctag: meta?.ctag ?? object.customMetadata?.ctag ?? '1',
+				} satisfies CalendarSummary;
+			})),
+		);
 		cursor = page.truncated ? page.cursor : undefined;
 	} while (cursor);
 	return jsonData(calendars);
@@ -302,20 +314,26 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 	if (objects.length > MAX_CALENDAR_OBJECTS) {
 		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar contains too many events', 413);
 	}
-	for (const object of objects) {
-		if (!object.key.endsWith('.ics')) continue;
-		if (object.size > MAX_ICS_BYTES) continue;
+	const eventObjects = objects.filter(
+		(object) =>
+			object.key.endsWith('.ics') &&
+			object.size <= MAX_ICS_BYTES &&
+			calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false,
+	);
+	const parsedEvents = await mapConcurrent(eventObjects, R2_READ_CONCURRENCY, async (object) => {
 		const body = await env.bucket.get(object.key);
-		if (body === null) continue;
+		if (body === null) return [];
 		try {
 			const event = parseIcs(await body.text(), calendarId);
 			event.etag = object.httpEtag;
-			if (event.recurrence === 'yearly') events.push(...recurringInstances(event));
-			else if (overlaps(event)) events.push(event);
+			if (event.recurrence === 'yearly') return recurringInstances(event);
+			return overlaps(event) ? [event] : [];
 		} catch {
 			// Malformed third-party resources remain accessible through CalDAV but are omitted from JSON views.
+			return [];
 		}
-	}
+	});
+	events.push(...parsedEvents.flat());
 	events.sort((a, b) => a.start.localeCompare(b.start));
 	return jsonData(events);
 }
@@ -408,7 +426,10 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 	if (event.kind === 'birthday') event.end = new Date(Date.parse(event.start) + 24 * 60 * 60_000).toISOString();
 	const key = calendarKey(calendarId, `${uid}.ics`);
 	const existing = await env.bucket.head(key);
-	await env.bucket.put(key, createIcs(event), { httpMetadata: { contentType: 'text/calendar; charset=utf-8' } });
+	await env.bucket.put(key, createIcs(event), {
+		httpMetadata: { contentType: 'text/calendar; charset=utf-8' },
+		customMetadata: calendarEventMetadata(event),
+	});
 	await bumpCalendarCtag(env.bucket, calendarId);
 	return jsonData(event, { status: existing ? 200 : 201 });
 }

@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { Lunar } from 'lunar-typescript';
 import { onRequest as handleNotes } from '../../web/functions/api/v1/notes/[[id]]';
-import { verifyCredentials } from '../src/auth';
+import { SESSION_REFRESH_INTERVAL_MS, verifyCredentials } from '../src/auth';
 import type { Env } from '../src/env';
+import { mapConcurrent } from '@r2-webdav/shared-types';
+import { calendarEventMetadata, calendarEventMetadataOverlaps } from '../src/shared/ical';
 
 const basic = `Basic ${btoa('test-user:test-password')}`;
 
@@ -235,6 +237,69 @@ describe('authentication and file API', () => {
 		expect(await SELF.fetch('https://dav.example.com/api/v1/fs', { headers }).then((response) => response.status)).toBe(
 			401,
 		);
+	});
+
+	it('throttles sliding-session writes while preserving cookie refreshes', async () => {
+		const token = await login();
+		const headers = { Authorization: `Bearer ${token}` };
+		const stale = new Date(Date.now() - SESSION_REFRESH_INTERVAL_MS - 1_000).toISOString();
+		await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ?').bind(stale).run();
+
+		const refreshed = await SELF.fetch('https://dav.example.com/api/v1/fs', { headers });
+		expect(refreshed.status).toBe(200);
+		expect(refreshed.headers.get('Set-Cookie')).toContain('r2_session=');
+		const firstTouch = await env.NOTES_DB.prepare('SELECT last_seen_at FROM r2_webdav_sessions').first<{
+			last_seen_at: string;
+		}>();
+		expect(Date.parse(firstTouch!.last_seen_at)).toBeGreaterThan(Date.parse(stale));
+
+		const cached = await SELF.fetch('https://dav.example.com/api/v1/fs', { headers });
+		expect(cached.status).toBe(200);
+		expect(cached.headers.get('Set-Cookie')).toBeNull();
+		const secondTouch = await env.NOTES_DB.prepare('SELECT last_seen_at FROM r2_webdav_sessions').first<{
+			last_seen_at: string;
+		}>();
+		expect(secondTouch?.last_seen_at).toBe(firstTouch?.last_seen_at);
+	});
+
+	it('bounds concurrent R2-style work and preserves result order', async () => {
+		let active = 0;
+		let peak = 0;
+		const values = await mapConcurrent([1, 2, 3, 4, 5], 2, async (value) => {
+			active += 1;
+			peak = Math.max(peak, active);
+			await Promise.resolve();
+			active -= 1;
+			return value * 2;
+		});
+		expect(values).toEqual([2, 4, 6, 8, 10]);
+		expect(peak).toBe(2);
+	});
+
+	it('uses calendar object metadata to skip unrelated event bodies', () => {
+		const metadata = calendarEventMetadata({
+			uid: 'event-1',
+			title: 'Planning',
+			start: '2026-08-20T09:00:00.000Z',
+			end: '2026-08-20T10:00:00.000Z',
+			calendarId: 'default',
+			allDay: false,
+		});
+		expect(
+			calendarEventMetadataOverlaps(
+				metadata,
+				Date.parse('2026-08-20T08:00:00.000Z'),
+				Date.parse('2026-08-20T11:00:00.000Z'),
+			),
+		).toBe(true);
+		expect(
+			calendarEventMetadataOverlaps(
+				metadata,
+				Date.parse('2026-08-21T08:00:00.000Z'),
+				Date.parse('2026-08-21T11:00:00.000Z'),
+			),
+		).toBe(false);
+		expect(calendarEventMetadataOverlaps(undefined, 0, Date.now())).toBeNull();
 	});
 
 	it('leaves Notes CRUD to Pages Functions', async () => {

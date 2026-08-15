@@ -1,6 +1,7 @@
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import { errorMessage, toast } from '../shell';
+import { trySetLocalStorage } from '../utils/storage';
 
 export let bookmarkHub: BookmarkHub | null = null;
 export function setBookmarkHub(next: BookmarkHub | null): void {
@@ -22,8 +23,8 @@ export function readBookmarkCache(): BookmarkHub | null {
 export function cacheBookmarks(value: BookmarkHub | null): void {
 	setBookmarkHub(value);
 	setBookmarkChecked(true);
-	localStorage.setItem('r2_bookmarks_checked', '1');
-	if (value) localStorage.setItem('r2_bookmarks_cache', JSON.stringify(value));
+	trySetLocalStorage('r2_bookmarks_checked', '1');
+	if (value) trySetLocalStorage('r2_bookmarks_cache', JSON.stringify(value));
 	else localStorage.removeItem('r2_bookmarks_cache');
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	actionMenuMarkup,
+	assistantMenuItemMarkup,
 	buttonMarkup,
 	classNames,
 	dialogActionsMarkup,
@@ -76,6 +77,17 @@ describe('shared UI markup', () => {
 		expect(markup).toContain('aria-expanded="false"');
 		expect(markup).toContain('role="menuitem"');
 		expect(markup).toContain('data-delete="note-1"');
+	});
+
+	it('builds one shared assistant menu entry for every workspace', () => {
+		const markup = assistantMenuItemMarkup({
+			label: 'Ask AI',
+			attributes: { 'data-assistant': true, 'aria-expanded': false },
+		});
+		expect(markup).toContain('class="assistant-menu-item"');
+		expect(markup).toContain('data-lucide="sparkles"');
+		expect(markup).toContain('data-assistant');
+		expect(markup).toContain('aria-expanded="false"');
 	});
 
 	it('marks only the current navigation command as the current page', () => {

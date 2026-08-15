@@ -408,6 +408,10 @@ textarea::placeholder {
 	color: var(--danger);
 }
 
+.assistant-menu-item > svg {
+	color: var(--accent-text);
+}
+
 /* Compact Notion-like select menus. The native select remains the value source. */
 .custom-select-menu {
 	padding: 6px;

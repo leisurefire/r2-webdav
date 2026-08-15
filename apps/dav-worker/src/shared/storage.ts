@@ -2,25 +2,33 @@ import { CALDAV_ROOT, FILE_ROOT } from '../env';
 
 const encoder = new TextEncoder();
 const MAX_FILE_KEY_BYTES = 1024;
+export const R2_READ_CONCURRENCY = 12;
 
 export async function ensureStorage(bucket: R2Bucket): Promise<void> {
-	if ((await bucket.head(FILE_ROOT)) === null) {
-		await bucket.put(FILE_ROOT, new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } });
-	}
 	const calendarRoot = `${CALDAV_ROOT}/calendars`;
-	if ((await bucket.head(calendarRoot)) === null) {
-		await bucket.put(calendarRoot, new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } });
-	}
 	const defaultCalendar = `${calendarRoot}/default`;
-	if ((await bucket.head(defaultCalendar)) === null) {
-		await bucket.put(defaultCalendar, new Uint8Array(), {
-			customMetadata: {
-				resourcetype: '<collection /><calendar xmlns="urn:ietf:params:xml:ns:caldav"/>',
-				ctag: '1',
-			},
-		});
-		await writeCalendarMeta(bucket, 'default', { displayName: 'My Calendar', color: '#10a37f', ctag: '1' });
+	const [fileRootObject, calendarRootObject, defaultCalendarObject] = await Promise.all([
+		bucket.head(FILE_ROOT),
+		bucket.head(calendarRoot),
+		bucket.head(defaultCalendar),
+	]);
+	const writes: Promise<unknown>[] = [];
+	if (fileRootObject === null)
+		writes.push(bucket.put(FILE_ROOT, new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } }));
+	if (calendarRootObject === null)
+		writes.push(bucket.put(calendarRoot, new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } }));
+	if (defaultCalendarObject === null) {
+		writes.push(
+			bucket.put(defaultCalendar, new Uint8Array(), {
+				customMetadata: {
+					resourcetype: '<collection /><calendar xmlns="urn:ietf:params:xml:ns:caldav"/>',
+					ctag: '1',
+				},
+			}),
+			writeCalendarMeta(bucket, 'default', { displayName: 'My Calendar', color: '#10a37f', ctag: '1' }),
+		);
 	}
+	await Promise.all(writes);
 }
 
 export function normalizePath(value: string | null): string | null {

@@ -1,11 +1,5 @@
-import {
-	isRecord,
-	isSessionToken,
-	isUuid,
-	readJsonBody,
-	type ApiErrorCode,
-	type ApiResponse,
-} from '@r2-webdav/shared-types';
+import { isRecord, isUuid, readJsonBody, type ApiErrorCode, type ApiResponse } from '@r2-webdav/shared-types';
+import { authenticatedUser, cookieMutationAllowed } from '../../_shared/session';
 
 interface Env {
 	NOTES_DB: D1Database;
@@ -85,44 +79,6 @@ async function readObjectBody(request: Request, maxBytes: number): Promise<Recor
 			result.tooLarge ? 413 : 400,
 		);
 	return isRecord(result.value) ? result.value : fail('Request body must be a JSON object', 400);
-}
-
-function cookieMutationAllowed(request: Request): boolean {
-	if (
-		['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
-		request.headers.get('Authorization')?.startsWith('Bearer ')
-	)
-		return true;
-	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
-	return request.headers.get('Origin') === new URL(request.url).origin;
-}
-
-function token(request: Request): string | null {
-	const bearer = request.headers.get('Authorization');
-	if (bearer?.startsWith('Bearer ')) {
-		const value = bearer.slice(7);
-		return isSessionToken(value) ? value : null;
-	}
-	const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
-	if (!cookie) return null;
-	try {
-		const value = decodeURIComponent(cookie[1]);
-		return isSessionToken(value) ? value : null;
-	} catch {
-		return null;
-	}
-}
-
-async function authenticatedUser(request: Request, env: Env): Promise<string | null> {
-	const value = token(request);
-	if (!value) return null;
-	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
-	const hash = [...digest].map((part) => part.toString(16).padStart(2, '0')).join('');
-	const row = await env.NOTES_DB.prepare('SELECT user_id, expires_at FROM r2_webdav_sessions WHERE token_hash = ?')
-		.bind(hash)
-		.first<{ user_id: string; expires_at: string }>();
-	const expiresAt = row ? Date.parse(row.expires_at) : Number.NaN;
-	return row && Number.isFinite(expiresAt) && expiresAt > Date.now() ? row.user_id : null;
 }
 
 function parseChats(value: string | null): StoredChat[] {

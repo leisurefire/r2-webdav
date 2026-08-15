@@ -7,6 +7,7 @@ import { createModalDialog, openTextInputDialog, showModalDialog } from './dialo
 
 export {
 	actionMenuMarkup,
+	assistantMenuItemMarkup,
 	buttonMarkup,
 	dialogActionsMarkup,
 	emptyStateMarkup,

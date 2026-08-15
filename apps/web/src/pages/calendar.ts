@@ -4,18 +4,18 @@ import { locale } from '../i18n';
 import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
 import {
 	actionMenuMarkup,
+	assistantMenuItemMarkup,
 	buttonMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	iconButtonMarkup,
-	menuItemMarkup,
 	segmentControlMarkup,
 	syncStatusMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
-import { openCalendarAi } from './calendarAi';
+import { trySetLocalStorage } from '../utils/storage';
 import {
 	chinaCalendarDay,
 	isoWeekNumber,
@@ -53,10 +53,14 @@ export const calendarCache: {
 	loadedRanges: DateRange[];
 } = { calendars: null, events: new Map(), loadedRanges: [] };
 let calendarRequest = 0;
+let calendarSummaryRequest: Promise<CalendarSummary[]> | null = null;
+let calendarEventsAbort: AbortController | null = null;
 const calendarValidatedRanges: DateRange[] = [];
 let calendarSidebarSheet: BottomSheetHandle | null = null;
 let calendarSidebarAfterClose: (() => void) | null = null;
 let currentTimeTimer: number | null = null;
+const MAX_CALENDAR_CACHE_CHARACTERS = 1_000_000;
+const MAX_CALENDAR_CACHE_EVENTS = 500;
 
 export function localDateKey(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -96,14 +100,23 @@ export function missingRanges(loadedRanges: DateRange[], range: DateRange): Date
 }
 
 export function persistCalendarCache(): void {
-	localStorage.setItem(
-		'r2_calendar_cache',
-		JSON.stringify({
-			calendars: calendarCache.calendars,
-			events: [...calendarCache.events.values()],
-			loadedRanges: calendarCache.loadedRanges,
-		}),
-	);
+	let events = [...calendarCache.events.values()];
+	let loadedRanges = calendarCache.loadedRanges;
+	if (events.length > MAX_CALENDAR_CACHE_EVENTS) {
+		const now = Date.now();
+		events = events
+			.sort((left, right) => Math.abs(Date.parse(left.start) - now) - Math.abs(Date.parse(right.start) - now))
+			.slice(0, MAX_CALENDAR_CACHE_EVENTS);
+		// A partial event set must never claim that a date range is fully cached.
+		loadedRanges = [];
+	}
+	let serialized = JSON.stringify({ calendars: calendarCache.calendars, events, loadedRanges });
+	while (serialized.length > MAX_CALENDAR_CACHE_CHARACTERS && events.length > 0) {
+		events = events.slice(0, Math.floor(events.length / 2));
+		loadedRanges = [];
+		serialized = JSON.stringify({ calendars: calendarCache.calendars, events, loadedRanges });
+	}
+	if (!trySetLocalStorage('r2_calendar_cache', serialized)) localStorage.removeItem('r2_calendar_cache');
 }
 
 export function hydrateCalendarCache(): void {
@@ -116,8 +129,11 @@ export function hydrateCalendarCache(): void {
 		if (!cached) return;
 		if (Array.isArray(cached.calendars)) calendarCache.calendars = cached.calendars;
 		if (Array.isArray(cached.events))
-			cached.events.forEach((event) => calendarCache.events.set(eventCacheKey(event), event));
-		if (Array.isArray(cached.loadedRanges)) calendarCache.loadedRanges = cached.loadedRanges;
+			cached.events
+				.slice(0, MAX_CALENDAR_CACHE_EVENTS)
+				.forEach((event) => calendarCache.events.set(eventCacheKey(event), event));
+		if (Array.isArray(cached.loadedRanges) && cached.events && cached.events.length <= MAX_CALENDAR_CACHE_EVENTS)
+			calendarCache.loadedRanges = cached.loadedRanges;
 	} catch {
 		localStorage.removeItem('r2_calendar_cache');
 	}
@@ -651,8 +667,7 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 	const moreMenu = actionMenuMarkup({
 		label: zh ? '更多操作' : 'More actions',
 		className: 'calendar-action-more',
-		items: menuItemMarkup({
-			icon: 'sparkles',
+		items: assistantMenuItemMarkup({
 			label: zh ? 'AI 调整日程' : 'Plan with AI',
 			attributes: { 'data-calendar-ai': true },
 		}),
@@ -660,10 +675,13 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div>${moreMenu}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
 	content.querySelector('[data-calendar-sidebar]')?.addEventListener('click', openCalendarSidebar);
 	content.querySelector('[data-calendar-ai]')?.addEventListener('click', () => {
-		void openCalendarAi(calendar, [...calendarCache.events.values()], async () => {
-			invalidateCalendarCache();
-			await renderCalendar(true);
-		});
+		void (async () => {
+			const { openCalendarAi } = await import('./calendarAi');
+			await openCalendarAi(calendar, [...calendarCache.events.values()], async () => {
+				invalidateCalendarCache();
+				await renderCalendar(true);
+			});
+		})().catch((error) => toast(errorMessage(error)));
 	});
 	content.querySelector('#cal-prev')?.addEventListener('click', () => {
 		moveCursor(-1);
@@ -695,10 +713,19 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 
 export async function renderCalendar(forceSync = false): Promise<void> {
 	const requestId = ++calendarRequest;
+	calendarEventsAbort?.abort();
+	calendarEventsAbort = null;
 	if (!document.querySelector('#calendar-view')) shell('calendar');
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	try {
-		calendarCache.calendars ??= await api.calendars();
+		if (!calendarCache.calendars) {
+			calendarSummaryRequest ??= api.calendars();
+			try {
+				calendarCache.calendars = await calendarSummaryRequest;
+			} finally {
+				calendarSummaryRequest = null;
+			}
+		}
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		if (calendarCache.calendars.length === 0) {
 			content.innerHTML = emptyStateMarkup(locale === 'zh' ? '没有日历' : 'No calendars', {
@@ -726,11 +753,24 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 			return;
 		}
 		setSyncStatus(syncStatus, locale === 'zh' ? '同步中' : 'Syncing', 'syncing');
-		const responses = await Promise.all(
-			ranges.map((range) =>
-				api.events(calendar.id, new Date(range.from).toISOString(), new Date(range.to).toISOString()),
-			),
-		);
+		const eventsAbort = new AbortController();
+		calendarEventsAbort = eventsAbort;
+		let responses: CalendarEvent[][];
+		try {
+			responses = await Promise.all(
+				ranges.map((range) =>
+					api.events(
+						calendar.id,
+						new Date(range.from).toISOString(),
+						new Date(range.to).toISOString(),
+						eventsAbort.signal,
+					),
+				),
+			);
+		} finally {
+			if (calendarEventsAbort === eventsAbort) calendarEventsAbort = null;
+		}
+		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		if (forceSync) {
 			for (const [uid, event] of calendarCache.events) {
 				if (Date.parse(event.end) > visibleRange.from && Date.parse(event.start) < visibleRange.to)

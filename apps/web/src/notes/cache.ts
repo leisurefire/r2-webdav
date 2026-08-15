@@ -1,4 +1,5 @@
 import type { NotePage } from '@r2-webdav/shared-types';
+import { trySetLocalStorage } from '../utils/storage';
 import { archivedNotesData, notesData, validatedNotePages } from './store';
 
 export function noteFolderCachePart(folderId: string | null | undefined): string {
@@ -10,7 +11,7 @@ export function noteCacheKey(archived = false, folderId: string | null | undefin
 }
 
 export function cacheNotes(data: NotePage, archived = false, folderId: string | null | undefined = undefined): void {
-	localStorage.setItem(noteCacheKey(archived, folderId), JSON.stringify(data));
+	trySetLocalStorage(noteCacheKey(archived, folderId), JSON.stringify(data));
 }
 
 export function invalidateNoteCaches(): void {

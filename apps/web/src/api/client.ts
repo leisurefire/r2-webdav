@@ -373,9 +373,10 @@ export const api = {
 	calendars(): Promise<CalendarSummary[]> {
 		return request('/calendars');
 	},
-	events(calendarId: string, from: string, to: string): Promise<CalendarEvent[]> {
+	events(calendarId: string, from: string, to: string, signal?: AbortSignal): Promise<CalendarEvent[]> {
 		return request(
 			`/calendars/${encodeURIComponent(calendarId)}/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+			{ signal },
 		);
 	},
 	putEvent(calendarId: string, event: Partial<CalendarEvent>): Promise<CalendarEvent> {

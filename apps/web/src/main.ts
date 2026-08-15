@@ -1,9 +1,5 @@
-import 'katex/dist/katex.min.css';
 import './styles.css';
 import './styles/components.css';
-import './styles/bookmarks.css';
-import './styles/notes.css';
-import './styles/ai.css';
 import './styles/responsive.css';
 import { hasSession } from './api/client';
 import { pageFromPath, registerRender } from './shell';

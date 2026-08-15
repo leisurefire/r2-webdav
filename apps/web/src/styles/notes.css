@@ -2009,10 +2009,6 @@ details.markdown-callout > .markdown-callout-title::marker {
 	padding: 8px;
 }
 
-.note-ai-menu-item > svg {
-	color: var(--accent-text);
-}
-
 .mobile-note-meta,
 .mobile-note-export {
 	display: none;

@@ -35,6 +35,26 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Run async work with a fixed concurrency ceiling while preserving input order. */
+export async function mapConcurrent<T, R>(
+	items: readonly T[],
+	concurrency: number,
+	worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+	if (items.length === 0) return [];
+	const results = new Array<R>(items.length);
+	let nextIndex = 0;
+	const run = async () => {
+		while (nextIndex < items.length) {
+			const index = nextIndex;
+			nextIndex += 1;
+			results[index] = await worker(items[index], index);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(items.length, Math.max(1, Math.floor(concurrency))) }, run));
+	return results;
+}
+
 export type BodyReadResult<T> = { ok: true; value: T } | { ok: false; tooLarge: boolean };
 
 type BodySource = Pick<Request, 'body' | 'headers'>;

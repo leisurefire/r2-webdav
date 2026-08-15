@@ -1,4 +1,5 @@
 import type { BookmarkHub } from '@r2-webdav/shared-types';
+import '../styles/bookmarks.css';
 import { html, refreshIcons, shell, sidebarContext } from '../shell';
 import { locale } from '../i18n';
 import {
@@ -35,8 +36,15 @@ interface BookmarkFolder {
 let bookmarkFolderPath: string[] = [];
 let bookmarkTreeHighlightPending: string | undefined;
 export const bookmarkExpandedFolders = new Set<string>();
+let cachedBookmarkHub: BookmarkHub | null | undefined;
+let cachedBookmarkLocale = '';
+let cachedBookmarkTree: BookmarkFolder | null = null;
+const bookmarkFolderOptionsCache = new WeakMap<BookmarkFolder, BookmarkFolder[]>();
 
 export function bookmarkFolderTree(): BookmarkFolder {
+	if (cachedBookmarkTree && cachedBookmarkHub === bookmarkHub && cachedBookmarkLocale === locale) {
+		return cachedBookmarkTree;
+	}
 	const build = (nodes: BookmarkHub['nodes'], path: string[]): BookmarkFolder => {
 		const links: BookmarkCard[] = [];
 		const folders: BookmarkFolder[] = [];
@@ -72,7 +80,10 @@ export function bookmarkFolderTree(): BookmarkFolder {
 			folders,
 		};
 	};
-	return build(bookmarkHub?.nodes ?? [], []);
+	cachedBookmarkHub = bookmarkHub;
+	cachedBookmarkLocale = locale;
+	cachedBookmarkTree = build(bookmarkHub?.nodes ?? [], []);
+	return cachedBookmarkTree;
 }
 
 export function bookmarkCardMarkup(card: BookmarkCard): string {
@@ -103,6 +114,8 @@ export function bookmarkPathMarkup(path: string[]): string {
 }
 
 export function bookmarkFolderOptions(root: BookmarkFolder): BookmarkFolder[] {
+	const cached = bookmarkFolderOptionsCache.get(root);
+	if (cached) return cached;
 	const result: BookmarkFolder[] = [root];
 	const append = (folder: BookmarkFolder) => {
 		for (const child of folder.folders) {
@@ -111,6 +124,7 @@ export function bookmarkFolderOptions(root: BookmarkFolder): BookmarkFolder[] {
 		}
 	};
 	append(root);
+	bookmarkFolderOptionsCache.set(root, result);
 	return result;
 }
 

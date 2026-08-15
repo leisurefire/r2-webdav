@@ -1,4 +1,6 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
+import '../styles/notes.css';
+import '../styles/ai.css';
 import { api } from '../api/client';
 import {
 	confirmAction,

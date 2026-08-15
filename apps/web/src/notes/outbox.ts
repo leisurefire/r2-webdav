@@ -1,4 +1,5 @@
 import type { Note } from '@r2-webdav/shared-types';
+import { trySetLocalStorage } from '../utils/storage';
 
 export type NoteChanges = Partial<Pick<Note, 'title' | 'content' | 'pinned' | 'archived' | 'folderId'>>;
 
@@ -28,7 +29,7 @@ export function persistNoteOutbox(immediate = false): void {
 		outboxPersistTimer = 0;
 	}
 	const write = () => {
-		if (noteOutbox.size) localStorage.setItem(NOTE_OUTBOX_KEY, JSON.stringify([...noteOutbox.values()]));
+		if (noteOutbox.size) trySetLocalStorage(NOTE_OUTBOX_KEY, JSON.stringify([...noteOutbox.values()]));
 		else localStorage.removeItem(NOTE_OUTBOX_KEY);
 	};
 	if (immediate) write();

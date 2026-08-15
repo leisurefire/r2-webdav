@@ -1,4 +1,4 @@
-import type { FileEntry, FileListing } from '@r2-webdav/shared-types';
+import { mapConcurrent, type FileEntry, type FileListing } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import {
 	confirmAction,
@@ -30,7 +30,7 @@ import {
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
-import { renderMarkdown } from '../editor/markdownRenderer';
+import { trySetLocalStorage } from '../utils/storage';
 
 export let currentPath = '';
 const fileCache = new Map<string, FileListing>();
@@ -177,6 +177,7 @@ function rememberFileListing(listing: FileListing): void {
 		if (oldestPath === undefined) break;
 		fileCache.delete(oldestPath);
 		validatedFilePaths.delete(oldestPath);
+		localStorage.removeItem(fileCacheKey(oldestPath));
 	}
 }
 
@@ -191,13 +192,14 @@ export function cachedFiles(path: string): FileListing | null {
 		if (listing?.path === path && Array.isArray(listing.entries)) rememberFileListing(listing);
 		return listing?.path === path ? listing : null;
 	} catch {
+		localStorage.removeItem(fileCacheKey(path));
 		return null;
 	}
 }
 
 export function cacheFiles(listing: FileListing): void {
 	rememberFileListing(listing);
-	localStorage.setItem(fileCacheKey(listing.path), JSON.stringify(listing));
+	trySetLocalStorage(fileCacheKey(listing.path), JSON.stringify(listing));
 }
 
 export function fileExtension(path: string): string {
@@ -290,6 +292,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			});
 		} else if (ext === 'md' || type === 'text/markdown') {
 			const value = await blob.text();
+			const { renderMarkdown } = await import('../editor/markdownRenderer');
 			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '迁移到便签' : 'Move to notes', icon: 'file-down', tone: 'primary', attributes: { 'data-migrate-md': true } })}</div>`;
 			body.querySelector('[data-migrate-md]')?.addEventListener('click', async () => {
 				if (
@@ -511,18 +514,28 @@ export function paintFiles(listing: FileListing): void {
 	content.querySelector<HTMLInputElement>('#file-input')?.addEventListener('change', async (event) => {
 		const files = [...((event.target as HTMLInputElement).files ?? [])];
 		const status = content.querySelector<HTMLDivElement>('#upload-status')!;
-		for (let index = 0; index < files.length; index += 1) {
-			const file = files[index];
+		const uploadProgress = files.map(() => 0);
+		let firstError: unknown;
+		const paintProgress = () => {
+			const total = uploadProgress.reduce((sum, value) => sum + value, 0) / Math.max(1, uploadProgress.length);
+			const completed = uploadProgress.filter((value) => value >= 1).length;
+			status.innerHTML = `<div class="muted">${locale === 'zh' ? '正在上传' : 'Uploading'} ${completed}/${files.length}</div><div class="progress-wrap"><div class="progress-bar" style="width:${Math.round(total * 100)}%"></div></div>`;
+		};
+		await mapConcurrent(files, 3, async (file, index) => {
+			if (firstError) return;
 			const path = currentPath ? `${currentPath}/${file.name}` : file.name;
 			try {
-				await api.upload(path, file, (progress) => {
-					status.innerHTML = `<div class="muted">Uploading ${html(file.name)} (${index + 1}/${files.length})</div><div class="progress-wrap"><div class="progress-bar" style="width:${Math.round(progress * 100)}%"></div></div>`;
+				await api.upload(path, file, (value) => {
+					uploadProgress[index] = value;
+					paintProgress();
 				});
+				uploadProgress[index] = 1;
+				paintProgress();
 			} catch (error) {
-				toast(errorMessage(error));
-				break;
+				firstError ??= error;
 			}
-		}
+		});
+		if (firstError) toast(errorMessage(firstError));
 		status.innerHTML = '';
 		await renderFiles(true);
 	});

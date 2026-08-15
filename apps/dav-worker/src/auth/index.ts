@@ -3,6 +3,7 @@ import { DEFAULT_USER, type Env } from '../env';
 
 const encoder = new TextEncoder();
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const SESSION_REFRESH_INTERVAL_MS = 5 * 60_000;
 const SESSION_TABLE = 'r2_webdav_sessions';
 const LOGIN_ATTEMPT_TABLE = 'r2_webdav_login_attempts';
 const LOGIN_WINDOW_MS = 15 * 60_000;
@@ -17,6 +18,7 @@ export interface SessionContext {
 	token: string;
 	userId: string;
 	expiresAt: string;
+	refreshed: boolean;
 }
 
 interface SessionRow {
@@ -123,6 +125,9 @@ export async function ensureDatabase(env: Env): Promise<void> {
 		}
 		await env.NOTES_DB.prepare(
 			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_folder ON r2_webdav_notes(user_id, folder_id, is_archived, updated_at DESC)',
+		).run();
+		await env.NOTES_DB.prepare(
+			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_folder_order ON r2_webdav_notes(user_id, folder_id, is_archived, is_pinned DESC, updated_at DESC)',
 		).run();
 		await env.NOTES_DB.prepare(
 			'CREATE INDEX IF NOT EXISTS r2_webdav_note_folders_parent ON r2_webdav_note_folders(user_id, parent_id, name COLLATE NOCASE)',
@@ -274,7 +279,7 @@ export async function createSession(request: Request, env: Env): Promise<Session
 			expiresAt,
 		)
 		.run();
-	return { id, token, userId: DEFAULT_USER, expiresAt };
+	return { id, token, userId: DEFAULT_USER, expiresAt, refreshed: true };
 }
 
 export function getRequestToken(request: Request): string | null {
@@ -297,23 +302,30 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 	const token = getRequestToken(request);
 	if (!token) return null;
 	await ensureDatabase(env);
-	const row = await env.NOTES_DB.prepare(`SELECT id, user_id, expires_at FROM ${SESSION_TABLE} WHERE token_hash = ?`)
+	const row = await env.NOTES_DB.prepare(
+		`SELECT id, user_id, last_seen_at, expires_at FROM ${SESSION_TABLE} WHERE token_hash = ?`,
+	)
 		.bind(await hashToken(token))
-		.first<{ id: string; user_id: string; expires_at: string }>();
+		.first<{ id: string; user_id: string; last_seen_at: string; expires_at: string }>();
 	if (!row) return null;
 	const expiresAtTime = Date.parse(row.expires_at);
 	if (!Number.isFinite(expiresAtTime) || expiresAtTime <= Date.now()) {
 		await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE id = ?`).bind(row.id).run();
 		return null;
 	}
-	const now = new Date().toISOString();
-	const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-	await env.NOTES_DB.prepare(
-		`UPDATE ${SESSION_TABLE} SET last_seen_at = ?, expires_at = ?, ip = COALESCE(?, ip) WHERE id = ?`,
-	)
-		.bind(now, expiresAt, request.headers.get('CF-Connecting-IP'), row.id)
-		.run();
-	return { id: row.id, token, userId: row.user_id, expiresAt };
+	const lastSeenAt = Date.parse(row.last_seen_at);
+	const refreshed = !Number.isFinite(lastSeenAt) || Date.now() - lastSeenAt >= SESSION_REFRESH_INTERVAL_MS;
+	let expiresAt = row.expires_at;
+	if (refreshed) {
+		const now = new Date().toISOString();
+		expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+		await env.NOTES_DB.prepare(
+			`UPDATE ${SESSION_TABLE} SET last_seen_at = ?, expires_at = ?, ip = COALESCE(?, ip) WHERE id = ?`,
+		)
+			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP'), row.id)
+			.run();
+	}
+	return { id: row.id, token, userId: row.user_id, expiresAt, refreshed };
 }
 
 export async function revokeRequestSession(request: Request, env: Env): Promise<void> {

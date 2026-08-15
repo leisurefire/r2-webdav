@@ -1,6 +1,5 @@
 import {
 	isRecord,
-	isSessionToken,
 	isUuid,
 	readJsonBody,
 	type ApiErrorCode,
@@ -9,6 +8,7 @@ import {
 	type NoteFolder,
 	type NotePage,
 } from '@r2-webdav/shared-types';
+import { authenticatedUser, cookieMutationAllowed } from '../../../_shared/session';
 
 interface Env {
 	NOTES_DB: D1Database;
@@ -35,7 +35,6 @@ interface FolderRow {
 	updated_at: string;
 }
 
-const encoder = new TextEncoder();
 const MAX_NOTE_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_METADATA_BODY_BYTES = 32 * 1024;
 
@@ -70,48 +69,6 @@ async function readObjectBody(request: Request, maxBytes: number): Promise<Recor
 			: error('BAD_REQUEST', 'Request body must be valid JSON', 400);
 	}
 	return isRecord(result.value) ? result.value : error('BAD_REQUEST', 'Request body must be a JSON object', 400);
-}
-
-function cookieMutationAllowed(request: Request): boolean {
-	if (
-		['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
-		request.headers.get('Authorization')?.startsWith('Bearer ')
-	)
-		return true;
-	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
-	return request.headers.get('Origin') === new URL(request.url).origin;
-}
-
-function requestToken(request: Request): string | null {
-	const bearer = request.headers.get('Authorization');
-	if (bearer?.startsWith('Bearer ')) {
-		const token = bearer.slice(7);
-		return isSessionToken(token) ? token : null;
-	}
-	const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
-	if (!cookie) return null;
-	try {
-		const token = decodeURIComponent(cookie[1]);
-		return isSessionToken(token) ? token : null;
-	} catch {
-		return null;
-	}
-}
-
-async function tokenHash(token: string): Promise<string> {
-	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(token)));
-	return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
-}
-
-async function userId(request: Request, env: Env): Promise<string | null> {
-	const token = requestToken(request);
-	if (!token) return null;
-	const row = await env.NOTES_DB.prepare('SELECT user_id, expires_at FROM r2_webdav_sessions WHERE token_hash = ?')
-		.bind(await tokenHash(token))
-		.first<{ user_id: string; expires_at: string }>();
-	const expiresAt = row ? Date.parse(row.expires_at) : Number.NaN;
-	if (!row || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
-	return row.user_id;
 }
 
 function note(row: NoteRow): Note {
@@ -501,7 +458,7 @@ async function deleteNote(env: Env, owner: string, id: string): Promise<Response
 export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
 	try {
 		if (!cookieMutationAllowed(request)) return error('FORBIDDEN', 'Request origin is not allowed', 403);
-		const owner = await userId(request, env);
+		const owner = await authenticatedUser(request, env);
 		if (!owner) return error('UNAUTHORIZED', 'Authentication required', 401);
 		const rawId = (
 			Array.isArray(params.id) ? params.id : typeof params.id === 'string' ? params.id.split('/') : []

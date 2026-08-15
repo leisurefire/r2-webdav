@@ -117,7 +117,7 @@ export default {
 			}
 			if (!isLogin && !isHealth) await ensureStorage(env.bucket);
 			const response = await handleApi(request, env, session);
-			if (session && !response.headers.has('Set-Cookie')) {
+			if (session?.refreshed && !response.headers.has('Set-Cookie')) {
 				const headers = new Headers(response.headers);
 				headers.set('Set-Cookie', sessionCookie(session.token));
 				return applyCors(
