@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: R2 WebDAV X
+  name: TrueSpace
   text: 文档中心
   tagline: 从 Cloudflare 资源准备到 DAV 客户端连接，完成个人云端工作区的部署与维护。
   actions:
@@ -30,7 +30,7 @@ features:
 
 # 项目概览
 
-R2 WebDAV X 是一个面向个人使用的单用户、自托管云端工作区。它不是网盘 SaaS，也没有多租户、计费或 ACL。部署者在自己的 Cloudflare 账户中运行服务，并自行掌握数据与登录凭据。
+TrueSpace 是一个面向个人使用的单用户、自托管云端工作区。它不是网盘 SaaS，也没有多租户、计费或 ACL。部署者在自己的 Cloudflare 账户中运行服务，并自行掌握数据与登录凭据。
 
 ## 组成
 

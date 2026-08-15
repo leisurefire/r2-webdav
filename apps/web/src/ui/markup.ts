@@ -112,18 +112,18 @@ export function menuItemMarkup(options: MenuItemOptions): string {
 	return `<button ${attributes}>${options.icon ? `<i data-lucide="${html(options.icon)}" aria-hidden="true"></i>` : ''}<span>${html(options.label)}</span>${options.trailingIcon ? `<i${options.trailingIconClassName ? ` class="${html(options.trailingIconClassName)}"` : ''} data-lucide="${html(options.trailingIcon)}" aria-hidden="true"></i>` : ''}</button>`;
 }
 
-export interface AssistantMenuItemOptions {
+export interface AssistantActionButtonOptions {
 	label: string;
 	className?: string;
 	attributes?: Record<string, MarkupAttributeValue>;
 }
 
-/** Keep every page-level AI entry visually and semantically identical. */
-export function assistantMenuItemMarkup(options: AssistantMenuItemOptions): string {
-	return menuItemMarkup({
+/** Keep every page-level AI command visually and semantically identical. */
+export function assistantActionButtonMarkup(options: AssistantActionButtonOptions): string {
+	return iconButtonMarkup({
 		icon: 'sparkles',
 		label: options.label,
-		className: classNames('assistant-menu-item', options.className),
+		className: classNames('row-action', 'assistant-action-button', options.className),
 		attributes: options.attributes,
 	});
 }

@@ -408,7 +408,7 @@ textarea::placeholder {
 	color: var(--danger);
 }
 
-.assistant-menu-item > svg {
+.assistant-action-button > svg {
 	color: var(--accent-text);
 }
 

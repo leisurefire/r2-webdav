@@ -141,7 +141,7 @@ export function createIcs(event: CalendarEvent): string {
 	const lines = [
 		'BEGIN:VCALENDAR',
 		'VERSION:2.0',
-		'PRODID:-//r2-webdav-x//CalDAV//EN',
+		'PRODID:-//TrueSpace//CalDAV//EN',
 		'CALSCALE:GREGORIAN',
 		'BEGIN:VEVENT',
 		`UID:${toIcalText(event.uid)}`,

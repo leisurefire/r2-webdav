@@ -2,7 +2,7 @@
 	"name": "@r2-webdav/site",
 	"private": true,
 	"version": "1.0.0",
-	"description": "R2 WebDAV X static site and VitePress documentation",
+	"description": "TrueSpace static site and VitePress documentation",
 	"scripts": {
 		"dev": "npm run build && node scripts/serve-site.mjs",
 		"dev:serve": "node scripts/serve-site.mjs",

@@ -7,8 +7,8 @@ const mainHome = getMainHome();
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
-	title: 'R2 WebDAV X 文档',
-	description: 'R2 WebDAV X 部署、客户端连接、开发与 API 文档',
+	title: 'TrueSpace 文档',
+	description: 'TrueSpace 部署、客户端连接、开发与 API 文档',
 	// 独立构建默认 /docs/；Web App 内嵌构建为 /about/docs/
 	base: docsBase,
 	cleanUrls: true,
@@ -40,7 +40,7 @@ export default defineConfig({
 		port: 5173,
 	},
 	head: [
-		['link', { rel: 'icon', href: `${siteBase || ''}/assets/images/logo.svg` }],
+		['link', { rel: 'icon', type: 'image/png', href: `${siteBase || ''}/assets/images/logo.png` }],
 		[
 			'script',
 			{},

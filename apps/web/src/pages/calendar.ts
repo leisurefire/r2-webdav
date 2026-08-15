@@ -3,8 +3,7 @@ import { api } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
 import {
-	actionMenuMarkup,
-	assistantMenuItemMarkup,
+	assistantActionButtonMarkup,
 	buttonMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
@@ -59,6 +58,10 @@ const calendarValidatedRanges: DateRange[] = [];
 let calendarSidebarSheet: BottomSheetHandle | null = null;
 let calendarSidebarAfterClose: (() => void) | null = null;
 let currentTimeTimer: number | null = null;
+let calendarTransitionDirection: -1 | 0 | 1 = 0;
+let calendarWheelDistance = 0;
+let calendarWheelResetTimer: number | null = null;
+let calendarWheelLockedUntil = 0;
 const MAX_CALENDAR_CACHE_CHARACTERS = 1_000_000;
 const MAX_CALENDAR_CACHE_EVENTS = 500;
 
@@ -485,6 +488,19 @@ export function paintCalendarGrid(calendar: CalendarSummary, gridStart: Date): v
 				: calendarView === 'day'
 					? dayMarkup(calendar, gridStart, events)
 					: agendaMarkup(calendar, gridStart, events);
+	if (calendarTransitionDirection) {
+		const transitionClass = calendarTransitionDirection > 0 ? 'calendar-slide-from-right' : 'calendar-slide-from-left';
+		calendarTransitionDirection = 0;
+		surface.classList.remove('calendar-slide-from-left', 'calendar-slide-from-right');
+		// Restart the directional animation when navigation happens again before it settles.
+		void surface.offsetWidth;
+		surface.classList.add(transitionClass);
+		surface.addEventListener(
+			'animationend',
+			() => surface.classList.remove('calendar-slide-from-left', 'calendar-slide-from-right'),
+			{ once: true },
+		);
+	}
 	bindSurface(calendar);
 	if (scrollPosition) {
 		const nextScroll = surface.querySelector<HTMLElement>('#week-scroll');
@@ -646,6 +662,33 @@ function moveCursor(direction: -1 | 1): void {
 	miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 }
 
+function navigateCalendar(direction: -1 | 1): void {
+	calendarTransitionDirection = direction;
+	moveCursor(direction);
+	void renderCalendar();
+}
+
+function handleCalendarWheel(event: WheelEvent): void {
+	if (calendarView !== 'month' || event.ctrlKey || event.metaKey) return;
+	const rawDistance = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+	if (Math.abs(rawDistance) < 1) return;
+	event.preventDefault();
+	if (performance.now() < calendarWheelLockedUntil) return;
+	const scale =
+		event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? 120 : 1;
+	calendarWheelDistance += rawDistance * scale;
+	if (calendarWheelResetTimer !== null) window.clearTimeout(calendarWheelResetTimer);
+	calendarWheelResetTimer = window.setTimeout(() => {
+		calendarWheelDistance = 0;
+		calendarWheelResetTimer = null;
+	}, 180);
+	if (Math.abs(calendarWheelDistance) < 48) return;
+	const direction = calendarWheelDistance > 0 ? 1 : -1;
+	calendarWheelDistance = 0;
+	calendarWheelLockedUntil = performance.now() + 480;
+	navigateCalendar(direction);
+}
+
 function buildCalendarShell(calendar: CalendarSummary): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	const zh = locale === 'zh';
@@ -664,15 +707,14 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 			attributes: { 'data-calendar-view': view },
 		})),
 	});
-	const moreMenu = actionMenuMarkup({
-		label: zh ? '更多操作' : 'More actions',
-		className: 'calendar-action-more',
-		items: assistantMenuItemMarkup({
-			label: zh ? 'AI 调整日程' : 'Plan with AI',
-			attributes: { 'data-calendar-ai': true },
-		}),
+	const assistantButton = assistantActionButtonMarkup({
+		label: zh ? 'AI 调整日程' : 'Plan with AI',
+		attributes: { 'data-calendar-ai': true },
 	});
-	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div>${moreMenu}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div>${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	content
+		.querySelector<HTMLElement>('#calendar-view')
+		?.addEventListener('wheel', handleCalendarWheel, { passive: false });
 	content.querySelector('[data-calendar-sidebar]')?.addEventListener('click', openCalendarSidebar);
 	content.querySelector('[data-calendar-ai]')?.addEventListener('click', () => {
 		void (async () => {
@@ -684,12 +726,10 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 		})().catch((error) => toast(errorMessage(error)));
 	});
 	content.querySelector('#cal-prev')?.addEventListener('click', () => {
-		moveCursor(-1);
-		void renderCalendar();
+		navigateCalendar(-1);
 	});
 	content.querySelector('#cal-next')?.addEventListener('click', () => {
-		moveCursor(1);
-		void renderCalendar();
+		navigateCalendar(1);
 	});
 	content.querySelector('#cal-today')?.addEventListener('click', () => {
 		calendarCursor = new Date();

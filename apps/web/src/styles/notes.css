@@ -56,165 +56,6 @@
 	box-shadow: none;
 }
 
-.notes-folders {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	padding: 0;
-	overflow: hidden;
-}
-
-.notes-folders-head {
-	flex: none;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	min-height: 34px;
-	padding: 0 6px 8px;
-	color: var(--muted);
-	font-size: 11px;
-}
-
-.sidebar-context-title {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.notes-tree {
-	min-height: 0;
-	flex: 1;
-	overflow-y: auto;
-	overflow-x: hidden;
-	padding: 0;
-	scrollbar-gutter: stable;
-	scrollbar-width: thin;
-	scrollbar-color: color-mix(in srgb, var(--quiet) 45%, transparent) transparent;
-}
-
-.notes-tree::-webkit-scrollbar {
-	width: 8px;
-	height: 8px;
-}
-
-.notes-tree::-webkit-scrollbar-track {
-	background: transparent;
-	margin: 4px 0;
-}
-
-.notes-tree::-webkit-scrollbar-thumb {
-	border: 2px solid transparent;
-	border-radius: 999px;
-	background-clip: padding-box;
-	background-color: color-mix(in srgb, var(--quiet) 38%, transparent);
-}
-
-.notes-tree::-webkit-scrollbar-thumb:hover {
-	background-color: color-mix(in srgb, var(--muted) 55%, transparent);
-}
-
-.notes-tree::-webkit-scrollbar-corner {
-	background: transparent;
-}
-
-.note-tree-special,
-.note-folder-card {
-	position: relative;
-	min-width: 0;
-	margin-bottom: 0;
-	border-radius: 6px;
-	background: transparent;
-	transition:
-		background var(--motion-fast),
-		color var(--motion-fast);
-}
-
-.collection-tree-row {
-	width: 100%;
-	min-width: 0;
-	min-height: 34px;
-	display: grid;
-	grid-template-columns: 16px minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 8px;
-	padding: 0 8px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--muted);
-	font-size: 12px;
-	text-align: left;
-}
-
-.note-folder-card.drag-over {
-	background: var(--hover-bg);
-}
-
-.note-folder-card.dragging {
-	opacity: 0.5;
-}
-
-.collection-tree-row:hover,
-.collection-tree-row.active,
-.note-tree-special.active > .collection-tree-row,
-.note-folder-card.active > .collection-tree-row {
-	background: var(--hover-bg);
-}
-
-.collection-tree-row.tree-path-highlight {
-	animation: tree-path-highlight 1100ms ease-out;
-}
-
-.collection-tree-row.tree-path-highlight-reduced {
-	background: color-mix(in srgb, var(--accent) 20%, transparent);
-}
-
-@keyframes tree-path-highlight {
-	0%,
-	65% {
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-	}
-	100% {
-		background: transparent;
-	}
-}
-
-.note-tree-special > button:hover,
-.note-tree-special.active > button,
-.note-folder-card > button:first-child:hover,
-.note-folder-card.active > button:first-child {
-	color: var(--ink);
-}
-
-.note-tree-special svg,
-.note-folder-card > button:first-child svg {
-	width: 15px;
-	height: 15px;
-}
-
-.tree-caret-icon {
-	width: 15px;
-	height: 15px;
-	color: var(--quiet);
-	stroke-width: 1.8;
-}
-
-.note-tree-special span,
-.note-tree-special small,
-.note-folder-card > button:first-child span,
-.note-folder-card > button:first-child small {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.note-tree-special small,
-.note-folder-card > button:first-child small {
-	color: var(--quiet);
-	font-size: 10px;
-}
-
 .note-folder-actions {
 	position: absolute;
 	top: 3px;
@@ -239,102 +80,6 @@
 
 .note-folder-card > .collection-tree-row {
 	padding-right: 64px;
-}
-
-.notes-tree-children {
-	display: grid;
-	gap: 0;
-	margin-left: 16px;
-	padding: 1px 0 3px 12px;
-	transform-origin: top;
-}
-
-.notes-tree-children.is-expanding,
-.bookmark-tree-children.is-expanding {
-	animation: tree-branch-in var(--motion-base) both;
-}
-
-.notes-tree-children.is-collapsing,
-.bookmark-tree-children.is-collapsing {
-	overflow: hidden;
-	animation: tree-branch-out var(--motion-base) both;
-	pointer-events: none;
-}
-
-@keyframes tree-branch-in {
-	from {
-		opacity: 0;
-		transform: translateY(-4px);
-		clip-path: inset(0 0 100% 0);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-		clip-path: inset(0 0 0 0);
-	}
-}
-
-@keyframes tree-branch-out {
-	from {
-		opacity: 1;
-		max-height: var(--tree-branch-height, 240px);
-		transform: translateY(0);
-	}
-	to {
-		opacity: 0;
-		max-height: 0;
-		transform: translateY(-4px);
-		padding-top: 0;
-		padding-bottom: 0;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.notes-tree-children,
-	.bookmark-tree-children,
-	.notes-tree-children.is-collapsing,
-	.bookmark-tree-children.is-collapsing {
-		animation: none;
-	}
-}
-
-.note-tree-node {
-	position: relative;
-}
-
-/* Vertical connector: full height for middle rows, stops at the tick for the
-   last leaf so the tree shows an L-shape instead of a T-junction. */
-.notes-tree-children > .note-card::after,
-.notes-tree-children > .note-tree-node::after,
-.notes-tree-children > .bookmark-tree-node::after {
-	content: '';
-	position: absolute;
-	left: -12px;
-	top: 0;
-	bottom: 0;
-	border-left: 1px solid var(--line);
-	pointer-events: none;
-}
-
-.notes-tree-children > .note-card:last-child::after {
-	bottom: calc(100% - 17px);
-}
-
-.notes-tree-children > .note-tree-node:last-child::after,
-.notes-tree-children > .bookmark-tree-node:last-child::after {
-	bottom: calc(100% - 17px);
-}
-
-.notes-tree-root {
-	margin-left: 0;
-	padding: 0 0 4px;
-	border-left: 0;
-}
-
-.notes-tree-root.drag-over,
-.notes-tree.root-drag-over {
-	background: color-mix(in srgb, var(--accent) 8%, transparent);
-	border-radius: 6px;
 }
 
 .notes-tree-root .note-card::before {
@@ -365,10 +110,6 @@
 
 .notes-tree-children .note-card.active {
 	box-shadow: none;
-}
-
-.note-tree-node > .collection-tree-row {
-	padding-left: calc(8px + var(--tree-depth, 0) * 16px);
 }
 
 .notes-tree-children .note-card-open {
@@ -1802,18 +1543,6 @@ details.markdown-callout > .markdown-callout-title::marker {
 	}
 }
 
-/* The tree remains readable when row actions float above the labels. */
-.notes-folders {
-	border: 0;
-	border-radius: 0;
-	background: transparent;
-	padding: 0;
-}
-
-.notes-folders-head {
-	padding: 0 6px 8px;
-}
-
 .notes-folder-tools {
 	display: flex;
 	align-items: center;
@@ -1880,15 +1609,6 @@ details.markdown-callout > .markdown-callout-title::marker {
 .notes-tree-children .note-card:has(.action-menu.open),
 .note-folder-card:has(.action-menu.open) {
 	z-index: 15;
-}
-
-.notes-tree-children > .note-tree-node:last-child::after {
-	bottom: 0;
-}
-
-.notes-tree-children > .note-tree-node:last-child:not(.expanded)::after,
-.notes-tree-children > .bookmark-tree-node:last-child:not(.expanded)::after {
-	bottom: calc(100% - 17px);
 }
 
 .note-compose.has-outline .note-source .cm-content,
@@ -2096,39 +1816,8 @@ details.markdown-callout > .markdown-callout-title::marker {
 	opacity: 1;
 }
 
-/* Keep notes context panel metrics aligned with files/calendar/links. */
-.sidebar-context > .notes-folders {
-	width: 100%;
-	min-width: 0;
-	min-height: 0;
-	flex: 1;
-	display: flex;
-	flex-direction: column;
-	padding: 0;
-	overflow: hidden;
-}
-
-.sidebar-context .notes-folders-head {
-	padding: 0 6px 8px;
-	min-height: 34px;
-}
-
-.sidebar-context .notes-tree {
-	min-height: 0;
-	flex: 1;
-	overflow: auto;
-	padding: 0;
-	scrollbar-width: thin;
-}
-
 .notes-mobile-sidebar {
 	display: none;
-}
-
-.sidebar-context > .notes-folders {
-	width: 100%;
-	min-height: 0;
-	flex: 1;
 }
 
 /* In-page title: the heading lives inside the document area above the editor. */
@@ -2159,63 +1848,8 @@ details.markdown-callout > .markdown-callout-title::marker {
 	color: var(--quiet);
 }
 
-/* Compact tree rows leave room for names while preserving hierarchy. */
-.notes-tree {
-	padding-left: 0;
-	padding-right: 0;
-}
-
-.collection-tree-row {
-	gap: 6px;
-	padding-inline: 4px;
-}
-
-.note-tree-node > .collection-tree-row {
-	padding-left: 4px;
-}
-
-.notes-tree-children {
-	margin-left: 10px;
-	padding-left: 8px;
-}
-
-.notes-tree-root {
-	margin-left: 0;
-	padding-left: 0;
-}
-
-.notes-tree-children > .note-card::after,
-.notes-tree-children > .note-tree-node::after,
-.notes-tree-children > .bookmark-tree-node::after {
-	left: -8px;
-}
-
 .notes-tree-children .note-card-open {
 	padding-left: 4px;
-}
-
-.note-tree-leading {
-	width: 16px;
-	height: 16px;
-	display: grid;
-	place-items: center;
-}
-
-.note-tree-leading > svg {
-	grid-area: 1 / 1;
-}
-
-.note-tree-leading .note-tree-loader {
-	animation: control-spin var(--motion-spinner) infinite;
-}
-
-/* Folder rows always show the caret; swapping icons on state change flickered. */
-.note-folder-card > .collection-tree-row .tree-folder-icon {
-	display: none;
-}
-
-.note-folder-card > .collection-tree-row .tree-caret-icon {
-	display: block;
 }
 
 /* Rendered Markdown nested lists use the same vertical hierarchy cue as the sidebar tree. */

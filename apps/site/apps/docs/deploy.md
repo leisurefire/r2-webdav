@@ -1,6 +1,6 @@
 # Deploy
 
-R2 WebDAV X 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐分别使用 `dav.example.com` 与 `app.example.com`，职责和故障边界最清晰。
+TrueSpace 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐分别使用 `dav.example.com` 与 `app.example.com`，职责和故障边界最清晰。
 
 ## 资源清单
 

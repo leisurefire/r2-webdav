@@ -169,8 +169,9 @@ site-footer {
 .brand-mark {
 	width: 26px;
 	height: 26px;
-	color: var(--brand);
+	display: block;
 	flex: none;
+	border-radius: 6px;
 }
 .site-logo-section {
 	padding-left: 10px;

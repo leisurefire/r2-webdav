@@ -1,4 +1,4 @@
-# R2 WebDAV X Site
+# TrueSpace Site
 
 项目官网为静态 HTML，文档由 VitePress 构建。官网与文档站共用 `apps/site/assets/theme.css` 和 `apps/site/assets/site-shell.js`，设计令牌与主应用保持一致。
 

@@ -1,5 +1,6 @@
 import './styles.css';
 import './styles/components.css';
+import './styles/tree.css';
 import './styles/responsive.css';
 import { hasSession } from './api/client';
 import { pageFromPath, registerRender } from './shell';

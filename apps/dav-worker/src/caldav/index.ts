@@ -79,7 +79,7 @@ async function handlePropfind(
 		return multistatus(
 			propResponse(
 				href,
-				'<d:resourcetype><d:collection/></d:resourcetype><d:displayname>R2 WebDAV</d:displayname><d:current-user-principal><d:href>/caldav/default/</d:href></d:current-user-principal><c:calendar-home-set><d:href>/caldav/default/calendars/</d:href></c:calendar-home-set>',
+				'<d:resourcetype><d:collection/></d:resourcetype><d:displayname>TrueSpace</d:displayname><d:current-user-principal><d:href>/caldav/default/</d:href></d:current-user-principal><c:calendar-home-set><d:href>/caldav/default/calendars/</d:href></c:calendar-home-set>',
 			),
 		);
 	}

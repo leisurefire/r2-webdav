@@ -1291,11 +1291,6 @@ button {
 	gap: 8px;
 }
 
-.calendar-action-more .action-menu-popover {
-	right: 0;
-	min-width: 190px;
-}
-
 .calendar-view-switch {
 	height: 34px;
 	display: flex;
@@ -1332,6 +1327,7 @@ button {
 	min-height: 0;
 	flex: 1;
 	display: flex;
+	overflow: hidden;
 }
 
 .calendar-toolbar > .calendar-sidebar-button,
@@ -1540,6 +1536,36 @@ button {
 	display: flex;
 	background: var(--panel-bg);
 	overflow: hidden;
+}
+
+.calendar-stage.calendar-slide-from-right {
+	animation: calendar-slide-from-right var(--motion-emphasis) both;
+}
+
+.calendar-stage.calendar-slide-from-left {
+	animation: calendar-slide-from-left var(--motion-emphasis) both;
+}
+
+@keyframes calendar-slide-from-right {
+	from {
+		opacity: 0.62;
+		transform: translateX(42px);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+@keyframes calendar-slide-from-left {
+	from {
+		opacity: 0.62;
+		transform: translateX(-42px);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
 }
 
 .calendar-stage > .calendar {

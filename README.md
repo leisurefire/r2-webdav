@@ -1,4 +1,4 @@
-# R2 WebDAV X
+# TrueSpace
 
 Cloudflare R2-backed WebDAV, CalDAV, and browser file management. The Worker owns DAV plus file, calendar, and session APIs; same-origin Pages Functions own Notes CRUD.
 

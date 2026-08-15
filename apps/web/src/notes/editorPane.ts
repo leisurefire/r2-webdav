@@ -3,7 +3,7 @@ import { html, refreshIcons, toast, errorMessage } from '../shell';
 import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
-	assistantMenuItemMarkup,
+	assistantActionButtonMarkup,
 	iconButtonMarkup,
 	menuItemMarkup,
 	openFolderDialog,
@@ -136,7 +136,6 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
 	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${new Date(selected.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</time>`;
 	const menuItems = `${mobile ? `<div class="mobile-note-meta">${lastModifiedMarkup}</div>` : ''}
-		${assistantMenuItemMarkup({ label: aiLabel, attributes: { 'data-note-ai-chat': true, 'aria-expanded': false } })}
 		<div class="note-font-card" role="group" aria-label="${fontLabel}">
 			<button type="button" class="note-font-choice" data-note-font="sans" role="menuitemradio" aria-checked="${preferences.font === 'sans'}" title="${sansLabel}" aria-label="${sansLabel}">
 				<span class="note-font-preview note-font-preview-sans">Aa</span>
@@ -183,6 +182,10 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 		className: `row-action ${selected.pinned ? 'active' : ''}`.trim(),
 		attributes: { 'data-note-pin': true, 'aria-pressed': selected.pinned },
 	});
+	const assistantButton = assistantActionButtonMarkup({
+		label: aiLabel,
+		attributes: { 'data-note-ai-chat': true, 'aria-expanded': false },
+	});
 	const moreMenu = actionMenuMarkup({
 		label: moreLabel,
 		items: menuItems,
@@ -203,7 +206,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 			${mobile ? '' : lastModifiedMarkup}
 		</div>
 		<div class="note-actions-tools">
-			${exportButton}${pinButton}${moreMenu}${refreshButton}
+			${exportButton}${pinButton}${assistantButton}${moreMenu}${refreshButton}
 		</div>
 	</div>`;
 }
