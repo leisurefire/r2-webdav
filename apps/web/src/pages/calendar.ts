@@ -3,10 +3,12 @@ import { api } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
 import {
+	actionMenuMarkup,
 	buttonMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	iconButtonMarkup,
+	menuItemMarkup,
 	segmentControlMarkup,
 	syncStatusMarkup,
 	workspaceSidebarMarkup,
@@ -490,7 +492,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 		.sort((left, right) => Date.parse(left.start) - Date.parse(right.start));
 	const recent = (upcoming.length ? upcoming : events.sort((a, b) => b.start.localeCompare(a.start))).slice(0, 8);
 	const zh = locale === 'zh';
-	const tools = `<div class="sidebar-context-tools">${iconButtonMarkup({ icon: 'plus', label: zh ? '新建日程' : 'New event', attributes: { 'data-cal-new': true } })}${iconButtonMarkup({ icon: 'sparkles', label: zh ? 'AI 调整' : 'Plan with AI', attributes: { 'data-cal-ai': true } })}${iconButtonMarkup({ icon: 'refresh-cw', label: zh ? '同步日历' : 'Sync calendar', attributes: { 'data-cal-refresh': true } })}${iconButtonMarkup({ icon: 'x', label: zh ? '关闭' : 'Close', className: 'row-action calendar-sidebar-close', attributes: { 'data-cal-sidebar-close': true } })}</div>`;
+	const tools = `<div class="sidebar-context-tools">${iconButtonMarkup({ icon: 'plus', label: zh ? '新建日程' : 'New event', attributes: { 'data-cal-new': true } })}${iconButtonMarkup({ icon: 'refresh-cw', label: zh ? '同步日历' : 'Sync calendar', attributes: { 'data-cal-refresh': true } })}${iconButtonMarkup({ icon: 'x', label: zh ? '关闭' : 'Close', className: 'row-action calendar-sidebar-close', attributes: { 'data-cal-sidebar-close': true } })}</div>`;
 	const recentMarkup = recent.length
 		? recent
 				.map((event) => {
@@ -517,15 +519,6 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 		const start = new Date(calendarCursor);
 		start.setHours(9, 0, 0, 0);
 		runAfterCalendarSidebar(() => void openAndRefresh(calendar, undefined, start));
-	});
-	context.querySelector('[data-cal-ai]')?.addEventListener('click', () => {
-		runAfterCalendarSidebar(
-			() =>
-				void openCalendarAi(calendar, [...calendarCache.events.values()], async () => {
-					invalidateCalendarCache();
-					await renderCalendar(true);
-				}),
-		);
 	});
 	context.querySelector('[data-cal-refresh]')?.addEventListener('click', () => {
 		invalidateCalendarCache();
@@ -637,7 +630,7 @@ function moveCursor(direction: -1 | 1): void {
 	miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 }
 
-function buildCalendarShell(): void {
+function buildCalendarShell(calendar: CalendarSummary): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	const zh = locale === 'zh';
 	const viewNames: Record<CalendarView, string> = {
@@ -655,8 +648,23 @@ function buildCalendarShell(): void {
 			attributes: { 'data-calendar-view': view },
 		})),
 	});
-	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div></div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	const moreMenu = actionMenuMarkup({
+		label: zh ? '更多操作' : 'More actions',
+		className: 'calendar-action-more',
+		items: menuItemMarkup({
+			icon: 'sparkles',
+			label: zh ? 'AI 调整日程' : 'Plan with AI',
+			attributes: { 'data-calendar-ai': true },
+		}),
+	});
+	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next' } })}</div>${moreMenu}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
 	content.querySelector('[data-calendar-sidebar]')?.addEventListener('click', openCalendarSidebar);
+	content.querySelector('[data-calendar-ai]')?.addEventListener('click', () => {
+		void openCalendarAi(calendar, [...calendarCache.events.values()], async () => {
+			invalidateCalendarCache();
+			await renderCalendar(true);
+		});
+	});
 	content.querySelector('#cal-prev')?.addEventListener('click', () => {
 		moveCursor(-1);
 		void renderCalendar();
@@ -701,7 +709,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 			return;
 		}
 		const calendar = calendarCache.calendars[0];
-		if (!content.querySelector('.calendar-app')) buildCalendarShell();
+		if (!content.querySelector('.calendar-app')) buildCalendarShell(calendar);
 		content
 			.querySelectorAll<HTMLElement>('[data-calendar-view]')
 			.forEach((item) => setControlPressed(item, item.dataset.calendarView === calendarView));

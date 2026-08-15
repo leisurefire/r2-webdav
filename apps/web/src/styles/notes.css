@@ -514,10 +514,6 @@
 	transition: margin-right var(--motion-base);
 }
 
-.note-editor.note-ai-sidebar-open .note-ai-chat-trigger {
-	display: none;
-}
-
 .note-document {
 	min-width: 0;
 	min-height: 0;
@@ -2011,6 +2007,10 @@ details.markdown-callout > .markdown-callout-title::marker {
 	right: 0;
 	min-width: 260px;
 	padding: 8px;
+}
+
+.note-ai-menu-item > svg {
+	color: var(--accent-text);
 }
 
 .mobile-note-meta,

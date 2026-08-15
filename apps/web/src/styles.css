@@ -1291,6 +1291,15 @@ button {
 	gap: 8px;
 }
 
+.calendar-action-more .action-menu-popover {
+	right: 0;
+	min-width: 190px;
+}
+
+.calendar-action-more [data-calendar-ai] > svg {
+	color: var(--accent-text);
+}
+
 .calendar-view-switch {
 	height: 34px;
 	display: flex;

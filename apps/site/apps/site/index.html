@@ -15,18 +15,12 @@
 		<title>R2 WebDAV X · 自托管个人云端工作区</title>
 		<meta
 			name="description"
-			content="将 Cloudflare R2 变成可通过 WebDAV、CalDAV 和浏览器访问的个人文件、日历、Markdown 笔记与书签工作区。"
+			content="将 Cloudflare R2 变成可通过 WebDAV、CalDAV 和浏览器访问的个人文件、日历、Markdown 便签与书签工作区。"
 		/>
 		<meta property="og:title" content="R2 WebDAV X" />
 		<meta property="og:description" content="基于 Cloudflare R2、D1、Workers 与 Pages 的单用户云端工作区。" />
 		<meta property="og:type" content="website" />
 		<link rel="icon" href="assets/images/logo.svg" />
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link
-			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
-			rel="stylesheet"
-		/>
 		<link rel="stylesheet" href="assets/theme.css" />
 		<script type="module" src="assets/site-shell.js"></script>
 	</head>
@@ -38,7 +32,7 @@
 				<div class="hero-inner">
 					<div class="hero-copy">
 						<span class="hero-eyebrow">Self-hosted on Cloudflare</span>
-						<h1>你的文件、日历与笔记，放在自己的云端。</h1>
+						<h1>你的文件、日历与便签，放在自己的云端。</h1>
 						<p class="hero-desc">
 							R2 WebDAV X 将 Cloudflare R2 与 D1 组合成一个单用户工作区。浏览器里管理内容，常用客户端通过 WebDAV 与
 							CalDAV 保持同步。
@@ -52,99 +46,99 @@
 						</div>
 					</div>
 
-					<div class="product-window" aria-label="R2 WebDAV X 文件管理界面预览">
-						<div class="window-bar"><i></i><i></i><i></i><span>webdav-ui.example.com/files</span></div>
+					<div class="product-window" aria-label="TrueSpace 文件工作区界面预览">
+						<div class="window-bar"><i></i><i></i><i></i><span>workspace.example.com/files</span></div>
 						<div class="app-preview">
 							<aside class="preview-sidebar">
-								<div class="preview-brand">
-									<svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-										<path
-											d="M7.4 18.5h9.5a4.1 4.1 0 0 0 .6-8.16A5.8 5.8 0 0 0 6.36 8.9 4.8 4.8 0 0 0 7.4 18.5Z"
-											stroke="currentColor"
-											stroke-width="1.7"
-										/>
-										<path
-											d="M8.4 13.2h7.2M12 9.8v6.8"
-											stroke="currentColor"
-											stroke-width="1.7"
-											stroke-linecap="round"
-										/>
-									</svg>
-									<span>R2 WebDAV X</span>
+								<div class="preview-sidebar-head">
+									<div class="preview-brand"><img src="assets/images/logo.svg" alt="" /><span>TrueSpace</span></div>
+									<span class="preview-icon-button" aria-hidden="true">
+										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+											<path
+												d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 4v16"
+											/>
+										</svg>
+									</span>
 								</div>
-								<div class="preview-nav">
+								<div class="preview-nav" aria-label="主导航预览">
 									<span class="active"
 										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 											<path d="M3 7h6l2 2h10v10H3Z" /></svg
-										>文件</span
+										><b>文件</b></span
 									>
 									<span
 										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 											<rect x="3" y="5" width="18" height="16" rx="2" />
 											<path d="M7 3v4M17 3v4M3 10h18" /></svg
-										>日历</span
-									>
+									></span>
 									<span
 										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 											<path d="M5 3h11l3 3v15H5Z" />
 											<path d="M8 11h8M8 15h8" /></svg
-										>笔记</span
-									>
+									></span>
 									<span
 										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 											<path d="M6 3h12v18l-6-4-6 4Z" /></svg
-										>书签</span
-									>
-									<span
-										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<circle cx="12" cy="12" r="3" />
-											<path
-												d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H3v-4h.2a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V3h4v.2a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"
-											/></svg
-										>设置</span
-									>
+									></span>
+								</div>
+								<div class="preview-context">
+									<div class="preview-context-head"><strong>文件</strong><span>＋</span><span>↻</span></div>
+									<div class="preview-tree">
+										<span class="active"
+											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>全部文件</span
+										>
+										<span
+											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>项目资料</span
+										>
+										<span
+											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>个人归档</span
+										>
+									</div>
 								</div>
 							</aside>
 							<div class="preview-main">
 								<div class="preview-top">
-									<strong>我的文件</strong><button type="button" aria-label="上传文件">+</button>
+									<div class="preview-path"><span>我的文件</span><em>/</em><strong>项目资料</strong></div>
+									<div class="preview-actions">
+										<small><i></i>已同步</small><button type="button">新建文件夹</button
+										><button type="button" class="primary">上传</button>
+									</div>
 								</div>
-								<div class="preview-path"><span>我的文件</span><span>/</span><span>项目资料</span></div>
-								<div class="preview-table">
-									<div class="preview-row">
-										<span class="preview-file"
+								<div class="preview-file-grid">
+									<article>
+										<span class="preview-file-icon folder"
+											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg
+										></span>
+										<div><strong>设计资源</strong><small>文件夹 · 今天 10:24</small></div>
+										<b>···</b>
+									</article>
+									<article>
+										<span class="preview-file-icon"
+											><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z" /></svg
+										></span>
+										<div><strong>部署记录.md</strong><small>18 KB · 昨天 18:30</small></div>
+										<b>···</b>
+									</article>
+									<article>
+										<span class="preview-file-icon image"
 											><svg viewBox="0 0 24 24">
-												<path d="M3 7h7l2 2h9v10H3Z" stroke="currentColor" stroke-width="1.7" /></svg
-											>设计资源</span
-										><span>文件夹</span><span>今天</span>
-									</div>
-									<div class="preview-row">
-										<span class="preview-file"
-											><svg viewBox="0 0 24 24">
-												<path d="M5 3h11l3 3v15H5Z" stroke="currentColor" stroke-width="1.7" /></svg
-											>部署记录.md</span
-										><span>18 KB</span><span>昨天</span>
-									</div>
-									<div class="preview-row">
-										<span class="preview-file"
-											><svg viewBox="0 0 24 24">
-												<rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7" />
+												<rect x="3" y="4" width="18" height="16" rx="2" />
 												<circle cx="9" cy="10" r="2" />
-												<path d="m4 17 5-4 4 3 3-2 4 3" stroke="currentColor" stroke-width="1.7" /></svg
-											>旅行照片.webp</span
-										><span>2.4 MB</span><span>7 月 19 日</span>
-									</div>
-									<div class="preview-row">
-										<span class="preview-file"
-											><svg viewBox="0 0 24 24">
-												<path d="M5 3h11l3 3v15H5Z" stroke="currentColor" stroke-width="1.7" /></svg
-											>资料索引.pdf</span
-										><span>840 KB</span><span>7 月 16 日</span>
-									</div>
+												<path d="m4 17 5-4 4 3 3-2 4 3" /></svg
+										></span>
+										<div><strong>旅行照片.webp</strong><small>2.4 MB · 7 月 19 日</small></div>
+										<b>···</b>
+									</article>
+									<article>
+										<span class="preview-file-icon"
+											><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z" /></svg
+										></span>
+										<div><strong>资料索引.pdf</strong><small>840 KB · 7 月 16 日</small></div>
+										<b>···</b>
+									</article>
 								</div>
 							</div>
 						</div>
-						<div class="sync-pill"><i></i>WebDAV 已同步</div>
 					</div>
 				</div>
 			</section>
@@ -194,7 +188,7 @@
 									<path d="M5 3h11l3 3v15H5Z" />
 									<path d="M8 11h8M8 15h6" /></svg
 							></span>
-							<h3>Markdown 笔记</h3>
+							<h3>Markdown 便签</h3>
 							<p>目录、归档、固定与全文编辑，支持 Markdown、KaTeX、代码高亮和可选 AI 写作助手。</p>
 						</article>
 						<article class="capability">

@@ -609,49 +609,6 @@
 }
 
 /* Read-only note Q&A */
-.note-ai-chat-trigger {
-	position: absolute;
-	z-index: 12;
-	right: 20px;
-	bottom: 18px;
-	width: 42px;
-	height: 42px;
-	display: grid;
-	place-items: center;
-	border: 1px solid var(--line-strong);
-	border-radius: 50%;
-	background: #111111;
-	color: #a3a3a3;
-	box-shadow: var(--control-shadow);
-	cursor: pointer;
-	transition:
-		transform var(--motion-base),
-		box-shadow var(--motion-fast),
-		background-color var(--motion-fast);
-}
-
-.note-ai-chat-trigger:hover,
-.note-ai-chat-trigger.active {
-	background: #000000;
-	color: #d0d0d0;
-	transform: translateY(-1px);
-	box-shadow: var(--overlay-shadow);
-}
-
-@media (prefers-color-scheme: dark) {
-	.note-ai-chat-trigger,
-	.note-ai-chat-trigger:hover,
-	.note-ai-chat-trigger.active {
-		background: #626262;
-		color: #111111;
-	}
-}
-
-.note-ai-chat-trigger > svg:first-child {
-	width: 20px;
-	height: 20px;
-}
-
 .note-ai-chat-panel {
 	--note-ai-panel-width: min(420px, calc(100vw - 24px));
 	position: absolute;
@@ -1123,12 +1080,6 @@
 }
 
 @media (max-width: 720px) {
-	.note-ai-chat-trigger {
-		position: fixed;
-		right: 20px;
-		bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-	}
-
 	.note-ai-chat-panel {
 		--note-ai-panel-width: 100%;
 		top: auto;

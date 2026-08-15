@@ -126,6 +126,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const exportLabel = locale === 'zh' ? '导出 Markdown' : 'Export Markdown';
 	const moveLabel = locale === 'zh' ? '移动到' : 'Move to';
 	const moreLabel = locale === 'zh' ? '更多操作' : 'More actions';
+	const aiLabel = locale === 'zh' ? '询问 AI' : 'Ask AI';
 	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
 	const fontLabel = locale === 'zh' ? '字型' : 'Font';
 	const serifLabel = locale === 'zh' ? '衬线' : 'Serif';
@@ -134,6 +135,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
 	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${new Date(selected.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</time>`;
 	const menuItems = `${mobile ? `<div class="mobile-note-meta">${lastModifiedMarkup}</div>` : ''}
+		${menuItemMarkup({ icon: 'sparkles', label: aiLabel, className: 'note-ai-menu-item', attributes: { 'data-note-ai-chat': true, 'aria-expanded': false } })}
 		<div class="note-font-card" role="group" aria-label="${fontLabel}">
 			<button type="button" class="note-font-choice" data-note-font="sans" role="menuitemradio" aria-checked="${preferences.font === 'sans'}" title="${sansLabel}" aria-label="${sansLabel}">
 				<span class="note-font-preview note-font-preview-sans">Aa</span>
@@ -230,7 +232,6 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 					: ''
 			}
 		</form>
-		<button type="button" class="note-ai-chat-trigger" data-note-ai-chat title="${locale === 'zh' ? '询问 AI' : 'Ask AI'}" aria-label="${locale === 'zh' ? '询问 AI' : 'Ask AI'}"><i data-lucide="sparkles"></i></button>
 	</section>`;
 }
 
