@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
+		"bench:editor": "vitest run scripts/bench-editor.test.ts --mode benchmark --reporter=verbose",
 		"dev": "npm run build:embed -w @r2-webdav/site && vite",
 		"build": "npm run build:embed -w @r2-webdav/site && tsc --noEmit && tsc -p functions/tsconfig.json && vite build",
 		"test": "vitest run",
@@ -12,26 +13,26 @@
 	},
 	"dependencies": {
 		"@codemirror/commands": "^6.10.4",
-		"@codemirror/lang-markdown": "^6.5.1",
+		"@codemirror/lang-markdown": "^6.5.2",
 		"@codemirror/language": "^6.12.4",
 		"@codemirror/state": "^6.7.1",
-		"@codemirror/view": "^6.43.6",
+		"@codemirror/view": "^6.43.8",
 		"@lezer/highlight": "^1.2.3",
 		"@lezer/markdown": "^1.7.2",
 		"@r2-webdav/shared-types": "0.1.0",
-		"dompurify": "^3.4.12",
-		"katex": "^0.17.0",
+		"dompurify": "^3.4.13",
+		"katex": "^0.18.4",
 		"lucide": "^0.468.0",
 		"lunar-typescript": "^1.8.6",
-		"marked": "^18.0.6",
-		"marked-katex-extension": "^5.1.10"
+		"marked": "^18.0.9"
 	},
 	"devDependencies": {
-		"@cloudflare/workers-types": "^5.20260717.1",
-		"typescript": "^5.0.4",
+		"@cloudflare/workers-types": "^5.20260816.1",
+		"jsdom": "^30.0.1",
+		"typescript": "^5.9.3",
 		"vite": "^6.0.0",
-		"vitepress": "^2.0.0-alpha.17",
+		"vitepress": "^2.0.0-alpha.19",
 		"vitest": "^4.1.10",
-		"wrangler": "^4.112.0"
+		"wrangler": "^4.123.0"
 	}
 }

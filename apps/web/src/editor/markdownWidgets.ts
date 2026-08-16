@@ -1,9 +1,13 @@
 import { EditorView, WidgetType } from '@codemirror/view';
-import katex from 'katex';
 import { taskMarkerChange } from './markdownEditing';
 import { slugifyMarkdownHeading } from './markdownHeadings';
+import { renderMarkdownKatexToElement } from './markdownKatex';
 import { markdownHeadingPosition } from './markdownLiveHeadings';
-import { renderMarkdown, renderMarkdownInline, renderResolvedMarkdownLink } from './markdownRenderer';
+import {
+	renderMarkdownFragment,
+	renderMarkdownInlineFragment,
+	renderResolvedMarkdownLinkFragment,
+} from './markdownRenderer';
 import {
 	parseFrontmatterBlock,
 	parseTableBlock,
@@ -97,7 +101,7 @@ export class InlineMathWidget extends SourceWidget {
 		const node = document.createElement('span');
 		node.className = 'cm-live-inline-block cm-live-inline-math';
 		try {
-			katex.render(this.expression, node, { displayMode: false, throwOnError: false });
+			renderMarkdownKatexToElement(this.expression, node, false);
 		} catch {
 			node.textContent = `$${this.expression}$`;
 		}
@@ -121,7 +125,7 @@ export class InlineMarkdownWidget extends SourceWidget {
 	toDOM(): HTMLElement {
 		const node = document.createElement('span');
 		node.className = `cm-live-inline-block cm-live-inline-${this.kind}`;
-		node.innerHTML = renderMarkdownInline(this.source);
+		node.append(renderMarkdownInlineFragment(this.source));
 		bindSourceNavigation(node, this.from, this.source);
 		return node;
 	}
@@ -148,9 +152,11 @@ export class LinkWidget extends SourceWidget {
 	}
 	toDOM(view: EditorView): HTMLElement {
 		const container = document.createElement('span');
-		container.innerHTML = this.resolved
-			? renderResolvedMarkdownLink(this.resolved.label, this.resolved.href, this.resolved.title)
-			: renderMarkdownInline(this.source);
+		container.append(
+			this.resolved
+				? renderResolvedMarkdownLinkFragment(this.resolved.label, this.resolved.href, this.resolved.title)
+				: renderMarkdownInlineFragment(this.source),
+		);
 		const anchor = container.querySelector<HTMLAnchorElement>('a[href]');
 		if (!anchor) {
 			container.className = 'cm-live-link-disabled';
@@ -218,7 +224,7 @@ export class ImageWidget extends SourceWidget {
 	}
 	toDOM(): HTMLElement {
 		const container = document.createElement('span');
-		container.innerHTML = renderMarkdownInline(this.source);
+		container.append(renderMarkdownInlineFragment(this.source));
 		const image = container.querySelector('img');
 		if (!image) {
 			const fallback = document.createElement('span');
@@ -331,14 +337,11 @@ export class BlockWidget extends SourceWidget {
 			const contentFrom = opening?.[0].length ?? 0;
 			const contentTo = closing?.index ?? this.source.length;
 			try {
-				katex.render(this.source.slice(contentFrom, contentTo), wrapper, {
-					displayMode: true,
-					throwOnError: false,
-				});
+				renderMarkdownKatexToElement(this.source.slice(contentFrom, contentTo), wrapper, true);
 			} catch {
 				wrapper.textContent = this.source;
 			}
-			const renderedFormula = wrapper.querySelector<HTMLElement>('.katex-html');
+			const renderedFormula = wrapper.querySelector<HTMLElement>('.katex');
 			if (renderedFormula)
 				bindSourceNavigation(
 					renderedFormula,
@@ -356,10 +359,10 @@ export class BlockWidget extends SourceWidget {
 			const summaryMatch = /<summary>([\s\S]*?)<\/summary>/i.exec(this.source);
 			const summary = summaryMatch?.[1] ?? 'Details';
 			const summaryNode = document.createElement('summary');
-			summaryNode.innerHTML = renderMarkdownInline(summary);
+			summaryNode.append(renderMarkdownInlineFragment(summary));
 			const content = document.createElement('div');
-			content.innerHTML = renderMarkdown(
-				this.source.replace(/<\/?details[^>]*>|<summary>[\s\S]*?<\/summary>/gi, '').trim(),
+			content.append(
+				renderMarkdownFragment(this.source.replace(/<\/?details[^>]*>|<summary>[\s\S]*?<\/summary>/gi, '').trim()),
 			);
 			wrapper.append(summaryNode, content);
 			(wrapper as HTMLDetailsElement).open = true;
@@ -384,7 +387,7 @@ export class BlockWidget extends SourceWidget {
 				}
 				wrapper.append(properties);
 			}
-		} else wrapper.innerHTML = renderMarkdown(this.source);
+		} else wrapper.append(renderMarkdownFragment(this.source));
 		if (this.block.kind !== 'math') bindSourceNavigation(wrapper, this.block.from, this.source);
 		return wrapper;
 	}
@@ -417,7 +420,7 @@ export class BlockWidget extends SourceWidget {
 				cell.dataset.sourceColumn = String(columnIndex);
 				const alignment = parsed.alignments[columnIndex];
 				if (alignment) cell.style.textAlign = alignment;
-				cell.innerHTML = renderMarkdownInline(value);
+				cell.append(renderMarkdownInlineFragment(value));
 				const range = tableCellSourceRanges(sourceLines[rowIndex] ?? '')[columnIndex];
 				if (range) {
 					const source = sourceLines[rowIndex].slice(range.from, range.to);

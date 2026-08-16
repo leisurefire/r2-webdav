@@ -4,6 +4,7 @@ import { tags } from '@lezer/highlight';
 import { describe, expect, it } from 'vitest';
 import {
 	geometricSourcePosition,
+	buildLivePreviewDecorations,
 	livePreviewField,
 	markdownLanguageSupport,
 	markdownLivePreviewHighlightStyle,
@@ -33,6 +34,21 @@ function widgetReplacements(state: EditorState): Array<{ from: number; to: numbe
 		if (decoration.spec.widget) replacements.push({ from, to, name: decoration.spec.widget.constructor.name });
 	});
 	return replacements;
+}
+
+function decorationSnapshot(state: EditorState, forced = false): unknown[] {
+	const snapshot: unknown[] = [];
+	const decorations = forced ? buildLivePreviewDecorations(state) : state.field(livePreviewField);
+	decorations.between(0, state.doc.length, (from, to, decoration) => {
+		snapshot.push({
+			from,
+			to,
+			block: Boolean(decoration.spec.block),
+			className: decoration.spec.class ?? null,
+			widget: decoration.spec.widget?.constructor.name ?? null,
+		});
+	});
+	return snapshot;
 }
 
 describe('live preview block decorations', () => {
@@ -134,6 +150,47 @@ describe('live preview block decorations', () => {
 		});
 		const replacements = widgetReplacements(state).filter(({ name }) => name === 'InlineMarkdownWidget');
 		expect(replacements.map(({ from, to }) => source.slice(from, to))).toEqual(['**first**', '**second**']);
+	});
+
+	it('reuses decorations while the selection stays in the same preview activation region', () => {
+		const source = 'plain text before **bold** and after';
+		const initial = createState(source);
+		const initialDecorations = initial.field(livePreviewField);
+		const movedInPlainText = initial.update({ selection: { anchor: source.indexOf('text') + 2 } }).state;
+		expect(movedInPlainText.field(livePreviewField)).toBe(initialDecorations);
+
+		const bold = source.indexOf('bold') + 2;
+		const movedIntoBold = movedInPlainText.update({ selection: { anchor: bold } }).state;
+		expect(movedIntoBold.field(livePreviewField)).not.toBe(initialDecorations);
+		expect(widgetReplacements(movedIntoBold).filter(({ name }) => name === 'InlineMarkdownWidget')).toEqual([]);
+
+		const movedInsideBold = movedIntoBold.update({ selection: { anchor: bold + 1 } }).state;
+		expect(movedInsideBold.field(livePreviewField)).toBe(movedIntoBold.field(livePreviewField));
+	});
+
+	it('keeps cached selection decorations equivalent to a full rebuild across the Markdown dialect', () => {
+		const source = `# Heading
+
+Plain **bold** and [link](https://example.com) with $x^2$, ==mark==, %%hidden%%, and [[Guide]].
+
+- [ ] task
+
+> quoted
+
+***
+
+[guide]: https://example.com
+
+| Name | Value |
+| --- | ---: |
+| A | 1 |
+
+$$y^2$$`;
+		let state = createState(source);
+		for (let anchor = 0; anchor <= source.length; anchor += 1) {
+			state = state.update({ selection: { anchor } }).state;
+			expect(decorationSnapshot(state), `anchor ${anchor}`).toEqual(decorationSnapshot(state, true));
+		}
 	});
 
 	it('treats inline format boundaries as adjacent plain-text positions', () => {

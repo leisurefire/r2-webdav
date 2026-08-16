@@ -1,4 +1,4 @@
-import { EditorState, StateField } from '@codemirror/state';
+import { EditorState, RangeSet, RangeValue, StateField } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { isMarkdownHeadingNode } from './markdownLiveHeadings';
@@ -75,8 +75,61 @@ function inlineFormatKind(nodeName: string): InlineFormatKind {
 	return 'format';
 }
 
-function isInsideStructuralBlock(from: number, to: number, blocks: StructuralBlock[]): boolean {
-	return blocks.some((block) => from >= block.from && to <= block.to);
+type SourceRange = { from: number; to: number };
+
+type RangeIndex = {
+	starts: number[];
+	maxEnds: number[];
+};
+
+function upperBound(values: readonly number[], target: number): number {
+	let low = 0;
+	let high = values.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (values[middle] <= target) low = middle + 1;
+		else high = middle;
+	}
+	return low;
+}
+
+function lowerBound(values: readonly number[], target: number): number {
+	let low = 0;
+	let high = values.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (values[middle] < target) low = middle + 1;
+		else high = middle;
+	}
+	return low;
+}
+
+function createRangeIndex(ranges: readonly SourceRange[]): RangeIndex {
+	const sorted = [...ranges].sort((left, right) => left.from - right.from || right.to - left.to);
+	const starts: number[] = [];
+	const maxEnds: number[] = [];
+	let maxEnd = -1;
+	for (const range of sorted) {
+		starts.push(range.from);
+		maxEnd = Math.max(maxEnd, range.to);
+		maxEnds.push(maxEnd);
+	}
+	return { starts, maxEnds };
+}
+
+function rangeIndexContains(index: RangeIndex, from: number, to: number): boolean {
+	const candidate = upperBound(index.starts, from) - 1;
+	return candidate >= 0 && index.maxEnds[candidate] >= to;
+}
+
+function rangeIndexContainsPoint(index: RangeIndex, position: number): boolean {
+	const candidate = upperBound(index.starts, position) - 1;
+	return candidate >= 0 && index.maxEnds[candidate] > position;
+}
+
+function rangeIndexOverlaps(index: RangeIndex, from: number, to: number): boolean {
+	const candidate = lowerBound(index.starts, to) - 1;
+	return candidate >= 0 && index.maxEnds[candidate] > from;
 }
 
 export function collectInlineFormatBlocks(
@@ -84,9 +137,9 @@ export function collectInlineFormatBlocks(
 	structuralBlocks: StructuralBlock[],
 ): InlineFormatBlock[] {
 	const candidates: InlineFormatBlock[] = [];
+	const structuralIndex = createRangeIndex(structuralBlocks);
 	const add = (candidate: InlineFormatBlock) => {
-		if (candidate.to <= candidate.from || isInsideStructuralBlock(candidate.from, candidate.to, structuralBlocks))
-			return;
+		if (candidate.to <= candidate.from || rangeIndexContains(structuralIndex, candidate.from, candidate.to)) return;
 		candidates.push(candidate);
 	};
 	syntaxTree(state).iterate({
@@ -125,19 +178,15 @@ export function collectInlineFormatBlocks(
 		const previous = byRange.get(key);
 		if (!previous || priority[candidate.kind] > priority[previous.kind]) byRange.set(key, candidate);
 	}
-	const unique = [...byRange.values()];
-	return unique
-		.filter(
-			(candidate) =>
-				!unique.some(
-					(parent) =>
-						parent !== candidate &&
-						parent.from <= candidate.from &&
-						parent.to >= candidate.to &&
-						(parent.from < candidate.from || parent.to > candidate.to),
-				),
-		)
-		.sort((left, right) => left.from - right.from || right.to - left.to);
+	const sorted = [...byRange.values()].sort((left, right) => left.from - right.from || right.to - left.to);
+	const outermost: InlineFormatBlock[] = [];
+	let coveringEnd = -1;
+	for (const candidate of sorted) {
+		if (candidate.to <= coveringEnd) continue;
+		outermost.push(candidate);
+		coveringEnd = candidate.to;
+	}
+	return outermost;
 }
 
 export function selectionTouchesRange(state: EditorState, from: number, to: number): boolean {
@@ -162,14 +211,26 @@ type DocumentDecorationAnalysis = {
 	tree: ReturnType<typeof syntaxTree>;
 	text: string;
 	blocks: StructuralBlock[];
+	blockIndex: RangeIndex;
 	inlineBlocks: InlineFormatBlock[];
-	inlineExclusions: Array<{ from: number; to: number }>;
+	inlineIndex: RangeIndex;
 	listItems: Array<{ from: number; to: number }>;
 	headings: Array<{ from: number; to: number }>;
 	resolvedLinks: Map<string, ResolvedLink>;
+	selectionActivations: RangeSet<SelectionActivation>;
 };
 
 const documentAnalysisCache = new WeakMap<object, DocumentDecorationAnalysis>();
+const decorationActivationKeys = new WeakMap<object, string>();
+
+class SelectionActivation extends RangeValue {
+	constructor(
+		readonly key: string,
+		readonly strict: boolean,
+	) {
+		super();
+	}
+}
 
 function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 	const tree = syntaxTree(state);
@@ -187,14 +248,28 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 		},
 	});
 	const blocks = [...structuralBlocks, ...quoteBlocks].sort((left, right) => left.from - right.from);
+	const blockIndex = createRangeIndex(blocks);
 	const inlineBlocks = collectInlineFormatBlocks(state, blocks);
-	const inlineExclusions = inlineBlocks.map(({ from, to }) => ({ from, to }));
+	const inlineIndex = createRangeIndex(inlineBlocks);
 	const listItems: Array<{ from: number; to: number }> = [];
 	const headings: Array<{ from: number; to: number }> = [];
+	const activationRanges: Array<ReturnType<SelectionActivation['range']>> = [];
+	const addActivation = (kind: string, from: number, to: number, strict = false) => {
+		if (to > from) activationRanges.push(new SelectionActivation(`${kind}:${from}:${to}`, strict).range(from, to));
+	};
+	for (const block of blocks) addActivation('block', block.from, block.to);
+	for (const inline of inlineBlocks) addActivation('inline', inline.from, inline.to, true);
 	tree.iterate({
 		enter(node) {
-			if (node.name === 'ListItem') listItems.push({ from: node.from, to: node.to });
-			if (isMarkdownHeadingNode(node.name)) headings.push({ from: node.from, to: node.to });
+			if (node.name === 'ListItem') {
+				listItems.push({ from: node.from, to: node.to });
+				addActivation('list', node.from, node.to);
+			}
+			if (isMarkdownHeadingNode(node.name)) {
+				headings.push({ from: node.from, to: node.to });
+				addActivation('heading', node.from, node.to);
+			}
+			if (node.name === 'HorizontalRule' || node.name === 'LinkReference') addActivation(node.name, node.from, node.to);
 		},
 	});
 	const references = new Map<string, LinkDefinition>();
@@ -229,14 +304,42 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 			if (definition) resolvedLinks.set(`${node.from}:${node.to}`, { ...definition, label });
 		},
 	});
-	const analysis = { tree, text, blocks, inlineBlocks, inlineExclusions, listItems, headings, resolvedLinks };
+	const analysis = {
+		tree,
+		text,
+		blocks,
+		blockIndex,
+		inlineBlocks,
+		inlineIndex,
+		listItems,
+		headings,
+		resolvedLinks,
+		selectionActivations: RangeSet.of(activationRanges, true),
+	};
 	documentAnalysisCache.set(state.doc, analysis);
 	return analysis;
 }
 
+function selectionActivationKey(state: EditorState, analysis: DocumentDecorationAnalysis): string {
+	const active = new Set<string>();
+	for (const selection of state.selection.ranges) {
+		const queryFrom = selection.empty ? Math.max(0, selection.from - 1) : selection.from;
+		const queryTo = selection.empty ? Math.min(state.doc.length, selection.to + 1) : selection.to;
+		analysis.selectionActivations.between(queryFrom, queryTo, (from, to, value) => {
+			const touches = selection.empty
+				? value.strict
+					? selection.from > from && selection.from < to
+					: selection.from >= from && selection.from <= to
+				: selection.from < to && selection.to > from;
+			if (touches) active.add(value.key);
+		});
+	}
+	return [...active].sort().join('|');
+}
+
 export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 	try {
-		const { tree, text, blocks, inlineBlocks, inlineExclusions, listItems, headings, resolvedLinks } =
+		const { tree, text, blocks, blockIndex, inlineBlocks, inlineIndex, listItems, headings, resolvedLinks } =
 			analyzeDocument(state);
 		const decorations: { from: number; to: number; value: Decoration }[] = [];
 		const add = (from: number, to: number, value: Decoration) => decorations.push({ from, to, value });
@@ -297,7 +400,7 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 		}
 		for (let lineNo = 1; lineNo <= state.doc.lines; lineNo += 1) {
 			const line = state.doc.line(lineNo);
-			if (blocks.find((item) => line.from >= item.from && line.from < item.to)) continue;
+			if (rangeIndexContainsPoint(blockIndex, line.from)) continue;
 			const listLine = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(line.text);
 			if (listLine) {
 				const indent = listLine[1]!.replace(/\t/g, '  ').length;
@@ -320,14 +423,12 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 					);
 			}
 		}
-		const isInsideInlineBlock = (from: number, to: number) =>
-			inlineExclusions.some((range) => from >= range.from && to <= range.to);
 		tree.iterate({
 			from: 0,
 			to: state.doc.length,
 			enter(node) {
-				if (isInsideInlineBlock(node.from, node.to)) return;
-				if (blocks.find((item) => node.from < item.to && node.to > item.from)) return;
+				if (rangeIndexContains(inlineIndex, node.from, node.to)) return;
+				if (rangeIndexOverlaps(blockIndex, node.from, node.to)) return;
 				const isActive = selectionTouchesRange(state, node.from, node.to);
 				if (node.name === 'HorizontalRule') {
 					if (!isActive)
@@ -379,10 +480,12 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 				}
 			},
 		});
-		return Decoration.set(
+		const result = Decoration.set(
 			decorations.map((item) => item.value.range(item.from, item.to)),
 			true,
 		);
+		decorationActivationKeys.set(result, selectionActivationKey(state, analyzeDocument(state)));
+		return result;
 	} catch {
 		return Decoration.none;
 	}
@@ -391,11 +494,13 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 export const livePreviewField = StateField.define<DecorationSet>({
 	create: buildLivePreviewDecorations,
 	update(decorations, transaction) {
-		return transaction.docChanged ||
-			transaction.selection ||
-			syntaxTree(transaction.startState) !== syntaxTree(transaction.state)
-			? buildLivePreviewDecorations(transaction.state)
-			: decorations;
+		if (transaction.docChanged || syntaxTree(transaction.startState) !== syntaxTree(transaction.state))
+			return buildLivePreviewDecorations(transaction.state);
+		if (!transaction.selection) return decorations;
+		const nextKey = selectionActivationKey(transaction.state, analyzeDocument(transaction.state));
+		return decorationActivationKeys.get(decorations) === nextKey
+			? decorations
+			: buildLivePreviewDecorations(transaction.state);
 	},
 	provide: (field) => EditorView.decorations.from(field),
 });

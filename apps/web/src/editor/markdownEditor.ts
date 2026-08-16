@@ -1,5 +1,5 @@
 import { defaultKeymap, deleteCharBackward, deleteCharForward, history, historyKeymap } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { deleteMarkupBackward, insertNewlineContinueMarkup, markdown } from '@codemirror/lang-markdown';
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
@@ -15,7 +15,7 @@ import type { MarkdownHeading } from './markdownHeadings';
 import { collectLiveMarkdownHeadings } from './markdownLiveHeadings';
 import { livePreviewMouseSelectionStyle } from './markdownPointer';
 
-export const markdownLanguageSupport = markdown({ extensions: GFM });
+export const markdownLanguageSupport = markdown({ extensions: GFM, addKeymap: false });
 
 // Keep the reset with CodeMirror's defaults so rule ordering removes its heading underline.
 export const markdownLivePreviewHighlightStyle = HighlightStyle.define([
@@ -42,8 +42,12 @@ function parsedDelete(direction: DeleteDirection) {
 
 function editorKeymap() {
 	return keymap.of([
+		// Preserve CodeMirror's Markdown behavior explicitly, then fall back to
+		// the live-preview-aware commands for widgets and custom dialect syntax.
+		{ key: 'Backspace', run: deleteMarkupBackward },
 		{ key: 'Backspace', run: parsedDelete('backward') },
 		{ key: 'Delete', run: parsedDelete('forward') },
+		{ key: 'Enter', run: insertNewlineContinueMarkup },
 		{ key: 'Enter', run: continueStructuredMarkdownLine },
 		{ key: 'Tab', run: (view) => indentStructuredMarkdownLine(view, 'indent') },
 		{ key: 'Shift-Tab', run: (view) => indentStructuredMarkdownLine(view, 'outdent') },

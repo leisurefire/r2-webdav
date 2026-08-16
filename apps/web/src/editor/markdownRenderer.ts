@@ -1,7 +1,7 @@
 import 'katex/dist/katex.min.css';
 import DOMPurify from 'dompurify';
 import { Marked, type Token } from 'marked';
-import markedKatex from 'marked-katex-extension';
+import { markdownKatexExtension } from './markdownKatex';
 import { parseFrontmatterBlock, type FrontmatterEntry } from './markdownStructure';
 import { createMarkdownHeading, type MarkdownHeading } from './markdownHeadings';
 
@@ -17,7 +17,7 @@ type ObsidianInlineToken = Token & {
 	tokens?: Token[];
 };
 
-const markdown = new Marked(markedKatex({ throwOnError: false, nonStandard: true }));
+const markdown = new Marked(markdownKatexExtension());
 markdown.use({
 	extensions: [
 		{
@@ -163,17 +163,19 @@ const CALLOUT_ICON_ALIASES: Record<string, string> = {
 };
 
 function appendCalloutTitle(target: HTMLElement, type: string, label: string): void {
-	const icon = document.createElement('span');
+	const documentNode = target.ownerDocument;
+	const icon = documentNode.createElement('span');
 	icon.className = 'markdown-callout-icon';
 	icon.setAttribute('aria-hidden', 'true');
 	icon.innerHTML = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">${CALLOUT_ICONS[CALLOUT_ICON_ALIASES[type] ?? type] ?? CALLOUT_ICONS.note}</svg>`;
-	const text = document.createElement('span');
+	const text = documentNode.createElement('span');
 	text.textContent = label;
 	target.append(icon, text);
 }
 
-function appendFrontmatter(documentNode: Document, entries: FrontmatterEntry[]): void {
+function appendFrontmatter(container: HTMLElement, entries: FrontmatterEntry[]): void {
 	if (entries.length === 0) return;
+	const documentNode = container.ownerDocument;
 	const properties = documentNode.createElement('dl');
 	properties.className = 'markdown-frontmatter';
 	for (const entry of entries) {
@@ -185,7 +187,7 @@ function appendFrontmatter(documentNode: Document, entries: FrontmatterEntry[]):
 		row.append(key, value);
 		properties.append(row);
 	}
-	documentNode.body.prepend(properties);
+	container.prepend(properties);
 }
 
 /** Loose lists put a single <p> in each <li>; unwrap so item gaps stay tight. */
@@ -207,8 +209,9 @@ function compactListItems(root: ParentNode): void {
 	});
 }
 
-function decorateCallouts(documentNode: Document): void {
-	documentNode.body.querySelectorAll('blockquote').forEach((blockquote) => {
+function decorateCallouts(root: ParentNode): void {
+	root.querySelectorAll('blockquote').forEach((blockquote) => {
+		const documentNode = blockquote.ownerDocument;
 		const paragraph = blockquote.firstElementChild;
 		const firstText = paragraph?.firstChild;
 		if (!paragraph || paragraph.tagName !== 'P' || firstText?.nodeType !== 3) return;
@@ -249,13 +252,15 @@ function decorateCallouts(documentNode: Document): void {
 	});
 }
 
-function sanitizedDocument(parsed: string): Document {
+function sanitizedContainer(parsed: string): HTMLElement {
 	const sanitized = DOMPurify.sanitize(parsed, {
 		ADD_ATTR: ['target', 'data-embed'],
 		ALLOW_DATA_ATTR: false,
+		RETURN_DOM_FRAGMENT: true,
 	});
-	const documentNode = new DOMParser().parseFromString(`<body>${sanitized}</body>`, 'text/html');
-	documentNode.body.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+	const container = document.createElement('div');
+	container.append(sanitized);
+	container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
 		if (markdownLinkOpensNewTab(anchor.getAttribute('href') ?? '')) {
 			anchor.target = '_blank';
 			anchor.rel = 'noopener noreferrer';
@@ -264,45 +269,72 @@ function sanitizedDocument(parsed: string): Document {
 			anchor.removeAttribute('rel');
 		}
 	});
-	decorateCallouts(documentNode);
+	decorateCallouts(container);
 	// Compact loose single-paragraph list items across the whole note body too.
-	compactListItems(documentNode.body);
-	return documentNode;
+	compactListItems(container);
+	return container;
+}
+
+function takeChildren(container: HTMLElement): DocumentFragment {
+	const fragment = container.ownerDocument.createDocumentFragment();
+	while (container.firstChild) fragment.append(container.firstChild);
+	return fragment;
 }
 
 export function renderMarkdownInline(value: string): string {
-	return sanitizedDocument(parseMarkdownInline(value)).body.innerHTML;
+	return sanitizedContainer(parseMarkdownInline(value)).innerHTML;
+}
+
+export function renderMarkdownInlineFragment(value: string): DocumentFragment {
+	return takeChildren(sanitizedContainer(parseMarkdownInline(value)));
 }
 
 /** Render a link whose destination was resolved from a reference definition. */
-export function renderResolvedMarkdownLink(label: string, href: string, title?: string): string {
+function resolvedMarkdownLinkContainer(label: string, href: string, title?: string): HTMLElement {
 	const placeholder = 'https://markdown-reference.invalid/';
-	const labelDocument = sanitizedDocument(parseMarkdownInline(`[${label}](${placeholder})`));
-	const parsed = labelDocument.body.querySelector<HTMLAnchorElement>('a[href]');
-	if (!parsed) return sanitizedDocument(parseMarkdownInline(label)).body.innerHTML;
-	const anchor = labelDocument.createElement('a');
+	const labelContainer = sanitizedContainer(parseMarkdownInline(`[${label}](${placeholder})`));
+	const parsed = labelContainer.querySelector<HTMLAnchorElement>('a[href]');
+	if (!parsed) return sanitizedContainer(parseMarkdownInline(label));
+	const anchor = labelContainer.ownerDocument.createElement('a');
 	anchor.innerHTML = parsed.innerHTML;
 	anchor.setAttribute('href', href);
 	if (title !== undefined) anchor.setAttribute('title', title);
-	return sanitizedDocument(anchor.outerHTML).body.innerHTML;
+	return sanitizedContainer(anchor.outerHTML);
 }
 
-export function renderMarkdownDocument(value: string): { html: string; headings: MarkdownHeading[] } {
+export function renderResolvedMarkdownLink(label: string, href: string, title?: string): string {
+	return resolvedMarkdownLinkContainer(label, href, title).innerHTML;
+}
+
+export function renderResolvedMarkdownLinkFragment(label: string, href: string, title?: string): DocumentFragment {
+	return takeChildren(resolvedMarkdownLinkContainer(label, href, title));
+}
+
+function renderedMarkdownContainer(value: string): { container: HTMLElement; headings: MarkdownHeading[] } {
 	const normalized = value.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 	const frontmatter = parseFrontmatterBlock(normalized);
 	const body = frontmatter ? normalized.slice(frontmatter.to) : normalized;
 	const parsed = parseMarkdownBlocks(body);
-	const documentNode = sanitizedDocument(parsed);
-	if (frontmatter) appendFrontmatter(documentNode, frontmatter.entries);
+	const container = sanitizedContainer(parsed);
+	if (frontmatter) appendFrontmatter(container, frontmatter.entries);
 	const headings: MarkdownHeading[] = [];
 	const usedIds = new Set<string>();
-	documentNode.body.querySelectorAll<HTMLHeadingElement>('h1, h2, h3, h4, h5, h6').forEach((heading) => {
+	container.querySelectorAll<HTMLHeadingElement>('h1, h2, h3, h4, h5, h6').forEach((heading) => {
 		const level = Number(heading.tagName.slice(1));
 		const item = createMarkdownHeading(heading.textContent ?? '', level, usedIds);
 		heading.id = item.id;
 		headings.push(item);
 	});
-	return { html: documentNode.body.innerHTML, headings };
+	return { container, headings };
+}
+
+export function renderMarkdownDocument(value: string): { html: string; headings: MarkdownHeading[] } {
+	const { container, headings } = renderedMarkdownContainer(value);
+	return { html: container.innerHTML, headings };
+}
+
+export function renderMarkdownFragment(value: string): DocumentFragment {
+	return takeChildren(renderedMarkdownContainer(value).container);
 }
 
 export function renderMarkdown(value: string): string {
