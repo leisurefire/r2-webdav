@@ -16,6 +16,7 @@ import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
 import { trySetLocalStorage } from '../utils/storage';
 import {
+	calendarDateRangeLabel,
 	chinaCalendarDay,
 	isoWeekNumber,
 	lunarDate,
@@ -179,7 +180,7 @@ function visibleWindow(): { start: Date; end: Date } {
 }
 
 function safeColor(calendar: CalendarSummary): string {
-	return /^#[0-9a-f]{6}$/i.test(calendar.color) ? calendar.color : '#7c6ff0';
+	return /^#[0-9a-f]{6}$/i.test(calendar.color) ? calendar.color : 'var(--calendar-accent)';
 }
 
 function eventsInRange(start: Date, end: Date): CalendarEvent[] {
@@ -221,7 +222,9 @@ function miniCalendarMarkup(): string {
 	const weekdays = Array.from({ length: 7 }, (_, offset) => weekdayNames[(weekStartsOn + offset) % 7]);
 	const weeks = Array.from({ length: 6 }, (_, row) => {
 		const rowStart = addDays(start, row * 7);
-		return `<span class="mini-week-number" title="${locale === 'zh' ? `第 ${rowWeekNumber(rowStart)} 周` : `Week ${rowWeekNumber(rowStart)}`}">${rowWeekNumber(rowStart)}</span>${Array.from(
+		const weekNumber = rowWeekNumber(rowStart);
+		const weekLabel = locale === 'zh' ? `打开第 ${weekNumber} 周` : `Open week ${weekNumber}`;
+		return `<button type="button" class="mini-week-number" data-mini-week="${localDateKey(rowStart)}" title="${weekLabel}" aria-label="${weekLabel}">${weekNumber}</button>${Array.from(
 			{ length: 7 },
 			(_, column) => {
 				const date = addDays(rowStart, column);
@@ -263,7 +266,16 @@ function paintMiniCalendar(): void {
 			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 			calendarView = 'day';
 			localStorage.setItem('r2_calendar_view', calendarView);
-			void renderCalendar();
+			runAfterCalendarSidebar(() => void renderCalendar());
+		}),
+	);
+	container.querySelectorAll<HTMLButtonElement>('[data-mini-week]').forEach((button) =>
+		button.addEventListener('click', () => {
+			calendarCursor = new Date(`${button.dataset.miniWeek}T00:00:00`);
+			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
+			calendarView = 'week';
+			localStorage.setItem('r2_calendar_view', calendarView);
+			runAfterCalendarSidebar(() => void renderCalendar());
 		}),
 	);
 }
@@ -602,26 +614,31 @@ function titleForCursor(): string {
 	if (calendarView === 'week') {
 		const start = startOfWeek(calendarCursor);
 		const end = addDays(start, 6);
-		if (start.getMonth() === end.getMonth())
-			return start.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { year: 'numeric', month: 'long' });
-		return `${start.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short' })} – ${end.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short', year: 'numeric' })}`;
+		return calendarDateRangeLabel(start, end, locale);
 	}
-	if (calendarView === 'day')
-		return calendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', {
+	if (calendarView === 'day') {
+		const language = locale === 'zh' ? 'zh-CN' : 'en';
+		const date = calendarCursor.toLocaleDateString(language, {
 			year: 'numeric',
 			month: 'long',
 			day: 'numeric',
 		});
-	if (calendarView === 'agenda')
-		return calendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' });
+		const weekday = calendarCursor.toLocaleDateString(language, { weekday: 'short' });
+		return `${date} · ${weekday}`;
+	}
+	if (calendarView === 'agenda') return calendarDateRangeLabel(calendarCursor, addDays(calendarCursor, 30), locale);
 	return calendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' });
 }
 
 function lunarTitleForCursor(): string {
 	if (!showLunar) return '';
+	if (calendarView === 'day') {
+		const full = lunarDate(calendarCursor).full;
+		return locale === 'zh' ? full : `Lunar ${full.replace(/^农历/, '')}`;
+	}
 	let start: Date;
 	let end: Date;
-	if (calendarView === 'month' || calendarView === 'agenda') {
+	if (calendarView === 'month') {
 		start = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 		end = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth() + 1, 0);
 	} else if (calendarView === 'week') {
@@ -629,10 +646,18 @@ function lunarTitleForCursor(): string {
 		end = addDays(start, 6);
 	} else {
 		start = calendarCursor;
-		end = calendarCursor;
+		end = addDays(calendarCursor, 30);
 	}
 	const firstMonth = lunarMonthName(start);
 	const lastMonth = lunarMonthName(end);
+	if (calendarView === 'week' || calendarView === 'agenda') {
+		const first = lunarDate(start).full.replace(/^农历/, '');
+		const lastFull = lunarDate(end).full.replace(/^农历/, '');
+		const last =
+			firstMonth === lastMonth && lastFull.startsWith(lastMonth) ? lastFull.slice(lastMonth.length) : lastFull;
+		const range = `${first} – ${last}`;
+		return locale === 'zh' ? `农历${range}` : `Lunar ${range}`;
+	}
 	const range = firstMonth === lastMonth ? firstMonth : `${firstMonth} – ${lastMonth}`;
 	return locale === 'zh' ? `农历${range}` : `Lunar ${range}`;
 }

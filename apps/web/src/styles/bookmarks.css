@@ -139,7 +139,7 @@
 
 .bookmark-card:hover {
 	background: var(--panel-bg);
-	border-color: #cfd2d6;
+	border-color: var(--line-strong);
 }
 
 .bookmark-favicon span[hidden] {

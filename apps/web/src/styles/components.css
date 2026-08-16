@@ -17,6 +17,13 @@
 	--danger: #eb5757;
 	--danger-soft: rgb(235 87 87 / 0.1);
 	--success: #2f9e69;
+	--calendar-accent: #cf4145;
+	--calendar-accent-hover: #b9363a;
+	--calendar-accent-text: #c93f43;
+	--calendar-secondary: #7c6ff0;
+	/* Legacy aliases stay global because the mini calendar lives outside .calendar-app. */
+	--calendar-coral: var(--calendar-accent);
+	--calendar-violet: var(--calendar-secondary);
 	--line: #e9e9e7;
 	--soft-line: #f1f1ef;
 	--line-strong: #d3d1cb;
@@ -761,6 +768,7 @@ dialog::backdrop {
 		--quiet: #7f7f7b;
 		--accent-text: #6aabeb;
 		--danger-soft: rgb(235 87 87 / 0.12);
+		--calendar-accent-text: #ff7676;
 		--line: #30302f;
 		--soft-line: #292928;
 		--line-strong: #464644;

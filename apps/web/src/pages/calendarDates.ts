@@ -49,6 +49,22 @@ export function lunarMonthName(date: Date): string {
 	return `${lunar.getMonthInChinese()}月`;
 }
 
+export function calendarDateRangeLabel(start: Date, end: Date, locale: 'en' | 'zh'): string {
+	if (locale === 'zh') {
+		const startLabel = `${start.getFullYear()}年${start.getMonth() + 1}月${start.getDate()}日`;
+		if (start.getFullYear() !== end.getFullYear())
+			return `${startLabel} – ${end.getFullYear()}年${end.getMonth() + 1}月${end.getDate()}日`;
+		if (start.getMonth() !== end.getMonth()) return `${startLabel} – ${end.getMonth() + 1}月${end.getDate()}日`;
+		return `${startLabel} – ${end.getDate()}日`;
+	}
+	const month = (date: Date) => date.toLocaleDateString('en', { month: 'short' });
+	if (start.getFullYear() !== end.getFullYear())
+		return `${month(start)} ${start.getDate()}, ${start.getFullYear()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
+	if (start.getMonth() !== end.getMonth())
+		return `${month(start)} ${start.getDate()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
+	return `${month(start)} ${start.getDate()}–${end.getDate()}, ${end.getFullYear()}`;
+}
+
 export function startOfCalendarWeek(date: Date, weekStartsOn: CalendarWeekStart): Date {
 	const result = new Date(date);
 	const offset = (result.getDay() - weekStartsOn + 7) % 7;
