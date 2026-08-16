@@ -8,6 +8,7 @@ import {
 	expandTreeBranch,
 	iconToolbarMarkup,
 	renderTreeNodes,
+	showTreePathHighlight,
 	treeLeadingMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
@@ -34,6 +35,7 @@ interface BookmarkFolder {
 
 let bookmarkFolderPath: string[] = [];
 export const bookmarkExpandedFolders = new Set<string>();
+let bookmarkTreeHighlightPending: string | undefined;
 let cachedBookmarkHub: BookmarkHub | null | undefined;
 let cachedBookmarkLocale = '';
 let cachedBookmarkTree: BookmarkFolder | null = null;
@@ -96,6 +98,21 @@ export function bookmarkCardMarkup(card: BookmarkCard): string {
 	</a>`;
 }
 
+export function bookmarkPathMarkup(path: string[]): string {
+	const rootLabel = locale === 'zh' ? '全部链接' : 'All links';
+	const crumbs = [
+		`<button type="button" class="bookmark-path-item ${path.length ? '' : 'current'}" data-bookmark-path="">${rootLabel}</button>`,
+	];
+	path.forEach((name, index) => {
+		const target = path.slice(0, index + 1).join('\u001f');
+		crumbs.push('<span class="bookmark-path-separator" aria-hidden="true">/</span>');
+		crumbs.push(
+			`<button type="button" class="bookmark-path-item ${index === path.length - 1 ? 'current' : ''}" data-bookmark-path="${html(target)}">${html(name)}</button>`,
+		);
+	});
+	return `<nav class="collection-path bookmark-path ${path.length ? '' : 'is-root'}" aria-label="${locale === 'zh' ? '当前链接路径' : 'Current link path'}">${crumbs.join('')}</nav>`;
+}
+
 export function bookmarkFolderOptions(root: BookmarkFolder): BookmarkFolder[] {
 	const cached = bookmarkFolderOptionsCache.get(root);
 	if (cached) return cached;
@@ -151,7 +168,7 @@ export function paintBookmarkView(): void {
 	const refreshLabel = locale === 'zh' ? '拉取链接' : 'Refresh links';
 	content.innerHTML = `<div class="links-layout">
 		<div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap"><select class="input bookmark-folder-select" aria-label="${locale === 'zh' ? '选择链接目录' : 'Choose link folder'}">${folderOptions}</select></div></div>
-		<div class="bookmarks-main"><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.length ? cards.map((card) => bookmarkCardMarkup(card)).join('') : emptyStateMarkup(locale === 'zh' ? '暂无保存链接' : 'No saved links', { icon: 'bookmark', className: 'empty-state--fill' })}</div></div>
+		<div class="bookmarks-main">${bookmarkPathMarkup(bookmarkFolderPath)}<div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.length ? cards.map((card) => bookmarkCardMarkup(card)).join('') : emptyStateMarkup(locale === 'zh' ? '暂无保存链接' : 'No saved links', { icon: 'bookmark', className: 'empty-state--fill' })}</div></div>
 	</div>`;
 	const context = sidebarContext();
 	if (context)
@@ -166,6 +183,18 @@ export function paintBookmarkView(): void {
 	const folderSelect = content.querySelector<HTMLSelectElement>('.bookmark-folder-select');
 	if (folderSelect) enhanceSelect(folderSelect, { className: 'bookmark-folder-custom-select' });
 	bindBookmarkPreviews(content);
+	const path = content.querySelector<HTMLElement>('.bookmark-path');
+	if (path) path.scrollLeft = path.scrollWidth;
+	if (bookmarkTreeHighlightPending !== undefined && context) {
+		const pendingKey = bookmarkTreeHighlightPending;
+		const target = [...context.querySelectorAll<HTMLElement>('[data-bookmark-folder]')].find(
+			(button) => button.dataset.bookmarkFolder === pendingKey,
+		);
+		if (target) {
+			bookmarkTreeHighlightPending = undefined;
+			requestAnimationFrame(() => showTreePathHighlight(target));
+		}
+	}
 	context?.querySelectorAll<HTMLElement>('[data-bookmark-folder]').forEach((button) =>
 		button.addEventListener('click', () => {
 			const key = button.dataset.bookmarkFolder ?? '';
@@ -192,6 +221,14 @@ export function paintBookmarkView(): void {
 				return;
 			}
 			apply();
+		}),
+	);
+	content.querySelectorAll<HTMLElement>('[data-bookmark-path]').forEach((button) =>
+		button.addEventListener('click', () => {
+			const key = button.dataset.bookmarkPath ?? '';
+			bookmarkTreeHighlightPending = key;
+			bookmarkFolderPath = key ? key.split('\u001f') : [];
+			paintBookmarkView();
 		}),
 	);
 	folderSelect?.addEventListener('change', (event) => {

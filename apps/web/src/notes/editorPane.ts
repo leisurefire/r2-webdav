@@ -179,7 +179,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const pinButton = iconButtonMarkup({
 		icon: selected.pinned ? 'pin-off' : 'pin',
 		label: pinLabel,
-		className: `row-action ${selected.pinned ? 'active' : ''}`.trim(),
+		className: 'row-action',
 		attributes: { 'data-note-pin': true, 'aria-pressed': selected.pinned },
 	});
 	const assistantButton = assistantActionButtonMarkup({
