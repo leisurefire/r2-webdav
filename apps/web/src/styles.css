@@ -609,6 +609,42 @@ button {
 	text-align: center;
 }
 
+.test-account-card {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	margin-top: 18px;
+	padding: 13px 14px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--surface);
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.test-account-card span {
+	display: grid;
+	gap: 3px;
+}
+
+.test-account-card small {
+	color: var(--muted);
+	line-height: 1.35;
+}
+
+.test-account-card code {
+	white-space: nowrap;
+	font-size: 12px;
+}
+
+.test-account-card:hover,
+.test-account-card:focus-visible {
+	border-color: var(--ink);
+}
+
 [hidden] {
 	display: none !important;
 }

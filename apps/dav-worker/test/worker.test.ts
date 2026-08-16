@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { Lunar } from 'lunar-typescript';
 import { onRequest as handleNotes } from '../../web/functions/api/v1/notes/[[id]]';
@@ -601,6 +601,77 @@ describe('DAV protocols', () => {
 		);
 		const body = await events.json<{ ok: true; data: Array<{ uid: string; title: string }> }>();
 		expect(body.data).toEqual([expect.objectContaining({ uid: 'event-1', title: 'Protocol test' })]);
+	});
+
+	it('lazily backfills legacy CalDAV range metadata without changing REPORT content or ETags', async () => {
+		const key = 'caldav/default/calendars/default/legacy.ics';
+		const ics =
+			'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//legacy//EN\r\nBEGIN:VEVENT\r\nUID:legacy\r\nDTSTART:20260717T090000Z\r\nDTEND:20260717T100000Z\r\nSUMMARY:Legacy event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+		await env.bucket.put(key, ics, {
+			httpMetadata: { contentType: 'text/calendar; charset=utf-8', cacheControl: 'private' },
+			customMetadata: { importedBy: 'migration' },
+		});
+		const before = await env.bucket.head(key);
+		const request = () =>
+			SELF.fetch('https://dav.example.com/caldav/default/calendars/default/', {
+				method: 'REPORT',
+				headers: { Authorization: basic, Depth: '1', 'Content-Type': 'application/xml' },
+				body: '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="20260701T000000Z" end="20260801T000000Z"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>',
+			});
+		const first = await request();
+		const firstBody = await first.text();
+		const after = await env.bucket.head(key);
+		expect(first.status).toBe(207);
+		expect(firstBody).toContain('Legacy event');
+		expect(firstBody).toContain(`<d:getetag>${before?.httpEtag.replaceAll('"', '&quot;')}</d:getetag>`);
+		expect(after?.httpEtag).toBe(before?.httpEtag);
+		expect(after?.customMetadata).toMatchObject({
+			importedBy: 'migration',
+			eventStart: '2026-07-17T09:00:00.000Z',
+			eventEnd: '2026-07-17T10:00:00.000Z',
+		});
+		expect(after?.httpMetadata).toMatchObject({ contentType: 'text/calendar; charset=utf-8', cacheControl: 'private' });
+		const second = await request();
+		expect(await second.text()).toBe(firstBody);
+		expect((await env.bucket.head(key))?.httpEtag).toBe(before?.httpEtag);
+	});
+
+	it('never overwrites a concurrent CalDAV update while backfilling legacy metadata', async () => {
+		const key = 'caldav/default/calendars/default/race.ics';
+		const legacy =
+			'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//legacy//EN\r\nBEGIN:VEVENT\r\nUID:race\r\nDTSTART:20260717T090000Z\r\nDTEND:20260717T100000Z\r\nSUMMARY:Before race\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+		const current = legacy
+			.replace('20260717T090000Z', '20260718T090000Z')
+			.replace('20260717T100000Z', '20260718T100000Z')
+			.replace('Before race', 'After race');
+		await env.bucket.put(key, legacy);
+		const originalGet = env.bucket.get.bind(env.bucket);
+		let raced = false;
+		const getSpy = vi.spyOn(env.bucket, 'get').mockImplementation(async (...args) => {
+			const result = await originalGet(...args);
+			if (!raced && args[0] === key && result && 'body' in result) {
+				raced = true;
+				await env.bucket.put(key, current, {
+					customMetadata: { eventStart: '2026-07-18T09:00:00.000Z', eventEnd: '2026-07-18T10:00:00.000Z' },
+				});
+			}
+			return result;
+		});
+		try {
+			const report = await SELF.fetch('https://dav.example.com/caldav/default/calendars/default/', {
+				method: 'REPORT',
+				headers: { Authorization: basic, 'Content-Type': 'application/xml' },
+				body: '<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav"><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="20260701T000000Z" end="20260801T000000Z"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>',
+			});
+			expect(report.status).toBe(207);
+		} finally {
+			getSpy.mockRestore();
+		}
+		expect(await env.bucket.get(key).then((object) => object?.text())).toBe(current);
+		expect((await env.bucket.head(key))?.customMetadata).toMatchObject({
+			eventStart: '2026-07-18T09:00:00.000Z',
+			eventEnd: '2026-07-18T10:00:00.000Z',
+		});
 	});
 
 	it('rejects invalid or excessive calendar query ranges', async () => {

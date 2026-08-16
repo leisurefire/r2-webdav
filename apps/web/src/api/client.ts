@@ -10,6 +10,14 @@ import type {
 	NotePage,
 } from '@r2-webdav/shared-types';
 import { isSessionToken } from '@r2-webdav/shared-types';
+import {
+	BACKEND_SESSION_TOKEN_KEY,
+	isTestAccountUsername,
+	isTestSession,
+	localTestApi,
+	loginTestAccount,
+	logoutTestAccount,
+} from './localTestAccount';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -21,7 +29,7 @@ const configuredBasePointsToPages =
 export const API_BASE =
 	configuredApiBase && !configuredBasePointsToPages ? configuredApiBase : isLocalDevelopment ? '' : productionApiBase;
 const notesApiBase = ((import.meta.env.VITE_NOTES_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
-const TOKEN_KEY = 'r2_session_token';
+const TOKEN_KEY = BACKEND_SESSION_TOKEN_KEY;
 
 export class ApiError extends Error {
 	constructor(
@@ -177,6 +185,7 @@ export interface NoteChatSession {
 
 function authHeaders(headers?: HeadersInit): Headers {
 	const result = new Headers(headers);
+	if (isTestSession()) return result;
 	const token = localStorage.getItem(TOKEN_KEY);
 	if (isSessionToken(token)) result.set('Authorization', `Bearer ${token}`);
 	else if (token !== null) localStorage.removeItem(TOKEN_KEY);
@@ -192,6 +201,7 @@ function networkErrorMessage(error: unknown): string {
 }
 
 async function requestFrom<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
+	if (isTestSession()) throw new ApiError('The local test account cannot access the backend server.', 403, 'FORBIDDEN');
 	const method = (init.method ?? 'GET').toUpperCase();
 	const retryable = method === 'GET' || method === 'HEAD';
 	const attempts = retryable ? 3 : 1;
@@ -262,6 +272,9 @@ function notesRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
 	async login(username: string, password: string): Promise<void> {
+		if (loginTestAccount(username, password)) return;
+		if (isTestAccountUsername(username)) throw new ApiError('Invalid test account credentials', 401, 'UNAUTHORIZED');
+		logoutTestAccount();
 		const result = await request<{ token: string; expiresAt: string }>('/auth/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -273,6 +286,10 @@ export const api = {
 		localStorage.setItem(TOKEN_KEY, result.token);
 	},
 	async logout(): Promise<void> {
+		if (isTestSession()) {
+			logoutTestAccount();
+			return;
+		}
 		try {
 			await request('/auth/logout', { method: 'POST' });
 		} finally {
@@ -280,12 +297,15 @@ export const api = {
 		}
 	},
 	listFiles(path: string): Promise<FileListing> {
+		if (isTestSession()) return Promise.resolve(localTestApi.listFiles(path));
 		return request(`/fs?path=${encodeURIComponent(path)}`);
 	},
 	fileInfo(path: string): Promise<{ downloadUrl: string; contentType: string; size: number; etag: string }> {
+		if (isTestSession()) return Promise.resolve(localTestApi.fileInfo(path));
 		return request(`/fs/content?path=${encodeURIComponent(path)}`);
 	},
 	async previewFile(path: string, etag?: string): Promise<Blob> {
+		if (isTestSession()) return localTestApi.previewFile(path);
 		const cache = await caches.open('r2-file-previews-v1');
 		const cacheKey = new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`);
 		const cached = await cache.match(cacheKey);
@@ -305,10 +325,15 @@ export const api = {
 		return blob;
 	},
 	async clearFilePreview(path: string): Promise<void> {
+		if (isTestSession()) return;
 		const cache = await caches.open('r2-file-previews-v1');
 		await cache.delete(new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`));
 	},
 	async saveTextFile(path: string, content: string, contentType: string, etag?: string): Promise<void> {
+		if (isTestSession()) {
+			localTestApi.saveTextFile(path, content, contentType);
+			return;
+		}
 		const headers = new Headers({ 'Content-Type': contentType || 'text/plain; charset=utf-8' });
 		if (etag) headers.set('If-Match', etag);
 		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`, {
@@ -321,6 +346,10 @@ export const api = {
 		await this.clearFilePreview(path);
 	},
 	async download(path: string): Promise<void> {
+		if (isTestSession()) {
+			localTestApi.download(path);
+			return;
+		}
 		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
 			headers: authHeaders(),
 			credentials: 'include',
@@ -334,6 +363,9 @@ export const api = {
 		URL.revokeObjectURL(objectUrl);
 	},
 	upload(path: string, file: File, onProgress: (progress: number) => void): Promise<void> {
+		if (isTestSession()) {
+			return localTestApi.upload(path, file).then(() => onProgress(1));
+		}
 		return new Promise((resolve, reject) => {
 			const xhr = new XMLHttpRequest();
 			xhr.open('PUT', `${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`);
@@ -354,6 +386,7 @@ export const api = {
 		});
 	},
 	mkdir(path: string): Promise<unknown> {
+		if (isTestSession()) return Promise.resolve(localTestApi.mkdir(path));
 		return request('/fs/mkdir', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -361,6 +394,7 @@ export const api = {
 		});
 	},
 	move(from: string, to: string): Promise<unknown> {
+		if (isTestSession()) return Promise.resolve(localTestApi.move(from, to));
 		return request('/fs/move', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -368,18 +402,22 @@ export const api = {
 		});
 	},
 	deleteFile(path: string): Promise<unknown> {
+		if (isTestSession()) return Promise.resolve(localTestApi.deleteFile(path));
 		return request(`/fs?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
 	},
 	calendars(): Promise<CalendarSummary[]> {
+		if (isTestSession()) return Promise.resolve(localTestApi.calendars());
 		return request('/calendars');
 	},
 	events(calendarId: string, from: string, to: string, signal?: AbortSignal): Promise<CalendarEvent[]> {
+		if (isTestSession()) return Promise.resolve(localTestApi.events(calendarId, from, to));
 		return request(
 			`/calendars/${encodeURIComponent(calendarId)}/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
 			{ signal },
 		);
 	},
 	putEvent(calendarId: string, event: Partial<CalendarEvent>): Promise<CalendarEvent> {
+		if (isTestSession()) return Promise.resolve(localTestApi.putEvent(calendarId, event));
 		return request(`/calendars/${encodeURIComponent(calendarId)}/events`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -387,14 +425,17 @@ export const api = {
 		});
 	},
 	deleteEvent(calendarId: string, uid: string): Promise<unknown> {
+		if (isTestSession()) return Promise.resolve(localTestApi.deleteEvent(calendarId, uid));
 		return request(`/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(uid)}`, {
 			method: 'DELETE',
 		});
 	},
 	devices(): Promise<DeviceSession[]> {
+		if (isTestSession()) return Promise.resolve([]);
 		return request('/auth/devices');
 	},
 	deleteDevice(id: string): Promise<{ deleted: boolean; current: boolean }> {
+		if (isTestSession()) return Promise.resolve({ deleted: false, current: false });
 		return request(`/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
 	},
 	notes(
@@ -403,18 +444,25 @@ export const api = {
 		folderId?: string | null,
 		options: { limit?: number; content?: boolean } = {},
 	): Promise<NotePage> {
+		if (isTestSession())
+			return Promise.resolve(
+				localTestApi.notes(page, archived, folderId, options.limit ?? 50, options.content !== false),
+			);
 		const folder = folderId === null ? '&folder=root' : folderId ? `&folder=${encodeURIComponent(folderId)}` : '';
 		const pageSize = Math.min(50, Math.max(1, options.limit ?? 50));
 		const content = options.content === false ? '&content=0' : '';
 		return notesRequest(`?page=${page}&limit=${pageSize}&archived=${archived ? '1' : '0'}${folder}${content}`);
 	},
 	getNote(id: string): Promise<Note> {
+		if (isTestSession()) return Promise.resolve(localTestApi.getNote(id));
 		return notesRequest(`/${encodeURIComponent(id)}`);
 	},
 	noteFolders(): Promise<NoteFolder[]> {
+		if (isTestSession()) return Promise.resolve(localTestApi.noteFolders());
 		return notesRequest('/folders');
 	},
 	createNoteFolder(name: string, parentId: string | null = null): Promise<NoteFolder> {
+		if (isTestSession()) return Promise.resolve(localTestApi.createNoteFolder(name, parentId));
 		return notesRequest('/folders', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -422,6 +470,7 @@ export const api = {
 		});
 	},
 	updateNoteFolder(id: string, changes: { name?: string; parentId?: string | null }): Promise<NoteFolder> {
+		if (isTestSession()) return Promise.resolve(localTestApi.updateNoteFolder(id, changes));
 		return notesRequest(`/folders/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
@@ -429,9 +478,11 @@ export const api = {
 		});
 	},
 	deleteNoteFolder(id: string): Promise<{ deleted: boolean }> {
+		if (isTestSession()) return Promise.resolve(localTestApi.deleteNoteFolder(id));
 		return notesRequest(`/folders/${encodeURIComponent(id)}`, { method: 'DELETE' });
 	},
 	async bookmarks(): Promise<BookmarkHub | null> {
+		if (isTestSession()) return localTestApi.bookmarks();
 		try {
 			return await request<BookmarkHub>('/bookmarks');
 		} catch (error) {
@@ -440,6 +491,7 @@ export const api = {
 		}
 	},
 	createNote(title: string, content = '', folderId?: string | null, id?: string): Promise<Note> {
+		if (isTestSession()) return Promise.resolve(localTestApi.createNote(title, content, folderId, id));
 		return notesRequest('', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -455,6 +507,7 @@ export const api = {
 		id: string,
 		changes: Partial<Pick<Note, 'title' | 'content' | 'pinned' | 'archived' | 'folderId'>>,
 	): Promise<Note> {
+		if (isTestSession()) return Promise.resolve(localTestApi.updateNote(id, changes));
 		return notesRequest(`/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
@@ -462,9 +515,11 @@ export const api = {
 		});
 	},
 	deleteNote(id: string): Promise<{ deleted: boolean }> {
+		if (isTestSession()) return Promise.resolve(localTestApi.deleteNote(id));
 		return notesRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
 	},
 	async ai(request: AiRequest, onToken: (token: string) => void, signal?: AbortSignal): Promise<void> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(`${notesApiBase}/api/v1/ai`, {
 			method: 'POST',
 			headers: authHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
@@ -513,6 +568,7 @@ export const api = {
 		}
 	},
 	async aiModels(): Promise<string[]> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(`${notesApiBase}/api/v1/ai?resource=models`, {
 			headers: authHeaders(),
 			credentials: 'include',
@@ -523,6 +579,7 @@ export const api = {
 		return payload.data.models;
 	},
 	async noteAiChats(noteId: string): Promise<NoteChatSession[]> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}`, {
 			headers: authHeaders(),
 			credentials: 'include',
@@ -540,6 +597,7 @@ export const api = {
 		chatId: string,
 		changes: Partial<Pick<NoteChatSession, 'title' | 'messages'>> & { latestChange?: NoteChatChange | null },
 	): Promise<NoteChatSession> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(
 			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
 			{
@@ -555,6 +613,7 @@ export const api = {
 		return payload.data.chat;
 	},
 	async saveNoteAiChat(noteId: string, chat: NoteChatSession): Promise<NoteChatSession> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(
 			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chat.id)}`,
 			{
@@ -570,6 +629,7 @@ export const api = {
 		return payload.data.chat;
 	},
 	async deleteNoteAiChat(noteId: string, chatId: string): Promise<void> {
+		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
 		const response = await fetch(
 			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
 			{ method: 'DELETE', headers: authHeaders(), credentials: 'include' },
@@ -581,5 +641,5 @@ export const api = {
 };
 
 export function hasSession(): boolean {
-	return isSessionToken(localStorage.getItem(TOKEN_KEY));
+	return isTestSession() || isSessionToken(localStorage.getItem(TOKEN_KEY));
 }

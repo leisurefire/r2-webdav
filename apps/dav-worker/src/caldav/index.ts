@@ -19,6 +19,31 @@ const MAX_CALENDAR_LIST_OBJECTS = 1_000;
 const MAX_REPORT_RESPONSE_BYTES = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
 
+/**
+ * Add range hints to a legacy object without allowing the maintenance write to
+ * replace a newer CalDAV PUT. R2 ETags are content based, so rewriting the same
+ * bytes preserves the resource ETag; If-Match makes a concurrent replacement a
+ * harmless no-op.
+ */
+async function backfillEventMetadata(
+	env: Env,
+	object: R2Object,
+	bodyObject: R2ObjectBody,
+	source: string,
+	event: ReturnType<typeof parseIcs>,
+): Promise<void> {
+	try {
+		await env.bucket.put(object.key, source, {
+			onlyIf: new Headers({ 'If-Match': object.httpEtag }),
+			httpMetadata: bodyObject.httpMetadata,
+			customMetadata: { ...bodyObject.customMetadata, ...calendarEventMetadata(event) },
+		});
+	} catch {
+		// Range hints are an optimization. REPORT must not fail if a conditional
+		// maintenance write loses a race or storage temporarily rejects it.
+	}
+}
+
 function calendarHref(id: string): string {
 	return `/caldav/default/calendars/${encodeURIComponent(id)}/`;
 }
@@ -182,13 +207,15 @@ async function handleReport(
 		const bodyObject = await env.bucket.get(object.key);
 		if (bodyObject === null) return null;
 		const source = await bodyObject.text();
-		if (range && calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) === null) {
+		const needsMetadata = calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) === null;
+		if (needsMetadata) {
 			try {
 				const event = parseIcs(source, target.calendarId);
+				await backfillEventMetadata(env, object, bodyObject, source, event);
 				if (event.recurrence !== 'yearly' && (Date.parse(event.end) <= fromTime || Date.parse(event.start) >= toTime))
-					return null;
+					if (range) return null;
 			} catch {
-				return null;
+				if (range) return null;
 			}
 		}
 		const fileName = object.key.split('/').at(-1)!;
