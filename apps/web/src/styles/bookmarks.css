@@ -213,7 +213,15 @@
 	flex: none;
 }
 
+.links-layout > .notes-inner-toolbar.mobile-only-tools {
+	display: none;
+}
+
 @media (max-width: 760px) {
+	.links-layout > .notes-inner-toolbar.mobile-only-tools {
+		display: flex;
+	}
+
 	.bookmark-folder-select-wrap {
 		display: block;
 		flex: 1;
