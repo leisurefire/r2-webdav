@@ -326,6 +326,14 @@ describe('authentication and file API', () => {
 		expect(response.status).toBe(404);
 	});
 
+	it('reports supported methods for Pages Notes routes', async () => {
+		const token = await login();
+		const response = await pagesNotes(token, '', { method: 'PUT' });
+		expect(response.status).toBe(405);
+		expect(response.headers.get('Allow')).toBe('GET, POST');
+		expect(await response.json()).toMatchObject({ ok: false, error: { code: 'METHOD_NOT_ALLOWED' } });
+	});
+
 	it('shares Worker sessions with the Pages Notes function', async () => {
 		const token = await login();
 		const createdResponse = await pagesNotes(token, '', {

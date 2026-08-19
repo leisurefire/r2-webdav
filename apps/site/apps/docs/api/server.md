@@ -291,6 +291,7 @@ curl "https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01T00
 | `DELETE` | `/api/v1/notes/folders/{id}` | 删除目录     |
 
 Notes API 通过同源 Cookie 验证会话，Pages 与 Worker 必须绑定同一个 `NOTES_DB`。
+与 Worker JSON API 一样，Notes 与 AI Pages Functions 对已知路径的不支持方法返回 `405 METHOD_NOT_ALLOWED`，并在 `Allow` 响应头中列出支持的方法。
 
 ## CORS
 

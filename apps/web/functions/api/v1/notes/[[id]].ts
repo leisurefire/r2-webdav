@@ -58,6 +58,12 @@ function data<T>(value: T, status = 200): Response {
 	return json({ ok: true, data: value }, status);
 }
 
+function methodNotAllowed(methods: readonly string[]): Response {
+	const response = error('METHOD_NOT_ALLOWED', 'Method not allowed for this endpoint', 405);
+	response.headers.set('Allow', methods.join(', '));
+	return response;
+}
+
 async function readObjectBody(request: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
 	if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
 		return error('BAD_REQUEST', 'Content-Type must be application/json', 415);
@@ -471,7 +477,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
 			if (!folderId && request.method === 'POST') return createFolder(request, env, owner);
 			if (folderId && request.method === 'PATCH') return renameFolder(request, env, owner, folderId);
 			if (folderId && request.method === 'DELETE') return deleteFolder(env, owner, folderId);
-			return error('NOT_FOUND', 'Folder endpoint not found', 404);
+			return methodNotAllowed(folderId ? ['PATCH', 'DELETE'] : ['GET', 'POST']);
 		}
 		if (rawId.length > 1) return error('NOT_FOUND', 'Notes endpoint not found', 404);
 		const id = rawId[0] || null;
@@ -481,7 +487,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
 		if (id && request.method === 'GET') return getNote(env, owner, id);
 		if (id && request.method === 'PATCH') return updateNote(request, env, owner, id);
 		if (id && request.method === 'DELETE') return deleteNote(env, owner, id);
-		return error('NOT_FOUND', 'Notes endpoint not found', 404);
+		return methodNotAllowed(id ? ['GET', 'PATCH', 'DELETE'] : ['GET', 'POST']);
 	} catch (cause) {
 		console.error('Pages notes function failed', cause);
 		return error('INTERNAL_ERROR', 'Notes database is unavailable', 500);

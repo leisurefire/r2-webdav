@@ -59,6 +59,7 @@ function fail(message: string, status: number): Response {
 		401: 'UNAUTHORIZED',
 		403: 'FORBIDDEN',
 		404: 'NOT_FOUND',
+		405: 'METHOD_NOT_ALLOWED',
 		409: 'CONFLICT',
 		413: 'PAYLOAD_TOO_LARGE',
 		500: 'INTERNAL_ERROR',
@@ -66,6 +67,12 @@ function fail(message: string, status: number): Response {
 		503: 'INTERNAL_ERROR',
 	};
 	return json({ ok: false, error: { code: codes[status] ?? 'BAD_REQUEST', message } }, status);
+}
+
+function methodNotAllowed(): Response {
+	const response = fail('Method not allowed', 405);
+	response.headers.set('Allow', 'GET, POST, PUT, PATCH, DELETE');
+	return response;
 }
 
 async function readObjectBody(request: Request, maxBytes: number): Promise<Record<string, unknown> | Response> {
@@ -270,6 +277,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 		if (!cookieMutationAllowed(request)) return fail('Request origin is not allowed', 403);
 		const owner = await authenticatedUser(request, env);
 		if (!owner) return fail('Authentication required', 401);
+		if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return methodNotAllowed();
 		if (!env.API_KEY) return fail('AI service is not configured', 503);
 		if (request.method === 'GET') {
 			const url = new URL(request.url);
@@ -361,7 +369,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 				.run();
 			return json({ ok: true, data: { chat: request.method === 'PATCH' ? chats[index] : null } });
 		}
-		if (request.method !== 'POST') return fail('Method not allowed', 405);
+		if (request.method !== 'POST') return methodNotAllowed();
 		const input = await readObjectBody(request, MAX_AI_REQUEST_BYTES);
 		if (input instanceof Response) return input;
 		const actions = new Set(['generate', 'summarize', 'polish', 'rewrite', 'chat', 'calendar']);
