@@ -15,7 +15,7 @@ import {
 } from '../ui/helpers';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
-import { trySetLocalStorage } from '../utils/storage';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { eventDayPosition, eventOccursOnDay, layoutTimedEvents } from './calendarLayout';
 import {
 	calendarDateRangeLabel,
@@ -40,12 +40,12 @@ export async function eventDialog(
 }
 
 type CalendarView = 'month' | 'week' | 'day' | 'agenda';
-const storedView = localStorage.getItem('r2_calendar_view');
+const storedView = tryGetLocalStorage('r2_calendar_view');
 let calendarView: CalendarView =
 	storedView === 'week' || storedView === 'day' || storedView === 'agenda' ? storedView : 'month';
-let showLunar = localStorage.getItem('r2_calendar_lunar') !== '0';
-let showChinaHolidays = localStorage.getItem('r2_calendar_china_holidays') !== '0';
-let weekStartsOn: CalendarWeekStart = localStorage.getItem('r2_calendar_week_start') === 'sunday' ? 0 : 1;
+let showLunar = tryGetLocalStorage('r2_calendar_lunar') !== '0';
+let showChinaHolidays = tryGetLocalStorage('r2_calendar_china_holidays') !== '0';
+let weekStartsOn: CalendarWeekStart = tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 0 : 1;
 export let calendarCursor = new Date();
 calendarCursor.setHours(0, 0, 0, 0);
 let miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
@@ -60,7 +60,7 @@ let calendarRequest = 0;
 let calendarSummaryRequest: Promise<CalendarSummary[]> | null = null;
 let calendarEventsAbort: AbortController | null = null;
 const calendarValidatedRanges: DateRange[] = [];
-const storedCalendarSources = localStorage.getItem('r2_calendar_sources');
+const storedCalendarSources = tryGetLocalStorage('r2_calendar_sources');
 const activeCalendarIds = new Set<string>(
 	storedCalendarSources ? storedCalendarSources.split(',').filter(Boolean) : [],
 );
@@ -128,12 +128,12 @@ export function persistCalendarCache(): void {
 		loadedRanges = [];
 		serialized = JSON.stringify({ calendars: calendarCache.calendars, events, loadedRanges });
 	}
-	if (!trySetLocalStorage('r2_calendar_cache', serialized)) localStorage.removeItem('r2_calendar_cache');
+	if (!trySetLocalStorage('r2_calendar_cache', serialized)) tryRemoveLocalStorage('r2_calendar_cache');
 }
 
 export function hydrateCalendarCache(): void {
 	try {
-		const cached = JSON.parse(localStorage.getItem('r2_calendar_cache') ?? 'null') as {
+		const cached = JSON.parse(tryGetLocalStorage('r2_calendar_cache') ?? 'null') as {
 			calendars?: CalendarSummary[];
 			events?: CalendarEvent[];
 			loadedRanges?: DateRange[];
@@ -147,7 +147,7 @@ export function hydrateCalendarCache(): void {
 		if (Array.isArray(cached.loadedRanges) && cached.events && cached.events.length <= MAX_CALENDAR_CACHE_EVENTS)
 			calendarCache.loadedRanges = cached.loadedRanges;
 	} catch {
-		localStorage.removeItem('r2_calendar_cache');
+		tryRemoveLocalStorage('r2_calendar_cache');
 	}
 }
 
@@ -309,7 +309,7 @@ function paintMiniCalendar(): void {
 			calendarCursor = new Date(`${button.dataset.miniDay}T00:00:00`);
 			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 			calendarView = 'day';
-			localStorage.setItem('r2_calendar_view', calendarView);
+			trySetLocalStorage('r2_calendar_view', calendarView);
 			runAfterCalendarSidebar(() => void renderCalendar());
 		}),
 	);
@@ -318,7 +318,7 @@ function paintMiniCalendar(): void {
 			calendarCursor = new Date(`${button.dataset.miniWeek}T00:00:00`);
 			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 			calendarView = 'week';
-			localStorage.setItem('r2_calendar_view', calendarView);
+			trySetLocalStorage('r2_calendar_view', calendarView);
 			runAfterCalendarSidebar(() => void renderCalendar());
 		}),
 	);
@@ -530,7 +530,7 @@ function bindSurface(calendar: CalendarSummary): void {
 		button.addEventListener('click', () => {
 			calendarCursor = new Date(`${button.dataset.focusDay}T00:00:00`);
 			calendarView = 'day';
-			localStorage.setItem('r2_calendar_view', calendarView);
+			trySetLocalStorage('r2_calendar_view', calendarView);
 			void renderCalendar();
 		}),
 	);
@@ -538,7 +538,7 @@ function bindSurface(calendar: CalendarSummary): void {
 		button.addEventListener('click', () => {
 			calendarCursor = new Date(`${button.dataset.agendaDay}T00:00:00`);
 			calendarView = 'agenda';
-			localStorage.setItem('r2_calendar_view', calendarView);
+			trySetLocalStorage('r2_calendar_view', calendarView);
 			void renderCalendar();
 		}),
 	);
@@ -676,12 +676,12 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 	});
 	context.querySelector<HTMLInputElement>('#calendar-lunar-toggle')?.addEventListener('change', (event) => {
 		showLunar = (event.currentTarget as HTMLInputElement).checked;
-		localStorage.setItem('r2_calendar_lunar', showLunar ? '1' : '0');
+		trySetLocalStorage('r2_calendar_lunar', showLunar ? '1' : '0');
 		void renderCalendar();
 	});
 	context.querySelector<HTMLInputElement>('#calendar-holiday-toggle')?.addEventListener('change', (event) => {
 		showChinaHolidays = (event.currentTarget as HTMLInputElement).checked;
-		localStorage.setItem('r2_calendar_china_holidays', showChinaHolidays ? '1' : '0');
+		trySetLocalStorage('r2_calendar_china_holidays', showChinaHolidays ? '1' : '0');
 		void renderCalendar();
 	});
 	context.querySelectorAll<HTMLInputElement>('[data-calendar-source]').forEach((input) =>
@@ -895,7 +895,7 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 	content.querySelectorAll<HTMLButtonElement>('[data-calendar-view]').forEach((button) =>
 		button.addEventListener('click', () => {
 			calendarView = button.dataset.calendarView as CalendarView;
-			localStorage.setItem('r2_calendar_view', calendarView);
+			trySetLocalStorage('r2_calendar_view', calendarView);
 			content
 				.querySelectorAll<HTMLElement>('[data-calendar-view]')
 				.forEach((item) => setControlPressed(item, item === button));
@@ -997,9 +997,9 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 }
 
 document.addEventListener('truespace:calendar-settings-changed', () => {
-	showLunar = localStorage.getItem('r2_calendar_lunar') !== '0';
-	showChinaHolidays = localStorage.getItem('r2_calendar_china_holidays') !== '0';
-	weekStartsOn = localStorage.getItem('r2_calendar_week_start') === 'sunday' ? 0 : 1;
+	showLunar = tryGetLocalStorage('r2_calendar_lunar') !== '0';
+	showChinaHolidays = tryGetLocalStorage('r2_calendar_china_holidays') !== '0';
+	weekStartsOn = tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 0 : 1;
 	miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 	if (pageFromPath() === 'calendar') void renderCalendar();
 });
