@@ -93,6 +93,8 @@ class NoteSearchPanel implements Panel {
 	private query: SearchQuery;
 	private readonly input: HTMLInputElement;
 	private readonly count: HTMLElement;
+	private readonly previousButton: HTMLButtonElement;
+	private readonly nextButton: HTMLButtonElement;
 	private readonly caseButton: HTMLButtonElement;
 	private readonly wordButton: HTMLButtonElement;
 	private readonly copy: SearchCopy;
@@ -132,10 +134,10 @@ class NoteSearchPanel implements Panel {
 		this.count.setAttribute('role', 'status');
 		this.count.setAttribute('aria-live', 'polite');
 
-		const previous = searchButton(`${this.copy.previous} (Shift+Enter)`, ChevronUp);
-		previous.addEventListener('click', () => findPrevious(this.view));
-		const next = searchButton(`${this.copy.next} (Enter)`, ChevronDown);
-		next.addEventListener('click', () => findNext(this.view));
+		this.previousButton = searchButton(`${this.copy.previous} (Shift+Enter)`, ChevronUp);
+		this.previousButton.addEventListener('click', () => findPrevious(this.view));
+		this.nextButton = searchButton(`${this.copy.next} (Enter)`, ChevronDown);
+		this.nextButton.addEventListener('click', () => findNext(this.view));
 		this.caseButton = searchButton(this.copy.matchCase, CaseSensitive, 'note-search-toggle');
 		this.caseButton.addEventListener('click', () => {
 			this.caseButton.setAttribute('aria-pressed', String(this.caseButton.getAttribute('aria-pressed') !== 'true'));
@@ -149,7 +151,10 @@ class NoteSearchPanel implements Panel {
 		const close = searchButton(`${this.copy.close} (Esc)`, X, 'note-search-close');
 		close.addEventListener('click', () => closeSearchPanel(this.view));
 
-		form.append(field, this.count, previous, next, this.caseButton, this.wordButton, close);
+		const controls = document.createElement('div');
+		controls.className = 'note-search-controls';
+		controls.append(this.previousButton, this.nextButton, this.caseButton, this.wordButton, close);
+		form.append(field, this.count, controls);
 		this.dom = form;
 		this.syncControls();
 		this.paintCount();
@@ -222,22 +227,30 @@ class NoteSearchPanel implements Panel {
 
 	private paintCount(): void {
 		if (!this.query.search) {
+			this.setNavigationDisabled(true);
 			this.count.textContent = '0 / 0';
 			this.count.setAttribute('aria-label', this.copy.empty);
 			return;
 		}
 		const matches = searchMatches(this.view, this.query);
 		if (!matches.length) {
+			this.setNavigationDisabled(true);
 			this.count.textContent = this.copy.noResults;
 			this.count.setAttribute('aria-label', this.copy.noResults);
 			return;
 		}
+		this.setNavigationDisabled(false);
 		const selection = this.view.state.selection.main;
 		const selected = matches.findIndex((match) => match.from === selection.from && match.to === selection.to);
 		const nearby = matches.findIndex((match) => match.to >= selection.from);
 		const current = (selected >= 0 ? selected : nearby >= 0 ? nearby : 0) + 1;
 		this.count.textContent = this.copy.result(current, matches.length);
 		this.count.setAttribute('aria-label', this.copy.status(current, matches.length));
+	}
+
+	private setNavigationDisabled(disabled: boolean): void {
+		this.previousButton.disabled = disabled;
+		this.nextButton.disabled = disabled;
 	}
 }
 

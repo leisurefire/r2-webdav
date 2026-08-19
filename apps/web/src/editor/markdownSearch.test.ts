@@ -33,6 +33,7 @@ describe('note content search', () => {
 		expect(input?.placeholder).toBe('查找正文…');
 		expect(document.activeElement).toBe(input);
 		expect(view.dom.querySelectorAll('.note-search-action svg')).toHaveLength(5);
+		expect(view.dom.querySelector<HTMLButtonElement>('.note-search-action')?.disabled).toBe(true);
 	});
 
 	it('selects a nearby match and reports the current result count', () => {
@@ -44,6 +45,7 @@ describe('note content search', () => {
 
 		expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe('beta');
 		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('1 / 2');
+		expect(view.dom.querySelector<HTMLButtonElement>('.note-search-action')?.disabled).toBe(false);
 
 		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 		expect(view.state.selection.main.from).toBe('alpha beta\nalpha '.length);

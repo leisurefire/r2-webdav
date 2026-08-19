@@ -596,6 +596,13 @@
 	white-space: nowrap;
 }
 
+.note-search-controls {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+
 .note-search-action {
 	display: grid;
 	width: var(--compact-icon-control-size);
@@ -627,6 +634,16 @@
 	outline: none;
 }
 
+.note-search-action:disabled {
+	cursor: default;
+	opacity: 0.38;
+}
+
+.note-search-action:disabled:hover {
+	background: transparent;
+	color: var(--muted);
+}
+
 .note-search-toggle.active {
 	background: color-mix(in srgb, var(--accent) 13%, transparent);
 	color: var(--accent-text);
@@ -648,17 +665,33 @@
 
 @media (max-width: 480px) {
 	.note-source .cm-panel.note-search-panel {
+		flex-wrap: wrap;
 		gap: 2px;
 		padding-inline: 8px;
 	}
 
 	.note-search-field {
-		min-width: 72px;
+		min-width: 0;
+		max-width: none;
+		flex-basis: calc(100% - 46px);
 	}
 
 	.note-search-count {
 		min-width: 42px;
 		padding-inline: 0;
+	}
+
+	.note-search-controls {
+		width: 100%;
+		justify-content: flex-end;
+		gap: 4px;
+	}
+
+	.note-search-action {
+		width: 36px;
+		height: 36px;
+		min-width: 36px;
+		min-height: 36px;
 	}
 }
 
