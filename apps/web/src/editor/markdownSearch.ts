@@ -10,6 +10,7 @@ import {
 	setSearchQuery,
 } from '@codemirror/search';
 import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
+import { CaseSensitive, ChevronDown, ChevronUp, WholeWord, X, createElement, type IconNode } from 'lucide';
 
 type SearchLocale = 'zh' | 'en';
 
@@ -56,13 +57,13 @@ const SEARCH_COPY: Record<SearchLocale, SearchCopy> = {
 	},
 };
 
-function searchButton(label: string, content: string, className = ''): HTMLButtonElement {
+function searchButton(label: string, icon: IconNode, className = ''): HTMLButtonElement {
 	const button = document.createElement('button');
 	button.type = 'button';
 	button.className = `note-search-action ${className}`.trim();
 	button.title = label;
 	button.setAttribute('aria-label', label);
-	button.textContent = content;
+	button.append(createElement(icon));
 	return button;
 }
 
@@ -131,21 +132,21 @@ class NoteSearchPanel implements Panel {
 		this.count.setAttribute('role', 'status');
 		this.count.setAttribute('aria-live', 'polite');
 
-		const previous = searchButton(`${this.copy.previous} (Shift+Enter)`, '↑');
+		const previous = searchButton(`${this.copy.previous} (Shift+Enter)`, ChevronUp);
 		previous.addEventListener('click', () => findPrevious(this.view));
-		const next = searchButton(`${this.copy.next} (Enter)`, '↓');
+		const next = searchButton(`${this.copy.next} (Enter)`, ChevronDown);
 		next.addEventListener('click', () => findNext(this.view));
-		this.caseButton = searchButton(this.copy.matchCase, 'Aa', 'note-search-toggle');
+		this.caseButton = searchButton(this.copy.matchCase, CaseSensitive, 'note-search-toggle');
 		this.caseButton.addEventListener('click', () => {
 			this.caseButton.setAttribute('aria-pressed', String(this.caseButton.getAttribute('aria-pressed') !== 'true'));
 			this.commit(true);
 		});
-		this.wordButton = searchButton(this.copy.wholeWord, 'W', 'note-search-toggle');
+		this.wordButton = searchButton(this.copy.wholeWord, WholeWord, 'note-search-toggle');
 		this.wordButton.addEventListener('click', () => {
 			this.wordButton.setAttribute('aria-pressed', String(this.wordButton.getAttribute('aria-pressed') !== 'true'));
 			this.commit(true);
 		});
-		const close = searchButton(`${this.copy.close} (Esc)`, '×', 'note-search-close');
+		const close = searchButton(`${this.copy.close} (Esc)`, X, 'note-search-close');
 		close.addEventListener('click', () => closeSearchPanel(this.view));
 
 		form.append(field, this.count, previous, next, this.caseButton, this.wordButton, close);

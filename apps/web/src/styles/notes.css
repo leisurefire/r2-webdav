@@ -569,9 +569,10 @@
 .note-search-field input {
 	box-sizing: border-box;
 	width: 100%;
-	height: 30px;
+	height: var(--compact-control-height);
+	min-height: var(--compact-control-height);
 	margin: 0;
-	padding: 0 10px;
+	padding: 0 11px;
 	border: 1px solid var(--control-border);
 	border-radius: var(--control-radius);
 	outline: none;
@@ -584,7 +585,7 @@
 .note-search-field input:focus {
 	border-color: var(--accent);
 	background: var(--search-focus-bg);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+	box-shadow: var(--focus-ring);
 }
 
 .note-search-count {
@@ -597,20 +598,26 @@
 
 .note-search-action {
 	display: grid;
-	width: 28px;
-	height: 28px;
-	min-width: 28px;
+	width: var(--compact-icon-control-size);
+	height: var(--compact-icon-control-size);
+	min-width: var(--compact-icon-control-size);
+	min-height: var(--compact-icon-control-size);
 	place-items: center;
 	margin: 0;
 	padding: 0;
 	border: 0;
-	border-radius: 5px;
+	border-radius: var(--control-radius);
 	background: transparent;
 	color: var(--muted);
 	font: inherit;
-	font-size: 15px;
 	line-height: 1;
 	cursor: pointer;
+}
+
+.note-search-action svg {
+	width: 15px;
+	height: 15px;
+	stroke-width: 1.8;
 }
 
 .note-search-action:hover,
@@ -620,11 +627,6 @@
 	outline: none;
 }
 
-.note-search-toggle {
-	font-size: 11px;
-	font-weight: 650;
-}
-
 .note-search-toggle.active {
 	background: color-mix(in srgb, var(--accent) 13%, transparent);
 	color: var(--accent-text);
@@ -632,8 +634,6 @@
 
 .note-search-close {
 	margin-left: 2px;
-	font-size: 20px;
-	font-weight: 300;
 }
 
 .note-source .cm-editor .cm-searchMatch {
@@ -659,12 +659,6 @@
 	.note-search-count {
 		min-width: 42px;
 		padding-inline: 0;
-	}
-
-	.note-search-action {
-		width: 26px;
-		height: 28px;
-		min-width: 26px;
 	}
 }
 

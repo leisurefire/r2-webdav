@@ -32,6 +32,7 @@ describe('note content search', () => {
 		const input = view.dom.querySelector<HTMLInputElement>('.note-search-field input');
 		expect(input?.placeholder).toBe('查找正文…');
 		expect(document.activeElement).toBe(input);
+		expect(view.dom.querySelectorAll('.note-search-action svg')).toHaveLength(5);
 	});
 
 	it('selects a nearby match and reports the current result count', () => {
