@@ -601,6 +601,27 @@ export function bindNoteEditor(
 			console.error('Markdown editor failed to load', error);
 			source.classList.remove('note-source-pending');
 			source.removeAttribute('aria-busy');
+			const failure = document.createElement('div');
+			failure.className = 'note-editor-load-error';
+			const message = document.createElement('p');
+			message.setAttribute('role', 'alert');
+			message.textContent =
+				locale === 'zh'
+					? '正文编辑器加载失败。下方为只读内容，请刷新页面后重试。'
+					: 'The note editor could not load. A read-only copy appears below; refresh the page to try again.';
+			failure.append(message);
+			if (draftContent) {
+				const preview = document.createElement('pre');
+				preview.textContent = draftContent;
+				failure.append(preview);
+			}
+			source.append(failure);
+			const findUnavailable = locale === 'zh' ? '正文编辑器不可用' : 'Content editor unavailable';
+			actionButtons('[data-note-find]').forEach((button) => {
+				if (button instanceof HTMLButtonElement) button.disabled = true;
+				button.title = findUnavailable;
+				button.setAttribute('aria-label', findUnavailable);
+			});
 			for (const host of actionHosts) {
 				const status = host.querySelector<HTMLElement>('[data-note-save-status]');
 				if (!status) continue;

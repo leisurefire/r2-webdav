@@ -510,6 +510,39 @@
 	visibility: hidden;
 }
 
+.note-editor-load-error {
+	display: grid;
+	gap: 12px;
+	padding: var(--note-heading-space) max(24px, var(--note-content-inset)) 32px;
+	color: var(--muted);
+}
+
+.note-editor-load-error p {
+	margin: 0;
+	color: var(--danger);
+	font-size: 13px;
+}
+
+.note-editor-load-error pre {
+	max-height: min(52vh, 640px);
+	margin: 0;
+	padding: 14px 16px;
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: var(--control-radius);
+	background: var(--surface);
+	color: var(--ink);
+	font: inherit;
+	line-height: 1.65;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.note-actions .row-action:disabled {
+	cursor: default;
+	opacity: 0.42;
+}
+
 .note-editor.note-width-full .note-source {
 	--note-content-inset: 0px;
 }
