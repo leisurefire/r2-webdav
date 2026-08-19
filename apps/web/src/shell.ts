@@ -62,12 +62,13 @@ import { api, ApiError } from './api/client';
 import { locale, t } from './i18n';
 import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from './utils/storage';
 
 export { html } from './ui/markup';
 
 export type Page = 'files' | 'calendar' | 'notes' | 'links';
 export const app = document.querySelector<HTMLDivElement>('#app')!;
-export let sidebarCollapsed = localStorage.getItem('r2_sidebar_collapsed') === '1';
+export let sidebarCollapsed = tryGetLocalStorage('r2_sidebar_collapsed') === '1';
 
 export function refreshIcons(): void {
 	createIcons({
@@ -162,7 +163,7 @@ export function toast(message: string): void {
 
 export function errorMessage(error: unknown): string {
 	if (error instanceof ApiError && error.status === 401) {
-		localStorage.removeItem('r2_session_token');
+		tryRemoveLocalStorage('r2_session_token');
 		navigate('/login');
 	}
 	const message = error instanceof Error ? error.message : 'Something went wrong';
@@ -261,7 +262,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	document.querySelector('#account-logout')?.addEventListener('click', () => void confirmLogout());
 	document.querySelector('#sidebar-toggle')?.addEventListener('click', () => {
 		sidebarCollapsed = !sidebarCollapsed;
-		localStorage.setItem('r2_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
+		trySetLocalStorage('r2_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
 		document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
 		const toggle = document.querySelector<HTMLButtonElement>('#sidebar-toggle');
 		const label = sidebarCollapsed

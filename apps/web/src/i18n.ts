@@ -1,5 +1,7 @@
+import { tryGetLocalStorage } from './utils/storage';
+
 export type Locale = 'en' | 'zh';
-const storedLocale = localStorage.getItem('r2_locale');
+const storedLocale = tryGetLocalStorage('r2_locale');
 export let locale: Locale =
 	storedLocale === 'en' || storedLocale === 'zh'
 		? storedLocale

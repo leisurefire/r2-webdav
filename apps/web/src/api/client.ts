@@ -18,6 +18,7 @@ import {
 	loginTestAccount,
 	logoutTestAccount,
 } from './localTestAccount';
+import { tryGetLocalStorage, tryRemoveLocalStorage } from '../utils/storage';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -186,9 +187,9 @@ export interface NoteChatSession {
 function authHeaders(headers?: HeadersInit): Headers {
 	const result = new Headers(headers);
 	if (isTestSession()) return result;
-	const token = localStorage.getItem(TOKEN_KEY);
+	const token = tryGetLocalStorage(TOKEN_KEY);
 	if (isSessionToken(token)) result.set('Authorization', `Bearer ${token}`);
-	else if (token !== null) localStorage.removeItem(TOKEN_KEY);
+	else if (token !== null) tryRemoveLocalStorage(TOKEN_KEY);
 	return result;
 }
 
@@ -373,7 +374,7 @@ export const api = {
 			xhr.withCredentials = true;
 			xhr.timeout = 120_000;
 			xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-			const token = localStorage.getItem(TOKEN_KEY);
+			const token = tryGetLocalStorage(TOKEN_KEY);
 			if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 			xhr.upload.addEventListener('progress', (event) =>
 				onProgress(event.lengthComputable ? event.loaded / event.total : 0),
@@ -642,5 +643,5 @@ export const api = {
 };
 
 export function hasSession(): boolean {
-	return isTestSession() || isSessionToken(localStorage.getItem(TOKEN_KEY));
+	return isTestSession() || isSessionToken(tryGetLocalStorage(TOKEN_KEY));
 }

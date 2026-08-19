@@ -8,6 +8,7 @@ import type {
 	NoteFolder,
 	NotePage,
 } from '@r2-webdav/shared-types';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 export const TEST_ACCOUNT_USERNAME = 'test';
 export const TEST_ACCOUNT_PASSWORD = 'test';
@@ -104,17 +105,17 @@ function fileEntry(file: LocalFile): FileEntry {
 }
 
 export function isTestSession(): boolean {
-	const active = localStorage.getItem(TEST_SESSION_KEY) === '1';
+	const active = tryGetLocalStorage(TEST_SESSION_KEY) === '1';
 	// A local test session must never coexist with a bearer credential. This
 	// also removes a token restored by stale browser state or another tab.
-	if (active) localStorage.removeItem(BACKEND_SESSION_TOKEN_KEY);
+	if (active) tryRemoveLocalStorage(BACKEND_SESSION_TOKEN_KEY);
 	return active;
 }
 
 export function loginTestAccount(username: string, password: string): boolean {
 	if (username !== TEST_ACCOUNT_USERNAME || password !== TEST_ACCOUNT_PASSWORD) return false;
-	localStorage.removeItem(BACKEND_SESSION_TOKEN_KEY);
-	localStorage.setItem(TEST_SESSION_KEY, '1');
+	tryRemoveLocalStorage(BACKEND_SESSION_TOKEN_KEY);
+	if (!trySetLocalStorage(TEST_SESSION_KEY, '1')) return false;
 	load();
 	return true;
 }
@@ -124,7 +125,7 @@ export function isTestAccountUsername(username: string): boolean {
 }
 
 export function logoutTestAccount(): void {
-	localStorage.removeItem(TEST_SESSION_KEY);
+	tryRemoveLocalStorage(TEST_SESSION_KEY);
 }
 
 export const localTestApi = {
