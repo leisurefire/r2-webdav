@@ -271,6 +271,14 @@ function notesRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
 	return requestFrom(notesApiBase, `/notes${path}`, init);
 }
 
+export function previewResponseExceedsLimit(headers: Headers, maxBytes: number): boolean {
+	const contentLength = Number(headers.get('Content-Length') ?? 0);
+	if (Number.isFinite(contentLength) && contentLength > maxBytes) return true;
+	const contentRange = headers.get('Content-Range')?.match(/^bytes\s+\d+-\d+\/(\d+)$/i);
+	const total = Number(contentRange?.[1] ?? 0);
+	return Number.isFinite(total) && total > maxBytes;
+}
+
 export const api = {
 	async login(username: string, password: string): Promise<void> {
 		if (loginTestAccount(username, password)) return;
@@ -307,20 +315,25 @@ export const api = {
 	},
 	async previewFile(path: string, etag?: string, maxBytes = 100 * 1024): Promise<Blob> {
 		if (isTestSession()) return localTestApi.previewFile(path);
-		const shouldCache = maxBytes <= 2 * 1024 * 1024;
+		const previewLimit = Number.isFinite(maxBytes) ? Math.max(1, Math.floor(maxBytes)) : 100 * 1024;
+		const shouldCache = previewLimit <= 2 * 1024 * 1024;
 		const cache = shouldCache ? await caches.open('r2-file-previews-v1') : null;
 		const cacheKey = new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`);
 		const cached = await cache?.match(cacheKey);
 		if (cached && (!etag || cached.headers.get('X-R2-ETag') === etag)) return cached.blob();
 		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
-			headers: authHeaders(),
+			// Request one byte beyond the preview budget so an absent total in
+			// Content-Range still lets the client detect a truncated preview.
+			headers: authHeaders({ Range: `bytes=0-${previewLimit}` }),
 			credentials: 'include',
 		});
 		if (!response.ok) throw new ApiError('Preview failed', response.status);
-		const contentLength = Number(response.headers.get('Content-Length') ?? 0);
-		if (contentLength > maxBytes) throw new ApiError('This file is too large to preview', 413);
+		if (previewResponseExceedsLimit(response.headers, previewLimit)) {
+			await response.body?.cancel();
+			throw new ApiError('This file is too large to preview', 413);
+		}
 		const blob = await response.blob();
-		if (blob.size > maxBytes) throw new ApiError('This file is too large to preview', 413);
+		if (blob.size > previewLimit) throw new ApiError('This file is too large to preview', 413);
 		const headers = new Headers(response.headers);
 		if (etag) headers.set('X-R2-ETag', etag);
 		if (cache) await cache.put(cacheKey, new Response(blob, { headers }));
