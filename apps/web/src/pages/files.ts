@@ -47,13 +47,14 @@ const fileTreeLoadingPaths = new Set<string>();
 let directoryLoadCleanup: (() => void) | null = null;
 let fileTreeExpansionPending: string | null = null;
 let fileTreeHighlightPending: string | null = null;
-let activeUpload: {
+export interface FileUploadProgress {
 	targetPath: string;
 	names: string[];
 	progress: number[];
 	finished: number;
 	errors: string[];
-} | null = null;
+}
+let activeUpload: FileUploadProgress | null = null;
 
 export function formatBytes(size: number): string {
 	if (size < 1024) return `${size} B`;
@@ -79,13 +80,13 @@ export function breadcrumbMarkup(path: string): string {
 	const parts = path ? path.split('/') : [];
 	let built = '';
 	const crumbs = [
-		`<button type="button" class="crumb ${parts.length ? '' : 'current'}" data-path="">${locale === 'zh' ? '我的文件' : 'My files'}</button>`,
+		`<button type="button" class="crumb ${parts.length ? '' : 'current'}" data-path=""${parts.length ? '' : ' aria-current="page"'}>${locale === 'zh' ? '我的文件' : 'My files'}</button>`,
 	];
 	parts.forEach((part, index) => {
 		built = built ? `${built}/${part}` : part;
-		crumbs.push('<span class="crumb-separator">/</span>');
+		crumbs.push('<span class="crumb-separator" aria-hidden="true">/</span>');
 		crumbs.push(
-			`<button type="button" class="crumb ${index === parts.length - 1 ? 'current' : ''}" data-path="${html(built)}">${html(part)}</button>`,
+			`<button type="button" class="crumb ${index === parts.length - 1 ? 'current' : ''}" data-path="${html(built)}"${index === parts.length - 1 ? ' aria-current="page"' : ''}>${html(part)}</button>`,
 		);
 	});
 	return crumbs.join('');
@@ -412,12 +413,13 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 	}
 }
 
-function uploadStatusMarkup(): string {
-	if (!activeUpload) return '';
-	const total =
-		activeUpload.progress.reduce((sum, value) => sum + value, 0) / Math.max(1, activeUpload.progress.length);
-	const destination = activeUpload.targetPath || (locale === 'zh' ? '我的文件' : 'My files');
-	return `<div class="file-upload-progress" role="status" aria-live="polite"><div><strong>${locale === 'zh' ? '正在上传' : 'Uploading'} ${activeUpload.finished}/${activeUpload.names.length}</strong><span>${locale === 'zh' ? '目标' : 'To'} · ${html(destination)}</span></div><div class="progress-wrap"><div class="progress-bar" style="width:${Math.round(total * 100)}%"></div></div></div>`;
+export function uploadStatusMarkup(upload: FileUploadProgress | null = activeUpload): string {
+	if (!upload) return '';
+	const total = upload.progress.reduce((sum, value) => sum + value, 0) / Math.max(1, upload.progress.length);
+	const progress = Math.round(total * 100);
+	const destination = upload.targetPath || (locale === 'zh' ? '我的文件' : 'My files');
+	const progressLabel = locale === 'zh' ? `文件上传进度 ${progress}%` : `File upload progress ${progress}%`;
+	return `<div class="file-upload-progress" role="status" aria-live="polite"><div><strong>${locale === 'zh' ? '正在上传' : 'Uploading'} ${upload.finished}/${upload.names.length}</strong><span>${locale === 'zh' ? '目标' : 'To'} · ${html(destination)}</span></div><div class="progress-wrap" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><div class="progress-bar" style="width:${progress}%"></div></div></div>`;
 }
 
 function paintUploadStatus(): void {
@@ -451,7 +453,7 @@ export function paintFiles(listing: FileListing): void {
 				}),
 			].join('');
 			return `<article class="file-card">
-				<button class="file-card-open" data-open="${html(entry.path)}" data-type="${entry.type}"><span class="file-card-icon"><i data-lucide="${fileIcon(entry)}"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span></button>
+				<button type="button" class="file-card-open" data-open="${html(entry.path)}" data-type="${entry.type}"><span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span></button>
 				${actionMenuMarkup({
 					label: locale === 'zh' ? '更多操作' : 'More actions',
 					items,
@@ -461,7 +463,7 @@ export function paintFiles(listing: FileListing): void {
 		})
 		.join('');
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
-	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><div class="breadcrumbs">${breadcrumbMarkup(listing.path)}</div>
+	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
 			${mobileTools}
 			<input type="file" id="file-input" hidden multiple>
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
