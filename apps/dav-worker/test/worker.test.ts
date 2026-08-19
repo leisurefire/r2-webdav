@@ -56,6 +56,19 @@ async function pagesNotes(token: string, path = '', init: RequestInit = {}): Pro
 beforeEach(clearState);
 
 describe('authentication and file API', () => {
+	it('distinguishes unknown API paths from unsupported methods', async () => {
+		const wrongMethod = await SELF.fetch('https://dav.example.com/api/v1/health', { method: 'POST' });
+		expect(wrongMethod.status).toBe(405);
+		expect(wrongMethod.headers.get('Allow')).toBe('GET');
+		expect(await wrongMethod.json()).toMatchObject({ ok: false, error: { code: 'METHOD_NOT_ALLOWED' } });
+
+		const token = await login();
+		const unknown = await SELF.fetch('https://dav.example.com/api/v1/unknown', {
+			headers: { Authorization: `Bearer ${token}` },
+		});
+		expect(unknown.status).toBe(404);
+	});
+
 	it('allows CORS preflight for every browser API mutation method', async () => {
 		for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
 			const response = await SELF.fetch('https://dav.example.com/api/v1/notes/example', {

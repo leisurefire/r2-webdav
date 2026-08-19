@@ -5,6 +5,7 @@ export type ApiErrorCode =
 	| 'UNAUTHORIZED'
 	| 'FORBIDDEN'
 	| 'NOT_FOUND'
+	| 'METHOD_NOT_ALLOWED'
 	| 'CONFLICT'
 	| 'LOCKED'
 	| 'PRECONDITION_FAILED'

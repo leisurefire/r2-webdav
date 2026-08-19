@@ -26,7 +26,7 @@ import {
 } from '../auth';
 import { handleWebDav } from '../webdav';
 import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../shared/ical';
-import { errorFromStatus, jsonData, jsonError } from '../shared/http';
+import { errorFromStatus, jsonData, jsonError, methodNotAllowed } from '../shared/http';
 import {
 	bumpCalendarCtag,
 	calendarKey,
@@ -446,8 +446,12 @@ async function deleteEvent(env: Env, calendarId: string, uid: string): Promise<R
 export async function handleApi(request: Request, env: Env, session: SessionContext | null = null): Promise<Response> {
 	const url = new URL(request.url);
 	const path = url.pathname.slice('/api/v1'.length);
-	if (path === '/health' && request.method === 'GET') return jsonData({ status: 'ok' });
-	if (path === '/auth/login' && request.method === 'POST') {
+	if (path === '/health') {
+		if (request.method === 'GET') return jsonData({ status: 'ok' });
+		return methodNotAllowed(['GET']);
+	}
+	if (path === '/auth/login') {
+		if (request.method !== 'POST') return methodNotAllowed(['POST']);
 		try {
 			const retryAfter = await loginRetryAfter(request, env);
 			if (retryAfter > 0) {
@@ -503,15 +507,19 @@ export async function handleApi(request: Request, env: Env, session: SessionCont
 			);
 		}
 	}
-	if (path === '/auth/logout' && request.method === 'POST') {
+	if (path === '/auth/logout') {
+		if (request.method !== 'POST') return methodNotAllowed(['POST']);
 		await revokeRequestSession(request, env);
 		return jsonData({ loggedOut: true }, { headers: { 'Set-Cookie': sessionCookie('', 0) } });
 	}
-	if (path === '/auth/devices' && request.method === 'GET' && session) {
-		return jsonData(await listSessions(env, session.id, session.userId));
+	if (path === '/auth/devices') {
+		if (request.method !== 'GET') return methodNotAllowed(['GET']);
+		if (session) return jsonData(await listSessions(env, session.id, session.userId));
 	}
 	const deviceMatch = path.match(/^\/auth\/devices\/([^/]+)$/);
-	if (deviceMatch && request.method === 'DELETE' && session) {
+	if (deviceMatch) {
+		if (request.method !== 'DELETE') return methodNotAllowed(['DELETE']);
+		if (!session) return jsonError('UNAUTHORIZED', 'Authentication required', 401);
 		if (!isUuid(deviceMatch[1])) return jsonError('BAD_REQUEST', 'Invalid device session ID');
 		const deleted = await revokeSession(env, deviceMatch[1], session.userId);
 		if (!deleted) return jsonError('NOT_FOUND', 'Device session not found', 404);
@@ -521,27 +529,38 @@ export async function handleApi(request: Request, env: Env, session: SessionCont
 			current ? { headers: { 'Set-Cookie': sessionCookie('', 0) } } : undefined,
 		);
 	}
-	if (path === '/fs' && request.method === 'GET') return listFiles(url, env);
-	if (path === '/fs' && request.method === 'DELETE') {
-		const filePath = normalizePath(url.searchParams.get('path'));
-		if (!filePath) return jsonError('BAD_REQUEST', 'A path is required');
-		return davMutation(request, env, 'DELETE', filePath);
+	if (path === '/fs') {
+		if (request.method === 'GET') return listFiles(url, env);
+		if (request.method === 'DELETE') {
+			const filePath = normalizePath(url.searchParams.get('path'));
+			if (!filePath) return jsonError('BAD_REQUEST', 'A path is required');
+			return davMutation(request, env, 'DELETE', filePath);
+		}
+		return methodNotAllowed(['GET', 'DELETE']);
 	}
-	if (path === '/fs/content' && request.method === 'GET') return getContent(request, url, env);
-	if (path === '/bookmarks' && request.method === 'GET') return getBookmarks(env);
-	if (path === '/fs/content' && request.method === 'PUT') {
-		const filePath = normalizePath(url.searchParams.get('path'));
-		if (!filePath) return jsonError('BAD_REQUEST', 'A file path is required');
-		return davMutation(request, env, 'PUT', filePath);
+	if (path === '/fs/content') {
+		if (request.method === 'GET') return getContent(request, url, env);
+		if (request.method === 'PUT') {
+			const filePath = normalizePath(url.searchParams.get('path'));
+			if (!filePath) return jsonError('BAD_REQUEST', 'A file path is required');
+			return davMutation(request, env, 'PUT', filePath);
+		}
+		return methodNotAllowed(['GET', 'PUT']);
 	}
-	if (path === '/fs/mkdir' && request.method === 'POST') {
+	if (path === '/bookmarks') {
+		if (request.method === 'GET') return getBookmarks(env);
+		return methodNotAllowed(['GET']);
+	}
+	if (path === '/fs/mkdir') {
+		if (request.method !== 'POST') return methodNotAllowed(['POST']);
 		const body = await readObjectBody(request, 16 * 1024);
 		if (body instanceof Response) return body;
 		const filePath = normalizePath(typeof body.path === 'string' ? body.path : null);
 		if (!filePath) return jsonError('BAD_REQUEST', 'A directory path is required');
 		return davMutation(request, env, 'MKCOL', filePath);
 	}
-	if (path === '/fs/move' && request.method === 'POST') {
+	if (path === '/fs/move') {
+		if (request.method !== 'POST') return methodNotAllowed(['POST']);
 		const body = await readObjectBody(request, 16 * 1024);
 		if (body instanceof Response) return body;
 		const from = normalizePath(typeof body.from === 'string' ? body.from : null);
@@ -552,7 +571,10 @@ export async function handleApi(request: Request, env: Env, session: SessionCont
 			Overwrite: body.overwrite === false ? 'F' : 'T',
 		});
 	}
-	if (path === '/calendars' && request.method === 'GET') return listCalendars(env);
+	if (path === '/calendars') {
+		if (request.method === 'GET') return listCalendars(env);
+		return methodNotAllowed(['GET']);
+	}
 	const eventsMatch = path.match(/^\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
 	if (eventsMatch) {
 		let calendarId: string;
@@ -567,6 +589,7 @@ export async function handleApi(request: Request, env: Env, session: SessionCont
 		if (!uid && request.method === 'GET') return listEvents(url, env, calendarId);
 		if (!uid && request.method === 'POST') return putEvent(request, env, calendarId);
 		if (uid && request.method === 'DELETE') return deleteEvent(env, calendarId, uid);
+		return methodNotAllowed(uid ? ['DELETE'] : ['GET', 'POST']);
 	}
 	return jsonError('NOT_FOUND', 'API endpoint not found', 404);
 }

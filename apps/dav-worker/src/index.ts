@@ -44,7 +44,7 @@ function applyCors(request: Request, response: Response, env: Env): Response {
 	);
 	headers.set(
 		'Access-Control-Expose-Headers',
-		'Content-Type, Content-Length, DAV, ETag, Last-Modified, Location, Content-Range, Lock-Token',
+		'Content-Type, Content-Length, DAV, ETag, Last-Modified, Location, Content-Range, Lock-Token, Allow',
 	);
 	// Keep preflight caching short enough that newly added API methods roll out promptly.
 	headers.set('Access-Control-Max-Age', '600');

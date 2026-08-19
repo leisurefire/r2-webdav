@@ -24,12 +24,19 @@ export function errorFromStatus(status: number, fallback: string): Response {
 		401: ['UNAUTHORIZED', 'Authentication required'],
 		403: ['FORBIDDEN', fallback],
 		404: ['NOT_FOUND', fallback],
+		405: ['METHOD_NOT_ALLOWED', fallback],
 		409: ['CONFLICT', fallback],
 		412: ['PRECONDITION_FAILED', fallback],
 		423: ['LOCKED', 'The resource is locked'],
 	};
 	const [code, message] = errors[status] ?? ['INTERNAL_ERROR', fallback];
 	return jsonError(code, message, status >= 400 && status < 600 ? status : 500);
+}
+
+export function methodNotAllowed(methods: readonly string[]): Response {
+	const response = jsonError('METHOD_NOT_ALLOWED', 'Method not allowed for this endpoint', 405);
+	response.headers.set('Allow', methods.join(', '));
+	return response;
 }
 
 export function escapeXml(value: string): string {
