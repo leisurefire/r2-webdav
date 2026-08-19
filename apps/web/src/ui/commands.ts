@@ -218,6 +218,16 @@ const commands: AppCommand[] = [
 		run: () => emit('notes-search'),
 	},
 	{
+		id: 'notes.find',
+		scope: 'notes',
+		label: { zh: '查找当前便签内容', en: 'Find in current note' },
+		group: { zh: '便签', en: 'Notes' },
+		shortcuts: ['Mod+F'],
+		keywords: ['正文', '文章', 'content', 'find'],
+		when: () => Boolean(document.querySelector('.note-source:not([aria-busy="true"])')),
+		run: () => emit('notes-find'),
+	},
+	{
 		id: 'notes.sync',
 		scope: 'notes',
 		label: { zh: '立即同步便签', en: 'Sync notes now' },

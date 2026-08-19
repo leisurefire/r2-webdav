@@ -1,0 +1,262 @@
+import { EditorSelection, type Extension } from '@codemirror/state';
+import {
+	SearchQuery,
+	closeSearchPanel,
+	findNext,
+	findPrevious,
+	getSearchQuery,
+	openSearchPanel,
+	search,
+	setSearchQuery,
+} from '@codemirror/search';
+import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
+
+type SearchLocale = 'zh' | 'en';
+
+interface SearchCopy {
+	label: string;
+	placeholder: string;
+	previous: string;
+	next: string;
+	matchCase: string;
+	wholeWord: string;
+	close: string;
+	empty: string;
+	noResults: string;
+	result(current: number, total: number): string;
+	status(current: number, total: number): string;
+}
+
+const SEARCH_COPY: Record<SearchLocale, SearchCopy> = {
+	zh: {
+		label: '查找便签正文',
+		placeholder: '查找正文…',
+		previous: '上一个匹配项',
+		next: '下一个匹配项',
+		matchCase: '区分大小写',
+		wholeWord: '全字匹配',
+		close: '关闭查找',
+		empty: '输入关键词开始查找',
+		noResults: '无结果',
+		result: (current, total) => `${current} / ${total}`,
+		status: (current, total) => `第 ${current} 个匹配项，共 ${total} 个`,
+	},
+	en: {
+		label: 'Find in note content',
+		placeholder: 'Find in content…',
+		previous: 'Previous match',
+		next: 'Next match',
+		matchCase: 'Match case',
+		wholeWord: 'Match whole word',
+		close: 'Close find',
+		empty: 'Type to find in this note',
+		noResults: 'No results',
+		result: (current, total) => `${current} / ${total}`,
+		status: (current, total) => `Match ${current} of ${total}`,
+	},
+};
+
+function searchButton(label: string, content: string, className = ''): HTMLButtonElement {
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = `note-search-action ${className}`.trim();
+	button.title = label;
+	button.setAttribute('aria-label', label);
+	button.textContent = content;
+	return button;
+}
+
+function searchMatches(view: EditorView, query: SearchQuery): Array<{ from: number; to: number }> {
+	if (!query.valid || !query.search) return [];
+	const matches: Array<{ from: number; to: number }> = [];
+	const cursor = query.getCursor(view.state);
+	for (let next = cursor.next(); !next.done; next = cursor.next()) matches.push(next.value);
+	return matches;
+}
+
+function nearestMatch(view: EditorView, query: SearchQuery, anchor: number): { from: number; to: number } | null {
+	if (!query.valid || !query.search) return null;
+	let first: { from: number; to: number } | null = null;
+	const cursor = query.getCursor(view.state);
+	for (let next = cursor.next(); !next.done; next = cursor.next()) {
+		first ??= next.value;
+		if (next.value.to >= anchor) return next.value;
+	}
+	return first;
+}
+
+class NoteSearchPanel implements Panel {
+	readonly dom: HTMLElement;
+	readonly top = true;
+
+	private query: SearchQuery;
+	private readonly input: HTMLInputElement;
+	private readonly count: HTMLElement;
+	private readonly caseButton: HTMLButtonElement;
+	private readonly wordButton: HTMLButtonElement;
+	private readonly copy: SearchCopy;
+
+	constructor(
+		private readonly view: EditorView,
+		locale: SearchLocale,
+	) {
+		this.copy = SEARCH_COPY[locale];
+		this.query = getSearchQuery(view.state);
+
+		const form = document.createElement('form');
+		form.className = 'note-search-panel';
+		form.setAttribute('role', 'search');
+		form.setAttribute('aria-label', this.copy.label);
+		form.addEventListener('submit', (event) => event.preventDefault());
+		form.addEventListener('keydown', (event) => this.keydown(event));
+
+		const field = document.createElement('label');
+		field.className = 'note-search-field';
+		const hiddenLabel = document.createElement('span');
+		hiddenLabel.className = 'visually-hidden';
+		hiddenLabel.textContent = this.copy.label;
+		this.input = document.createElement('input');
+		this.input.type = 'search';
+		this.input.name = 'search';
+		this.input.placeholder = this.copy.placeholder;
+		this.input.autocomplete = 'off';
+		this.input.spellcheck = false;
+		this.input.value = this.query.search;
+		this.input.setAttribute('main-field', 'true');
+		this.input.addEventListener('input', () => this.commit(true));
+		field.append(hiddenLabel, this.input);
+
+		this.count = document.createElement('span');
+		this.count.className = 'note-search-count';
+		this.count.setAttribute('role', 'status');
+		this.count.setAttribute('aria-live', 'polite');
+
+		const previous = searchButton(`${this.copy.previous} (Shift+Enter)`, '↑');
+		previous.addEventListener('click', () => findPrevious(this.view));
+		const next = searchButton(`${this.copy.next} (Enter)`, '↓');
+		next.addEventListener('click', () => findNext(this.view));
+		this.caseButton = searchButton(this.copy.matchCase, 'Aa', 'note-search-toggle');
+		this.caseButton.addEventListener('click', () => {
+			this.caseButton.setAttribute('aria-pressed', String(this.caseButton.getAttribute('aria-pressed') !== 'true'));
+			this.commit(true);
+		});
+		this.wordButton = searchButton(this.copy.wholeWord, 'W', 'note-search-toggle');
+		this.wordButton.addEventListener('click', () => {
+			this.wordButton.setAttribute('aria-pressed', String(this.wordButton.getAttribute('aria-pressed') !== 'true'));
+			this.commit(true);
+		});
+		const close = searchButton(`${this.copy.close} (Esc)`, '×', 'note-search-close');
+		close.addEventListener('click', () => closeSearchPanel(this.view));
+
+		form.append(field, this.count, previous, next, this.caseButton, this.wordButton, close);
+		this.dom = form;
+		this.syncControls();
+		this.paintCount();
+	}
+
+	mount(): void {
+		this.input.focus();
+		this.input.select();
+	}
+
+	update(update: ViewUpdate): void {
+		const query = getSearchQuery(update.state);
+		if (!query.eq(this.query)) {
+			this.query = query;
+			this.input.value = query.search;
+			this.syncControls();
+		}
+		if (
+			update.docChanged ||
+			update.selectionSet ||
+			update.transactions.some((transaction) => transaction.effects.length)
+		) {
+			this.paintCount();
+		}
+	}
+
+	private keydown(event: KeyboardEvent): void {
+		if (runScopeHandlers(this.view, event, 'search-panel')) {
+			event.preventDefault();
+			return;
+		}
+		if (event.key !== 'Enter' || event.target !== this.input) return;
+		event.preventDefault();
+		(event.shiftKey ? findPrevious : findNext)(this.view);
+	}
+
+	private commit(moveToMatch: boolean): void {
+		const anchor = this.view.state.selection.main.from;
+		const query = new SearchQuery({
+			search: this.input.value,
+			caseSensitive: this.caseButton.getAttribute('aria-pressed') === 'true',
+			wholeWord: this.wordButton.getAttribute('aria-pressed') === 'true',
+			literal: true,
+		});
+		if (query.eq(this.query)) return;
+		this.query = query;
+		const match = moveToMatch ? nearestMatch(this.view, query, anchor) : null;
+		if (match) {
+			const selection = EditorSelection.single(match.from, match.to);
+			this.view.dispatch({
+				selection,
+				effects: [setSearchQuery.of(query), EditorView.scrollIntoView(selection.main, { y: 'center' })],
+				userEvent: 'select.search',
+			});
+		} else {
+			this.view.dispatch({ effects: setSearchQuery.of(query) });
+		}
+		this.syncControls();
+	}
+
+	private syncControls(): void {
+		for (const [button, active] of [
+			[this.caseButton, this.query.caseSensitive],
+			[this.wordButton, this.query.wholeWord],
+		] as const) {
+			button.setAttribute('aria-pressed', String(active));
+			button.classList.toggle('active', active);
+		}
+	}
+
+	private paintCount(): void {
+		if (!this.query.search) {
+			this.count.textContent = '0 / 0';
+			this.count.setAttribute('aria-label', this.copy.empty);
+			return;
+		}
+		const matches = searchMatches(this.view, this.query);
+		if (!matches.length) {
+			this.count.textContent = this.copy.noResults;
+			this.count.setAttribute('aria-label', this.copy.noResults);
+			return;
+		}
+		const selection = this.view.state.selection.main;
+		const selected = matches.findIndex((match) => match.from === selection.from && match.to === selection.to);
+		const current = selected < 0 ? 1 : selected + 1;
+		this.count.textContent = this.copy.result(current, matches.length);
+		this.count.setAttribute('aria-label', this.copy.status(current, matches.length));
+	}
+}
+
+const noteSearchKeymap = [
+	{ key: 'Mod-f', run: openSearchPanel, scope: 'editor search-panel' },
+	{ key: 'F3', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
+	{ key: 'Mod-g', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
+	{ key: 'Escape', run: closeSearchPanel, scope: 'editor search-panel' },
+];
+
+export function markdownSearchExtensions(locale: SearchLocale): Extension {
+	return [
+		search({
+			top: true,
+			literal: true,
+			createPanel: (view) => new NoteSearchPanel(view, locale),
+		}),
+		keymap.of(noteSearchKeymap),
+	];
+}
+
+export function openMarkdownSearch(view: EditorView): boolean {
+	return openSearchPanel(view);
+}

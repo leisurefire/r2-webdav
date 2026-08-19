@@ -14,6 +14,7 @@ import { editorHighlightField, editorHighlightPointerHandler } from './editorHig
 import type { MarkdownHeading } from './markdownHeadings';
 import { collectLiveMarkdownHeadings } from './markdownLiveHeadings';
 import { livePreviewMouseSelectionStyle } from './markdownPointer';
+import { markdownSearchExtensions } from './markdownSearch';
 
 export const markdownLanguageSupport = markdown({ extensions: GFM, addKeymap: false });
 
@@ -26,6 +27,7 @@ export const markdownLivePreviewHighlightStyle = HighlightStyle.define([
 export type MarkdownLivePreviewOptions = MarkdownClipboardOptions & {
 	onChange: (value: string, immediate: boolean) => void;
 	onHeadingsChange?: (headings: MarkdownHeading[]) => void;
+	locale?: 'zh' | 'en';
 };
 
 function parsedDelete(direction: DeleteDirection) {
@@ -87,6 +89,7 @@ export function createMarkdownLivePreview(
 		extensions: [
 			markdownLanguageSupport,
 			syntaxHighlighting(markdownLivePreviewHighlightStyle),
+			markdownSearchExtensions(options.locale ?? 'zh'),
 			livePreviewField,
 			editorHighlightField,
 			aiReviewField,

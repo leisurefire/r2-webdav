@@ -27,5 +27,6 @@ export {
 	markdownLivePreviewHighlightStyle,
 	type MarkdownLivePreviewOptions,
 } from './markdownEditor';
+export { markdownSearchExtensions, openMarkdownSearch } from './markdownSearch';
 export { markdownHeadingPosition, scrollToMarkdownHeading } from './markdownLiveHeadings';
 export { geometricSourcePosition, visibleSourcePosition, type ScreenRect } from './markdownPointer';
