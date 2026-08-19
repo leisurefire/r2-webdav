@@ -57,7 +57,7 @@ describe('note content search', () => {
 	});
 
 	it('tracks the nearest match when the caret moves through the note', () => {
-		const view = editor('alpha beta\nalpha beta', 'en');
+		const view = editor('alpha beta\nalpha beta tail', 'en');
 		openMarkdownSearch(view);
 		const input = view.dom.querySelector<HTMLInputElement>('.note-search-field input')!;
 		input.value = 'beta';
@@ -67,7 +67,7 @@ describe('note content search', () => {
 		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('2 / 2');
 
 		view.dispatch({ selection: { anchor: view.state.doc.length } });
-		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('2 / 2');
+		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('1 / 2');
 	});
 
 	it('supports literal, case-sensitive, and whole-word searches', () => {

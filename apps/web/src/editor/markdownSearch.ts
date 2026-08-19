@@ -13,6 +13,7 @@ import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } fro
 import { CaseSensitive, ChevronDown, ChevronUp, WholeWord, X, createElement, type IconNode } from 'lucide';
 
 type SearchLocale = 'zh' | 'en';
+type SearchMatch = { from: number; to: number };
 
 interface SearchCopy {
 	label: string;
@@ -67,23 +68,24 @@ function searchButton(label: string, icon: IconNode, className = ''): HTMLButton
 	return button;
 }
 
-function searchMatches(view: EditorView, query: SearchQuery): Array<{ from: number; to: number }> {
+function searchMatches(view: EditorView, query: SearchQuery): SearchMatch[] {
 	if (!query.valid || !query.search) return [];
-	const matches: Array<{ from: number; to: number }> = [];
+	const matches: SearchMatch[] = [];
 	const cursor = query.getCursor(view.state);
 	for (let next = cursor.next(); !next.done; next = cursor.next()) matches.push(next.value);
 	return matches;
 }
 
-function nearestMatch(view: EditorView, query: SearchQuery, anchor: number): { from: number; to: number } | null {
-	if (!query.valid || !query.search) return null;
-	let first: { from: number; to: number } | null = null;
-	const cursor = query.getCursor(view.state);
-	for (let next = cursor.next(); !next.done; next = cursor.next()) {
-		first ??= next.value;
-		if (next.value.to >= anchor) return next.value;
+function matchIndexAtOrAfter(matches: SearchMatch[], anchor: number): number {
+	if (!matches.length) return -1;
+	let low = 0;
+	let high = matches.length;
+	while (low < high) {
+		const middle = (low + high) >>> 1;
+		if (matches[middle].to < anchor) low = middle + 1;
+		else high = middle;
 	}
-	return first;
+	return low < matches.length ? low : 0;
 }
 
 class NoteSearchPanel implements Panel {
@@ -91,6 +93,7 @@ class NoteSearchPanel implements Panel {
 	readonly top = true;
 
 	private query: SearchQuery;
+	private matches: SearchMatch[];
 	private readonly input: HTMLInputElement;
 	private readonly count: HTMLElement;
 	private readonly previousButton: HTMLButtonElement;
@@ -105,6 +108,7 @@ class NoteSearchPanel implements Panel {
 	) {
 		this.copy = SEARCH_COPY[locale];
 		this.query = getSearchQuery(view.state);
+		this.matches = searchMatches(view, this.query);
 
 		const form = document.createElement('form');
 		form.className = 'note-search-panel';
@@ -170,13 +174,16 @@ class NoteSearchPanel implements Panel {
 
 	update(update: ViewUpdate): void {
 		const query = getSearchQuery(update.state);
+		let refreshMatches = update.docChanged;
 		if (!query.eq(this.query)) {
 			this.query = query;
 			this.input.value = query.search;
 			this.syncControls();
+			refreshMatches = true;
 		}
+		if (refreshMatches) this.matches = searchMatches(this.view, this.query);
 		if (
-			update.docChanged ||
+			refreshMatches ||
 			update.selectionSet ||
 			update.transactions.some((transaction) => transaction.effects.length)
 		) {
@@ -204,7 +211,9 @@ class NoteSearchPanel implements Panel {
 		});
 		if (query.eq(this.query)) return;
 		this.query = query;
-		const match = moveToMatch ? nearestMatch(this.view, query, anchor) : null;
+		this.matches = searchMatches(this.view, query);
+		const matchIndex = moveToMatch ? matchIndexAtOrAfter(this.matches, anchor) : -1;
+		const match = matchIndex >= 0 ? this.matches[matchIndex] : null;
 		if (match) {
 			const selection = EditorSelection.single(match.from, match.to);
 			this.view.dispatch({
@@ -235,8 +244,7 @@ class NoteSearchPanel implements Panel {
 			this.count.setAttribute('aria-label', this.copy.empty);
 			return;
 		}
-		const matches = searchMatches(this.view, this.query);
-		if (!matches.length) {
+		if (!this.matches.length) {
 			this.setNavigationDisabled(true);
 			this.count.textContent = this.copy.noResults;
 			this.count.setAttribute('aria-label', this.copy.noResults);
@@ -244,11 +252,9 @@ class NoteSearchPanel implements Panel {
 		}
 		this.setNavigationDisabled(false);
 		const selection = this.view.state.selection.main;
-		const selected = matches.findIndex((match) => match.from === selection.from && match.to === selection.to);
-		const nearby = matches.findIndex((match) => match.to >= selection.from);
-		const current = (selected >= 0 ? selected : nearby >= 0 ? nearby : 0) + 1;
-		this.count.textContent = this.copy.result(current, matches.length);
-		this.count.setAttribute('aria-label', this.copy.status(current, matches.length));
+		const current = matchIndexAtOrAfter(this.matches, selection.from) + 1;
+		this.count.textContent = this.copy.result(current, this.matches.length);
+		this.count.setAttribute('aria-label', this.copy.status(current, this.matches.length));
 	}
 
 	private setNavigationDisabled(disabled: boolean): void {
