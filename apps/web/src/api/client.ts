@@ -201,6 +201,21 @@ function networkErrorMessage(error: unknown): string {
 	return message || 'Request failed';
 }
 
+export function isTransientHttpStatus(status: number): boolean {
+	return [408, 425, 429, 500, 502, 503, 504].includes(status);
+}
+
+export function responseRetryDelay(headers: Headers, fallbackMs: number, now = Date.now()): number {
+	const value = headers.get('Retry-After')?.trim() ?? '';
+	let delay = fallbackMs;
+	if (/^\d+$/.test(value)) delay = Number(value) * 1_000;
+	else if (value) {
+		const retryAt = Date.parse(value);
+		if (Number.isFinite(retryAt)) delay = Math.max(0, retryAt - now);
+	}
+	return Math.max(0, Math.min(10_000, Math.round(delay)));
+}
+
 async function requestFrom<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
 	if (isTestSession()) throw new ApiError('The local test account cannot access the backend server.', 403, 'FORBIDDEN');
 	const method = (init.method ?? 'GET').toUpperCase();
@@ -208,6 +223,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 	const attempts = retryable ? 3 : 1;
 	let lastError: unknown;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
+		let retryDelay = 350 * (attempt + 1);
 		try {
 			const controller = new AbortController();
 			const timeout = window.setTimeout(() => controller.abort(), 25_000);
@@ -228,6 +244,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 				window.clearTimeout(timeout);
 				init.signal?.removeEventListener('abort', onExternalAbort);
 			}
+			retryDelay = responseRetryDelay(response.headers, retryDelay);
 			let payload: ApiResponse<T> | null = null;
 			try {
 				payload = (await response.json()) as ApiResponse<T>;
@@ -253,11 +270,12 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 				aborted ||
 				error instanceof TypeError ||
 				(error instanceof Error && /failed to fetch|networkerror|load failed/i.test(error.message));
-			if (!network || attempt === attempts - 1) {
+			const transientStatus = error instanceof ApiError && isTransientHttpStatus(error.status);
+			if ((!network && !transientStatus) || attempt === attempts - 1) {
 				if (error instanceof ApiError) throw error;
 				throw new ApiError(networkErrorMessage(error), 0, 'NETWORK_ERROR');
 			}
-			await new Promise((resolve) => window.setTimeout(resolve, 350 * (attempt + 1)));
+			await new Promise((resolve) => window.setTimeout(resolve, retryDelay));
 		}
 	}
 	throw lastError instanceof ApiError ? lastError : new ApiError(networkErrorMessage(lastError), 0, 'NETWORK_ERROR');
