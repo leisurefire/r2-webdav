@@ -1,5 +1,5 @@
 import type { NotePage } from '@r2-webdav/shared-types';
-import { trySetLocalStorage } from '../utils/storage';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { archivedNotesData, notesData, validatedNotePages } from './store';
 
 export function noteFolderCachePart(folderId: string | null | undefined): string {
@@ -15,9 +15,13 @@ export function cacheNotes(data: NotePage, archived = false, folderId: string | 
 }
 
 export function invalidateNoteCaches(): void {
-	for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-		const key = localStorage.key(index);
-		if (key?.startsWith('r2_notes_v3_')) localStorage.removeItem(key);
+	try {
+		for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+			const key = localStorage.key(index);
+			if (key?.startsWith('r2_notes_v3_')) tryRemoveLocalStorage(key);
+		}
+	} catch {
+		// In-memory validation still needs to reset when storage is unavailable.
 	}
 	validatedNotePages.clear();
 }
@@ -29,7 +33,7 @@ export function persistNotePages(): void {
 
 export function cachedNotes(archived = false, folderId: string | null | undefined = undefined): NotePage | null {
 	try {
-		return JSON.parse(localStorage.getItem(noteCacheKey(archived, folderId)) ?? 'null') as NotePage | null;
+		return JSON.parse(tryGetLocalStorage(noteCacheKey(archived, folderId)) ?? 'null') as NotePage | null;
 	} catch {
 		return null;
 	}

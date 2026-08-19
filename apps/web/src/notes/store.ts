@@ -1,4 +1,5 @@
 import type { NoteFolder, NotePage } from '@r2-webdav/shared-types';
+import { tryGetLocalStorage } from '../utils/storage';
 
 export type NoteSort = 'name-asc' | 'name-desc' | 'modified-desc' | 'modified-asc' | 'created-desc' | 'created-asc';
 export const noteSortValues: NoteSort[] = [
@@ -9,7 +10,7 @@ export const noteSortValues: NoteSort[] = [
 	'created-desc',
 	'created-asc',
 ];
-const savedNoteSort = localStorage.getItem('r2_note_sort') as NoteSort | null;
+const savedNoteSort = tryGetLocalStorage('r2_note_sort') as NoteSort | null;
 export let noteSort: NoteSort =
 	savedNoteSort && noteSortValues.includes(savedNoteSort) ? savedNoteSort : 'modified-desc';
 export function setNoteSort(next: NoteSort): void {

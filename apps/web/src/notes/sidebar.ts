@@ -40,6 +40,7 @@ import {
 	setNotesData,
 	setSelectedNoteFolderId,
 } from './store';
+import { trySetLocalStorage } from '../utils/storage';
 import {
 	effectiveNoteFolderId,
 	emptyNotePage,
@@ -668,7 +669,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			const value = button.dataset.noteSortValue as NoteSort;
 			if (!noteSortValues.includes(value)) return;
 			setNoteSort(value);
-			localStorage.setItem('r2_note_sort', value);
+			trySetLocalStorage('r2_note_sort', value);
 			sortNotes(data.items);
 			if (archivedNotesData) sortNotes(archivedNotesData.items);
 			closeActionMenus();

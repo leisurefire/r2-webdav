@@ -1,5 +1,5 @@
-import type { Note } from '@r2-webdav/shared-types';
-import { trySetLocalStorage } from '../utils/storage';
+import { isUuid, type Note } from '@r2-webdav/shared-types';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 export type NoteChanges = Partial<Pick<Note, 'title' | 'content' | 'pinned' | 'archived' | 'folderId'>>;
 
@@ -13,13 +13,51 @@ export interface StoredNoteMutation {
 }
 export const noteOutbox = new Map<string, StoredNoteMutation>();
 
-try {
-	const stored = JSON.parse(localStorage.getItem(NOTE_OUTBOX_KEY) ?? '[]') as StoredNoteMutation[];
-	for (const item of stored) {
-		if (item?.id && item.changes && typeof item.updatedAt === 'string') noteOutbox.set(item.id, item);
+export function parseStoredNoteOutbox(value: string | null): StoredNoteMutation[] {
+	try {
+		const stored = JSON.parse(value ?? '[]') as unknown;
+		if (!Array.isArray(stored)) return [];
+		return stored.flatMap((item) => {
+			if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+			const record = item as Record<string, unknown>;
+			if (!isUuid(record.id) || typeof record.updatedAt !== 'string' || !Number.isFinite(Date.parse(record.updatedAt)))
+				return [];
+			if (!record.changes || typeof record.changes !== 'object' || Array.isArray(record.changes)) return [];
+			const rawChanges = record.changes as Record<string, unknown>;
+			const changes: NoteChanges = {};
+			if (typeof rawChanges.title === 'string') changes.title = rawChanges.title.slice(0, 200);
+			if (typeof rawChanges.content === 'string') changes.content = rawChanges.content.slice(0, 2 * 1024 * 1024);
+			if (typeof rawChanges.pinned === 'boolean') changes.pinned = rawChanges.pinned;
+			if (typeof rawChanges.archived === 'boolean') changes.archived = rawChanges.archived;
+			if (rawChanges.folderId === null || typeof rawChanges.folderId === 'string')
+				changes.folderId = rawChanges.folderId;
+			if (!Object.keys(changes).length) return [];
+			return [
+				{
+					id: record.id,
+					changes,
+					updatedAt: record.updatedAt,
+					attempts:
+						typeof record.attempts === 'number' && Number.isSafeInteger(record.attempts) && record.attempts >= 0
+							? record.attempts
+							: 0,
+					nextAttemptAt:
+						typeof record.nextAttemptAt === 'number' && Number.isFinite(record.nextAttemptAt)
+							? record.nextAttemptAt
+							: Number.POSITIVE_INFINITY,
+				},
+			];
+		});
+	} catch {
+		return [];
 	}
-} catch {
-	localStorage.removeItem(NOTE_OUTBOX_KEY);
+}
+
+const storedNoteOutbox = tryGetLocalStorage(NOTE_OUTBOX_KEY);
+const restoredNoteOutbox = parseStoredNoteOutbox(storedNoteOutbox);
+for (const item of restoredNoteOutbox) noteOutbox.set(item.id, item);
+if (storedNoteOutbox && storedNoteOutbox !== '[]' && restoredNoteOutbox.length === 0) {
+	tryRemoveLocalStorage(NOTE_OUTBOX_KEY);
 }
 
 let outboxPersistTimer = 0;
@@ -30,7 +68,7 @@ export function persistNoteOutbox(immediate = false): void {
 	}
 	const write = () => {
 		if (noteOutbox.size) trySetLocalStorage(NOTE_OUTBOX_KEY, JSON.stringify([...noteOutbox.values()]));
-		else localStorage.removeItem(NOTE_OUTBOX_KEY);
+		else tryRemoveLocalStorage(NOTE_OUTBOX_KEY);
 	};
 	if (immediate) write();
 	// Debounce the hot path (typing); transitions that add/remove entries flush immediately.
