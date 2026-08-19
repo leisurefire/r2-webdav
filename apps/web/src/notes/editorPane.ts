@@ -263,6 +263,37 @@ function resizeNoteTitle(control: HTMLTextAreaElement): void {
 	control.style.height = `${control.scrollHeight}px`;
 }
 
+export function renderNoteEditorLoadFailure(
+	source: HTMLElement,
+	content: string,
+	findButtons: Iterable<HTMLElement>,
+	language: 'zh' | 'en',
+): void {
+	source.classList.remove('note-source-pending');
+	source.removeAttribute('aria-busy');
+	const failure = document.createElement('div');
+	failure.className = 'note-editor-load-error';
+	const message = document.createElement('p');
+	message.setAttribute('role', 'alert');
+	message.textContent =
+		language === 'zh'
+			? '正文编辑器加载失败。下方为只读内容，请刷新页面后重试。'
+			: 'The note editor could not load. A read-only copy appears below; refresh the page to try again.';
+	failure.append(message);
+	if (content) {
+		const preview = document.createElement('pre');
+		preview.textContent = content;
+		failure.append(preview);
+	}
+	source.append(failure);
+	const findUnavailable = language === 'zh' ? '正文编辑器不可用' : 'Content editor unavailable';
+	for (const button of findButtons) {
+		if (button instanceof HTMLButtonElement) button.disabled = true;
+		button.title = findUnavailable;
+		button.setAttribute('aria-label', findUnavailable);
+	}
+}
+
 /** Design line-height for titles; fitted box never shrinks below this. */
 const TITLE_LINE_HEIGHT_RATIO = 1.18;
 /** Sample covering Latin descenders/ascenders and CJK for ink fallbacks. */
@@ -599,29 +630,7 @@ export function bindNoteEditor(
 		})
 		.catch((error) => {
 			console.error('Markdown editor failed to load', error);
-			source.classList.remove('note-source-pending');
-			source.removeAttribute('aria-busy');
-			const failure = document.createElement('div');
-			failure.className = 'note-editor-load-error';
-			const message = document.createElement('p');
-			message.setAttribute('role', 'alert');
-			message.textContent =
-				locale === 'zh'
-					? '正文编辑器加载失败。下方为只读内容，请刷新页面后重试。'
-					: 'The note editor could not load. A read-only copy appears below; refresh the page to try again.';
-			failure.append(message);
-			if (draftContent) {
-				const preview = document.createElement('pre');
-				preview.textContent = draftContent;
-				failure.append(preview);
-			}
-			source.append(failure);
-			const findUnavailable = locale === 'zh' ? '正文编辑器不可用' : 'Content editor unavailable';
-			actionButtons('[data-note-find]').forEach((button) => {
-				if (button instanceof HTMLButtonElement) button.disabled = true;
-				button.title = findUnavailable;
-				button.setAttribute('aria-label', findUnavailable);
-			});
+			renderNoteEditorLoadFailure(source, draftContent, actionButtons('[data-note-find]'), locale);
 			for (const host of actionHosts) {
 				const status = host.querySelector<HTMLElement>('[data-note-save-status]');
 				if (!status) continue;
