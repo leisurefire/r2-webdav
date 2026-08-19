@@ -49,6 +49,20 @@ describe('note content search', () => {
 		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('2 / 2');
 	});
 
+	it('tracks the nearest match when the caret moves through the note', () => {
+		const view = editor('alpha beta\nalpha beta', 'en');
+		openMarkdownSearch(view);
+		const input = view.dom.querySelector<HTMLInputElement>('.note-search-field input')!;
+		input.value = 'beta';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+
+		view.dispatch({ selection: { anchor: 'alpha beta\n'.length } });
+		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('2 / 2');
+
+		view.dispatch({ selection: { anchor: view.state.doc.length } });
+		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('2 / 2');
+	});
+
 	it('supports literal, case-sensitive, and whole-word searches', () => {
 		const view = editor('Cat cat catalog \\n');
 		openMarkdownSearch(view);

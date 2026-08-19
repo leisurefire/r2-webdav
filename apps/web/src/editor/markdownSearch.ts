@@ -233,7 +233,8 @@ class NoteSearchPanel implements Panel {
 		}
 		const selection = this.view.state.selection.main;
 		const selected = matches.findIndex((match) => match.from === selection.from && match.to === selection.to);
-		const current = selected < 0 ? 1 : selected + 1;
+		const nearby = matches.findIndex((match) => match.to >= selection.from);
+		const current = (selected >= 0 ? selected : nearby >= 0 ? nearby : 0) + 1;
 		this.count.textContent = this.copy.result(current, matches.length);
 		this.count.setAttribute('aria-label', this.copy.status(current, matches.length));
 	}
