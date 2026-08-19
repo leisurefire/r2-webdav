@@ -190,7 +190,8 @@ describe('authentication and file API', () => {
 	it('forces uploaded content to download in a sandbox and returns correct range metadata', async () => {
 		const token = await login();
 		const authorization = { Authorization: `Bearer ${token}` };
-		await env.bucket.put('fs/default/page.html', '<script>document.cookie</script>', {
+		const content = '<script>document.cookie</script>';
+		await env.bucket.put('fs/default/page.html', content, {
 			httpMetadata: { contentType: 'text/html', contentDisposition: 'inline' },
 		});
 		const response = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
@@ -202,6 +203,14 @@ describe('authentication and file API', () => {
 		expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
 		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(response.headers.get('Last-Modified')).not.toBeNull();
+		const suffix = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
+			headers: { ...authorization, Range: 'bytes=-8' },
+		});
+		const contentSize = new TextEncoder().encode(content).byteLength;
+		expect(suffix.status).toBe(206);
+		expect(suffix.headers.get('Content-Length')).toBe('8');
+		expect(suffix.headers.get('Content-Range')).toBe(`bytes ${contentSize - 8}-${contentSize - 1}/${contentSize}`);
+		expect(await suffix.text()).toBe(content.slice(-8));
 		const unchanged = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
 			headers: { ...authorization, 'If-None-Match': response.headers.get('ETag')! },
 		});

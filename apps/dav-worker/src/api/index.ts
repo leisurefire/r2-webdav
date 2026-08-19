@@ -26,7 +26,14 @@ import {
 } from '../auth';
 import { handleWebDav } from '../webdav';
 import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../shared/ical';
-import { errorFromStatus, failedReadIsNotModified, jsonData, jsonError, methodNotAllowed } from '../shared/http';
+import {
+	errorFromStatus,
+	failedReadIsNotModified,
+	jsonData,
+	jsonError,
+	methodNotAllowed,
+	objectContentRange,
+} from '../shared/http';
 import {
 	bumpCalendarCtag,
 	calendarKey,
@@ -146,20 +153,17 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 	}
 	if (object.customMetadata?.resourcetype === '<collection />') return jsonError('BAD_REQUEST', 'Path is a directory');
 	if (url.searchParams.get('download') === '1') {
-		const rangeOffset = object.range && 'offset' in object.range ? (object.range.offset ?? 0) : 0;
-		const rangeLength = object.range && 'length' in object.range ? (object.range.length ?? object.size) : object.size;
+		const { rangeOffset, rangeEnd, contentLength } = objectContentRange(object);
 		const fileName = path.split('/').at(-1)!;
 		return new Response(object.body, {
 			status: request.headers.has('Range') && object.range ? 206 : 200,
 			headers: {
 				'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-				'Content-Length': String(rangeLength),
+				'Content-Length': String(contentLength),
 				ETag: object.httpEtag,
 				'Last-Modified': object.uploaded.toUTCString(),
 				'Accept-Ranges': 'bytes',
-				...(object.range
-					? { 'Content-Range': `bytes ${rangeOffset}-${rangeOffset + rangeLength - 1}/${object.size}` }
-					: {}),
+				...(object.range ? { 'Content-Range': `bytes ${rangeOffset}-${rangeEnd}/${object.size}` } : {}),
 				'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
 				'Content-Security-Policy': "sandbox; default-src 'none'",
 			},

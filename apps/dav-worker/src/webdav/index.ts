@@ -1,7 +1,7 @@
 import { readTextBody } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
 import { FILE_ROOT } from '../env';
-import { failedReadIsNotModified } from '../shared/http';
+import { failedReadIsNotModified, objectContentRange } from '../shared/http';
 
 const STORAGE_ROOT = FILE_ROOT;
 const MAX_XML_BODY_BYTES = 1024 * 1024;
@@ -847,8 +847,7 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 				headers: { ETag: object.httpEtag, 'Last-Modified': object.uploaded.toUTCString() },
 			});
 		} else {
-			const { rangeOffset, rangeEnd } = calcContentRange(object);
-			const contentLength = rangeEnd - rangeOffset + 1;
+			const { rangeOffset, rangeEnd, contentLength } = objectContentRange(object);
 			const rangeRequested = request.headers.has('Range') && object.range !== undefined;
 			return new Response(object.body, {
 				status: rangeRequested ? 206 : 200,
@@ -889,24 +888,6 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 			});
 		}
 	}
-}
-
-function calcContentRange(object: R2ObjectBody) {
-	let rangeOffset = 0;
-	let rangeEnd = object.size - 1;
-	if (object.range) {
-		if ('suffix' in object.range) {
-			// Case 3: {suffix: number}
-			rangeOffset = object.size - object.range.suffix;
-		} else {
-			// Case 1: {offset: number, length?: number}
-			// Case 2: {offset?: number, length: number}
-			rangeOffset = object.range.offset ?? 0;
-			let length = object.range.length ?? object.size - rangeOffset;
-			rangeEnd = Math.min(rangeOffset + length - 1, object.size - 1);
-		}
-	}
-	return { rangeOffset, rangeEnd };
 }
 
 async function handle_put(request: Request, bucket: R2Bucket): Promise<Response> {

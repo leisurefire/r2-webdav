@@ -65,3 +65,31 @@ export function failedReadIsNotModified(request: Request): boolean {
 		(request.headers.has('If-None-Match') || request.headers.has('If-Modified-Since'))
 	);
 }
+
+/** Normalize the range metadata returned by R2 for response headers. */
+export function objectContentRange(object: Pick<R2ObjectBody, 'range' | 'size'>): {
+	rangeOffset: number;
+	rangeEnd: number;
+	contentLength: number;
+} {
+	let rangeOffset = 0;
+	let contentLength = object.size;
+	if (object.range) {
+		// Some R2-compatible runtimes expose all three keys with undefined values,
+		// so discriminate by the value instead of key presence.
+		const range = object.range as { offset?: number; length?: number; suffix?: number };
+		const suffix = range.suffix;
+		if (typeof suffix === 'number') {
+			contentLength = Math.min(Math.max(suffix, 0), object.size);
+			rangeOffset = object.size - contentLength;
+		} else {
+			rangeOffset = Math.min(Math.max(range.offset ?? 0, 0), object.size);
+			contentLength = Math.min(Math.max(range.length ?? object.size - rangeOffset, 0), object.size - rangeOffset);
+		}
+	}
+	return {
+		rangeOffset,
+		rangeEnd: rangeOffset + contentLength - 1,
+		contentLength,
+	};
+}
