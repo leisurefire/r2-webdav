@@ -1,15 +1,22 @@
 const enhancedTrees = new WeakSet<HTMLElement>();
 
 function visibleRows(tree: HTMLElement): HTMLElement[] {
-	return [...tree.querySelectorAll<HTMLElement>('.collection-tree-row, .note-card-open')].filter(
-		(row) => row.offsetParent !== null || getComputedStyle(row).display !== 'none',
-	);
+	return [...tree.querySelectorAll<HTMLElement>('.collection-tree-row, .note-card-open')].filter((row) => {
+		if (row.closest('[hidden], .notes-tree-children.is-collapsing')) return false;
+		for (let current: HTMLElement | null = row; current && current !== tree; current = current.parentElement) {
+			const style = getComputedStyle(current);
+			if (style.display === 'none' || style.visibility === 'hidden') return false;
+		}
+		return true;
+	});
 }
 
 /** Apply one predictable keyboard and ARIA model to files, notes, and bookmark trees. */
 export function enhanceCollectionTrees(root: ParentNode = document): void {
 	root.querySelectorAll<HTMLElement>('.notes-tree').forEach((tree) => {
 		tree.setAttribute('role', 'tree');
+		tree.querySelectorAll<HTMLElement>('.notes-tree-children').forEach((group) => group.setAttribute('role', 'group'));
+		tree.querySelectorAll<HTMLElement>('.note-tree-node').forEach((node) => node.setAttribute('role', 'none'));
 		tree.querySelectorAll<HTMLElement>('.collection-tree-row, .note-card-open').forEach((row, index) => {
 			row.setAttribute('role', 'treeitem');
 			const host = row.closest<HTMLElement>('.note-tree-node');
