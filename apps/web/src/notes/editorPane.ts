@@ -698,6 +698,6 @@ document.addEventListener('truespace:command:notes-find', () => {
 	const openMobileEditor = document.querySelector<HTMLElement>('dialog[open] [data-note-editor-id]');
 	const editor = openMobileEditor ?? document.querySelector<HTMLElement>('.note-editor-desktop[data-note-editor-id]');
 	const source = editor?.querySelector<HTMLElement>('[data-note-source]');
-	if (source?.getAttribute('aria-busy') === 'true') return;
+	if (!source?.querySelector('.cm-editor')) return;
 	editor?.querySelector<HTMLButtonElement>('[data-note-find]')?.click();
 });

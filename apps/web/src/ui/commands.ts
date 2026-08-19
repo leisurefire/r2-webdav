@@ -22,6 +22,17 @@ const emit = (name: string): void => {
 };
 const go = (path: string) => () => navigate(path);
 
+function activeNoteEditor(): HTMLElement | null {
+	return (
+		document.querySelector<HTMLElement>('dialog[open] [data-note-editor-id]') ??
+		document.querySelector<HTMLElement>('.note-editor-desktop[data-note-editor-id]')
+	);
+}
+
+export function isActiveNoteEditorReady(): boolean {
+	return Boolean(activeNoteEditor()?.querySelector('.note-source .cm-editor'));
+}
+
 const commands: AppCommand[] = [
 	{
 		id: 'global.palette',
@@ -224,7 +235,7 @@ const commands: AppCommand[] = [
 		group: { zh: '便签', en: 'Notes' },
 		shortcuts: ['Mod+F'],
 		keywords: ['正文', '文章', 'content', 'find'],
-		when: () => Boolean(document.querySelector('.note-source:not([aria-busy="true"])')),
+		when: isActiveNoteEditorReady,
 		run: () => emit('notes-find'),
 	},
 	{
