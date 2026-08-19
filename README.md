@@ -95,13 +95,10 @@ The feature uses the same Pages `API_KEY` secret as the Notes AI tools. Configur
 ## Verification
 
 ```bash
-npm run typecheck
-npm test
-npm run build
-npm run format:check
+npm run verify
 ```
 
-Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. CI additionally runs the WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites.
+The release gate checks formatting, every workspace's TypeScript types and tests, and the production site plus SPA builds. Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. CI additionally runs the WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites. See [quality-review.md](quality-review.md) for the product review matrix and manual accessibility checklist.
 
 ## Deployment
 

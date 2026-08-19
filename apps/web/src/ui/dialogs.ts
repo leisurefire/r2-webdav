@@ -30,7 +30,10 @@ export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOpt
 				returnFocus?.isConnected &&
 				!returnFocus.matches(':disabled') &&
 				!returnFocus.closest('[inert]') &&
-				(currentFocus === null || currentFocus === document.body || currentFocus === dialog || dialog.contains(currentFocus))
+				(currentFocus === null ||
+					currentFocus === document.body ||
+					currentFocus === dialog ||
+					dialog.contains(currentFocus))
 			) {
 				returnFocus.focus({ preventScroll: true });
 			}

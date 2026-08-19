@@ -67,13 +67,10 @@ Worker 的本地 R2 由 Wrangler 模拟。D1 schema 以 `apps/dav-worker/migrati
 ## 质量检查
 
 ```bash
-npm run typecheck
-npm test
-npm run build
-npm run format:check
+npm run verify
 ```
 
-Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。WebDAV 协议变更还应覆盖 `basic`、`copymove`、`props` 与 `locks` Litmus 套件。
+发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并构建产品站与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。WebDAV 协议变更还应在 CI 覆盖 `basic`、`copymove`、`props` 与 `locks` Litmus 套件；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
 
 ## 模块边界
 

@@ -1,0 +1,75 @@
+# TrueSpace 20-round product quality review
+
+Review date: 2026-08-20
+
+## Scope and method
+
+Each round reviewed both browser behavior and its Worker or Pages contract before making a focused, reviewable commit. The review covered UI consistency, keyboard and assistive-technology behavior, failure recovery, bounded resource use, API semantics, documentation, and automated tests. A round was complete only after relevant type checks and tests passed.
+
+## Iteration record
+
+| Round | Commit                   | Frontend and backend outcome                                                                                        |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 1     | `f56cd0a`                | Made startup, locale, shell, and session storage optional so privacy settings do not prevent the app from loading.  |
+| 2     | `4fe9912`                | Preserved focus, selection, disabled controls, and progress affordances in Windows forced-colors mode.              |
+| 3     | `2896e5d`                | Restored focus to modal openers while respecting workflows that intentionally choose a new destination.             |
+| 4     | `d0cb292`                | Completed account-menu Arrow, Home, End, and Escape behavior with deterministic focus return.                       |
+| 5     | `7f4910f`                | Removed collapsed tree descendants from the focus order and aligned tree/group presentation semantics.              |
+| 6     | `0fbc772`                | Bounded remote previews with HTTP Range, oversize detection, stream cancellation, and Worker range coverage.        |
+| 7     | `d019dda`                | Returned explicit `405` responses and `Allow` headers for known Worker API routes, including CORS exposure.         |
+| 8     | `1f6e73f`                | Ensured username and password checks both run, avoiding credential comparison short-circuit behavior.               |
+| 9     | `4e5a8fa`                | Applied the same method contract and error code to Pages Notes and AI endpoints.                                    |
+| 10    | `4690850`                | Added complete month-grid keyboard movement and row, column, date, and today semantics.                             |
+| 11    | `eb66898`                | Kept calendar preferences and cached ranges usable when persistent browser storage is unavailable.                  |
+| 12    | `2e707ed`                | Validated and bounded the note outbox and made note cache persistence best effort.                                  |
+| 13    | `d34e5ac`                | Bounded bookmark depth and node count, validated imported fields, and stabilized duplicate folder identifiers.      |
+| 14    | `6877766`                | Exposed breadcrumb landmarks and current location, plus determinate accessible upload progress.                     |
+| 15    | `9855a4e`                | Retried only safe reads on transient statuses and honored a bounded `Retry-After`.                                  |
+| 16    | `abd7076`                | Added validators and modification dates to downloads and mapped successful conditional reads to `304`.              |
+| 17    | `2640a9c`                | Unified WebDAV and JSON range metadata, including suffix ranges and runtime-compatible R2 range shapes.             |
+| 18    | `3898171`                | Validated file caches against the server's 5,000-entry bound and kept file workflows usable without storage.        |
+| 19    | `11c283d`                | Made settings, AI preferences, login, and sessions storage-resilient and tested tab focus and ARIA synchronization. |
+| 20    | This release-gate commit | Added one reproducible verification command, this audit trail, and the final manual review checklist.               |
+
+## External product and platform references
+
+The review used these sources as comparison points, not as requirements to copy another product's visual identity:
+
+- [Notion search](https://www.notion.com/help/search): progressive filtering, sorting, recent-item recovery, and keyboard-first navigation.
+- [Notion duplicate, delete, and restore](https://www.notion.com/help/duplicate-delete-and-restore-content): confirmation and recoverability expectations for destructive actions.
+- [Notion import](https://www.notion.com/help/import-data-into-notion): clear import boundaries and predictable migration outcomes.
+- [WAI-ARIA treegrid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/treegrid/), [dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), and [keyboard interface practice](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/): focus order, composite navigation, modal return focus, and visible focus.
+- [Cloudflare R2 Workers API reference](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/): listing bounds, conditional operations, and ranged object reads.
+
+## Automated release gate
+
+Run from the repository root on Node.js 22 or newer:
+
+```bash
+npm ci
+npm run verify
+```
+
+`npm run verify` runs, in order:
+
+1. Prettier format checking.
+2. TypeScript checking for every workspace.
+3. Worker, Pages Function, shared-contract, and web unit/integration tests.
+4. Production builds for the embedded product site and browser SPA.
+
+The editor performance benchmark is intentionally opt-in (`MODE=benchmark`). WebDAV Litmus suites require the CI service environment and are not represented by the local Vitest total.
+
+## Manual release checklist
+
+- At 200% zoom and a 320 CSS-pixel viewport, the login, file, calendar, notes, links, and settings views do not lose primary actions.
+- Keyboard-only use can reach and leave menus, dialogs, settings tabs, the file tree, the month grid, and all destructive confirmations.
+- A screen reader announces modal titles, current breadcrumbs, upload progress, selected settings tabs, calendar coordinates, errors, and status toasts.
+- Windows High Contrast shows current selection, focus, disabled controls, and progress without relying on background color alone.
+- Slow or offline reads show cached content when available; mutations are not automatically replayed unless the outbox explicitly owns that operation.
+- File preview, upload, rename, move, delete, Markdown-to-note migration, note archive/recovery, bookmark import, and calendar create/edit/delete are checked against both UI state and persisted state.
+- Browser storage denial does not prevent login for the current page lifetime or opening file, calendar, note, bookmark, and settings surfaces.
+- WebDAV and CalDAV smoke tests cover authentication, collection listing, ranged and conditional reads, writes, move/copy, locks, calendar query, and deletion in staging before production routing changes.
+
+## Deliberate limits
+
+This release remains a fixed single-user deployment. Multipart uploads, multi-tenant isolation, billing, and full ACLs are outside the stated scope. The in-memory session fallback survives storage denial for the current page lifetime; persistence across a reload still requires usable browser storage or a new login. These constraints are documented so they are not mistaken for completed production capabilities.
