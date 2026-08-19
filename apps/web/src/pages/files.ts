@@ -1,4 +1,4 @@
-import { mapConcurrent, type FileEntry, type FileListing } from '@r2-webdav/shared-types';
+import { isRecord, isUuid, mapConcurrent, type FileEntry, type FileListing } from '@r2-webdav/shared-types';
 import '../styles/files.css';
 import { api, ApiError } from '../api/client';
 import {
@@ -31,7 +31,7 @@ import {
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
-import { trySetLocalStorage } from '../utils/storage';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 
 export { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
@@ -195,6 +195,43 @@ export function fileCacheKey(path: string): string {
 	return `r2_files_${encodeURIComponent(path || 'root')}`;
 }
 
+export function normalizeCachedFileListing(value: unknown, expectedPath: string): FileListing | null {
+	if (!isRecord(value) || value.path !== expectedPath || !Array.isArray(value.entries)) return null;
+	if (value.entries.length > 5_000) return null;
+	const entries: FileEntry[] = [];
+	for (const item of value.entries) {
+		if (
+			!isRecord(item) ||
+			typeof item.name !== 'string' ||
+			!item.name ||
+			item.name.length > 1_024 ||
+			typeof item.path !== 'string' ||
+			!item.path ||
+			item.path.length > 4_096 ||
+			(item.type !== 'file' && item.type !== 'directory') ||
+			typeof item.size !== 'number' ||
+			!Number.isFinite(item.size) ||
+			item.size < 0 ||
+			typeof item.modifiedAt !== 'string' ||
+			!Number.isFinite(Date.parse(item.modifiedAt)) ||
+			typeof item.etag !== 'string' ||
+			item.etag.length > 1_024 ||
+			(item.contentType !== undefined && (typeof item.contentType !== 'string' || item.contentType.length > 1_024))
+		)
+			return null;
+		entries.push({
+			name: item.name,
+			path: item.path,
+			type: item.type,
+			size: item.size,
+			modifiedAt: item.modifiedAt,
+			etag: item.etag,
+			...(typeof item.contentType === 'string' ? { contentType: item.contentType } : {}),
+		});
+	}
+	return { path: expectedPath, entries };
+}
+
 function rememberFileListing(listing: FileListing): void {
 	fileCache.delete(listing.path);
 	fileCache.set(listing.path, listing);
@@ -204,8 +241,8 @@ function rememberFileListing(listing: FileListing): void {
 		fileCache.delete(oldestPath);
 		validatedFilePaths.delete(oldestPath);
 		fileValidatedAt.delete(oldestPath);
-		localStorage.removeItem(fileCacheKey(oldestPath));
-		localStorage.removeItem(`${fileCacheKey(oldestPath)}_time`);
+		tryRemoveLocalStorage(fileCacheKey(oldestPath));
+		tryRemoveLocalStorage(`${fileCacheKey(oldestPath)}_time`);
 	}
 }
 
@@ -216,15 +253,21 @@ export function cachedFiles(path: string): FileListing | null {
 		return cached;
 	}
 	try {
-		const listing = JSON.parse(localStorage.getItem(fileCacheKey(path)) ?? 'null') as FileListing | null;
-		if (listing?.path === path && Array.isArray(listing.entries)) {
+		const cacheKey = fileCacheKey(path);
+		const stored = tryGetLocalStorage(cacheKey);
+		const listing = normalizeCachedFileListing(JSON.parse(stored ?? 'null') as unknown, path);
+		if (listing) {
 			rememberFileListing(listing);
-			const storedAt = Number(localStorage.getItem(`${fileCacheKey(path)}_time`) ?? 0);
+			const storedAt = Number(tryGetLocalStorage(`${cacheKey}_time`) ?? 0);
 			if (Number.isFinite(storedAt) && storedAt > 0) fileValidatedAt.set(path, storedAt);
+		} else if (stored !== null) {
+			tryRemoveLocalStorage(cacheKey);
+			tryRemoveLocalStorage(`${cacheKey}_time`);
 		}
-		return listing?.path === path ? listing : null;
+		return listing;
 	} catch {
-		localStorage.removeItem(fileCacheKey(path));
+		tryRemoveLocalStorage(fileCacheKey(path));
+		tryRemoveLocalStorage(`${fileCacheKey(path)}_time`);
 		return null;
 	}
 }
@@ -341,9 +384,9 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 				try {
 					let migration: { noteId: string; created: boolean };
 					try {
-						const stored = JSON.parse(localStorage.getItem(migrationKey) ?? 'null') as typeof migration | null;
+						const stored = JSON.parse(tryGetLocalStorage(migrationKey) ?? 'null') as typeof migration | null;
 						migration =
-							stored?.noteId && typeof stored.created === 'boolean'
+							stored && isUuid(stored.noteId) && typeof stored.created === 'boolean'
 								? stored
 								: { noteId: crypto.randomUUID(), created: false };
 					} catch {
@@ -375,7 +418,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 						);
 						return;
 					}
-					localStorage.removeItem(migrationKey);
+					tryRemoveLocalStorage(migrationKey);
 					await api.clearFilePreview(entry.path);
 					dialog.close();
 					toast(locale === 'zh' ? '已迁移到便签' : 'Moved to notes');
