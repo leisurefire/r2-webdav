@@ -1,0 +1,122 @@
+.command-dialog {
+	width: min(640px, calc(100vw - 28px));
+	padding: 0;
+	overflow: hidden;
+}
+
+.command-shell {
+	display: grid;
+	grid-template-rows: auto auto minmax(140px, min(54vh, 520px));
+	background: var(--panel-bg);
+}
+
+.command-shell > header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 16px 18px 10px;
+}
+
+.command-shell > header div {
+	display: grid;
+	gap: 2px;
+}
+
+.command-shell > header small,
+.command-result small {
+	color: var(--quiet);
+}
+
+.command-search {
+	padding: 0 12px 10px;
+}
+
+.command-search input {
+	width: 100%;
+	height: 42px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--surface);
+	color: var(--ink);
+	font: inherit;
+}
+
+.command-search input:focus {
+	border-color: var(--accent);
+	outline: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.command-results {
+	overflow-y: auto;
+	padding: 0 8px 10px;
+}
+
+.command-result {
+	width: 100%;
+	min-height: 48px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 7px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--ink);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.command-result > span:first-child {
+	display: grid;
+	gap: 2px;
+}
+
+.command-result:hover,
+.command-result.active {
+	background: var(--hover-bg);
+}
+
+.command-shortcuts {
+	display: flex;
+	gap: 5px;
+	flex: none;
+}
+
+kbd {
+	min-width: 24px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 2px 6px;
+	border: 1px solid var(--line);
+	border-bottom-color: color-mix(in srgb, var(--line) 65%, var(--ink));
+	border-radius: 5px;
+	background: var(--surface);
+	color: var(--muted);
+	font:
+		11px/1.45 ui-monospace,
+		SFMono-Regular,
+		Consolas,
+		monospace;
+	box-shadow: 0 1px 0 rgb(0 0 0 / 0.05);
+}
+
+.command-empty {
+	padding: 36px 12px;
+	color: var(--quiet);
+	text-align: center;
+}
+
+@media (max-width: 760px) {
+	.command-dialog {
+		margin-top: 10vh;
+		align-self: start;
+	}
+
+	.command-shell {
+		grid-template-rows: auto auto minmax(180px, 58vh);
+	}
+}

@@ -1,10 +1,11 @@
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import '../styles/bookmarks.css';
-import { html, refreshIcons, shell, sidebarContext } from '../shell';
+import { html, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
 import { locale } from '../i18n';
 import {
 	collapseTreeBranch,
 	emptyStateMarkup,
+	errorBannerMarkup,
 	expandTreeBranch,
 	iconToolbarMarkup,
 	renderTreeNodes,
@@ -14,97 +15,47 @@ import {
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
 import { enhanceSelect } from '../ui/dropdown';
-import { bindBookmarkPreviews } from '../bookmarks/previews';
-import { bookmarkHub, pullBookmarks } from '../bookmarks/store';
+import { bookmarkHub, bookmarkLoadError, pullBookmarks } from '../bookmarks/store';
+import { buildBookmarkFolderTree, type BookmarkCard, type BookmarkFolder } from '../bookmarks/model';
 
-interface BookmarkCard {
-	title: string;
-	url: string;
-	domain: string;
-	path: string[];
-	dateModified: number;
-}
-
-interface BookmarkFolder {
-	key: string;
-	name: string;
-	path: string[];
-	links: BookmarkCard[];
-	folders: BookmarkFolder[];
-}
-
-let bookmarkFolderPath: string[] = [];
+let selectedBookmarkFolderKey = '';
+let bookmarkSearchQuery = '';
 export const bookmarkExpandedFolders = new Set<string>();
 let bookmarkTreeHighlightPending: string | undefined;
 let cachedBookmarkHub: BookmarkHub | null | undefined;
 let cachedBookmarkLocale = '';
 let cachedBookmarkTree: BookmarkFolder | null = null;
 const bookmarkFolderOptionsCache = new WeakMap<BookmarkFolder, BookmarkFolder[]>();
+let linksRenderRequest = 0;
 
 export function bookmarkFolderTree(): BookmarkFolder {
 	if (cachedBookmarkTree && cachedBookmarkHub === bookmarkHub && cachedBookmarkLocale === locale) {
 		return cachedBookmarkTree;
 	}
-	const build = (nodes: BookmarkHub['nodes'], path: string[]): BookmarkFolder => {
-		const links: BookmarkCard[] = [];
-		const folders: BookmarkFolder[] = [];
-		for (const node of nodes) {
-			if (typeof node.url === 'string' && /^https?:\/\//i.test(node.url)) {
-				try {
-					const parsed = new URL(node.url);
-					links.push({
-						title: node.title.trim(),
-						url: node.url,
-						domain: parsed.hostname,
-						path,
-						dateModified: Number.isFinite(node.dateModified) ? node.dateModified : 0,
-					});
-				} catch {
-					/* Ignore malformed links. */
-				}
-			} else if (Array.isArray(node.children)) {
-				const folderPath = [...path, node.title.trim() || (locale === 'zh' ? '未命名文件夹' : 'Untitled folder')];
-				folders.push({
-					...build(node.children, folderPath),
-					key: folderPath.join('\u001f'),
-					name: folderPath.at(-1)!,
-					path: folderPath,
-				});
-			}
-		}
-		return {
-			key: path.join('\u001f'),
-			name: path.at(-1) ?? (locale === 'zh' ? '全部链接' : 'All links'),
-			path,
-			links,
-			folders,
-		};
-	};
 	cachedBookmarkHub = bookmarkHub;
 	cachedBookmarkLocale = locale;
-	cachedBookmarkTree = build(bookmarkHub?.nodes ?? [], []);
+	cachedBookmarkTree = buildBookmarkFolderTree(bookmarkHub, {
+		all: locale === 'zh' ? '全部链接' : 'All links',
+		untitled: locale === 'zh' ? '未命名文件夹' : 'Untitled folder',
+	});
 	return cachedBookmarkTree;
 }
 
 export function bookmarkCardMarkup(card: BookmarkCard): string {
-	let favicon = '';
-	try {
-		favicon = new URL('/favicon.ico', card.url).href;
-	} catch {
-		/* The card URL was already validated. */
-	}
-	return `<a class="bookmark-card" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
-		<div class="bookmark-card-body">${card.title ? `<h3>${html(card.title)}</h3>` : ''}<div class="bookmark-link"><span class="bookmark-favicon"><span data-bookmark-fallback>${html(card.domain.slice(0, 1).toUpperCase())}</span>${favicon ? `<img data-bookmark-icon src="${html(favicon)}" alt="" loading="lazy" referrerpolicy="no-referrer" hidden>` : ''}</span><p>${html(card.url)}</p></div><div class="bookmark-card-meta"><small>${html(card.path.filter(Boolean).join(' / '))}</small><time>${card.dateModified ? new Date(card.dateModified).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en') : ''}</time></div></div>
+	const searchable = `${card.title} ${card.url} ${card.domain} ${card.path.join(' ')}`.toLocaleLowerCase();
+	return `<a class="bookmark-card" data-bookmark-search-value="${html(searchable)}" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
+		<div class="bookmark-card-body">${card.title ? `<h3>${html(card.title)}</h3>` : ''}<div class="bookmark-link"><span class="bookmark-favicon"><span>${html(card.domain.slice(0, 1).toUpperCase())}</span></span><p>${html(card.url)}</p></div><div class="bookmark-card-meta"><small>${html(card.path.filter(Boolean).join(' / '))}</small><time>${card.dateModified ? new Date(card.dateModified).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en') : ''}</time></div></div>
 	</a>`;
 }
 
-export function bookmarkPathMarkup(path: string[]): string {
+export function bookmarkPathMarkup(folder: BookmarkFolder): string {
+	const path = folder.path;
 	const rootLabel = locale === 'zh' ? '全部链接' : 'All links';
 	const crumbs = [
 		`<button type="button" class="bookmark-path-item ${path.length ? '' : 'current'}" data-bookmark-path="">${rootLabel}</button>`,
 	];
 	path.forEach((name, index) => {
-		const target = path.slice(0, index + 1).join('\u001f');
+		const target = folder.pathKeys[index];
 		crumbs.push('<span class="bookmark-path-separator" aria-hidden="true">/</span>');
 		crumbs.push(
 			`<button type="button" class="bookmark-path-item ${index === path.length - 1 ? 'current' : ''}" data-bookmark-path="${html(target)}">${html(name)}</button>`,
@@ -138,51 +89,79 @@ export function bookmarkFolderTreeMarkup(root: BookmarkFolder, selectedKey: stri
 			const expanded = hasChildren && bookmarkExpandedFolders.has(folder.key);
 			return `<div class="note-tree-node note-folder-card ${active ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}"><button type="button" class="collection-tree-row" data-bookmark-folder="${html(folder.key)}" data-bookmark-has-children="${hasChildren}">${treeLeadingMarkup(expanded ? 'folder-open' : 'folder', expanded)}<span>${html(folder.name)}</span></button>${expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
 		},
+		0,
+		(folder) => bookmarkExpandedFolders.has(folder.key),
 	);
 }
 
-export function expandBookmarkAncestors(key: string): void {
-	const path = key.split('\u001f');
-	for (let depth = 1; depth < path.length; depth += 1) {
-		bookmarkExpandedFolders.add(path.slice(0, depth).join('\u001f'));
+function bookmarkFolderByKey(root: BookmarkFolder, key: string): BookmarkFolder | null {
+	if (!key || root.key === key) return root;
+	for (const folder of root.folders) {
+		const found = bookmarkFolderByKey(folder, key);
+		if (found) return found;
 	}
+	return null;
+}
+
+export function expandBookmarkAncestors(folder: BookmarkFolder): void {
+	for (const key of folder.pathKeys.slice(0, -1)) bookmarkExpandedFolders.add(key);
+}
+
+function applyBookmarkSearch(content: HTMLElement): void {
+	const query = bookmarkSearchQuery.trim().toLocaleLowerCase();
+	let visible = 0;
+	content.querySelectorAll<HTMLElement>('[data-bookmark-search-value]').forEach((card) => {
+		const matches = !query || (card.dataset.bookmarkSearchValue ?? '').includes(query);
+		card.hidden = !matches;
+		if (matches) visible += 1;
+	});
+	const empty = content.querySelector<HTMLElement>('[data-bookmark-search-empty]');
+	if (empty) empty.hidden = visible > 0;
 }
 
 export function paintBookmarkView(): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content');
-	if (!content) return;
+	if (!content || pageFromPath() !== 'links') return;
 	const root = bookmarkFolderTree();
-	let folder = root;
-	for (const name of bookmarkFolderPath) folder = folder.folders.find((item) => item.name === name) ?? root;
-	if (folder === root && bookmarkFolderPath.length) bookmarkFolderPath = [];
-	const cards = folder.links;
-	const selectedFolderKey = bookmarkFolderPath.join('\u001f');
-	if (selectedFolderKey) expandBookmarkAncestors(selectedFolderKey);
+	const folder = bookmarkFolderByKey(root, selectedBookmarkFolderKey) ?? root;
+	if (folder === root) selectedBookmarkFolderKey = '';
+	const cards = folder === root ? root.allLinks : folder.links;
+	const selectedFolderKey = folder.key;
+	if (selectedFolderKey) expandBookmarkAncestors(folder);
 	const folderOptions = bookmarkFolderOptions(root)
 		.map(
 			(item) =>
-				`<option value="${html(item.key)}" ${item.path.join('\u001f') === bookmarkFolderPath.join('\u001f') ? 'selected' : ''}>${html(item.path.length ? item.path.join(' / ') : item.name)}</option>`,
+				`<option value="${html(item.key)}" ${item.key === selectedFolderKey ? 'selected' : ''}>${html(item.path.length ? item.path.join(' / ') : item.name)}</option>`,
 		)
 		.join('');
 	const folderTree = bookmarkFolderTreeMarkup(root, selectedFolderKey);
 	const refreshLabel = locale === 'zh' ? '拉取链接' : 'Refresh links';
 	content.innerHTML = `<div class="links-layout">
 		<div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap"><select class="input bookmark-folder-select" aria-label="${locale === 'zh' ? '选择链接目录' : 'Choose link folder'}">${folderOptions}</select></div></div>
-		<div class="bookmarks-main">${bookmarkPathMarkup(bookmarkFolderPath)}<div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.length ? cards.map((card) => bookmarkCardMarkup(card)).join('') : emptyStateMarkup(locale === 'zh' ? '暂无保存链接' : 'No saved links', { icon: 'bookmark', className: 'empty-state--fill' })}</div></div>
+		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar">${bookmarkPathMarkup(folder)}<label class="bookmark-search"><span class="visually-hidden">${locale === 'zh' ? '搜索链接' : 'Search links'}</span><input class="input" type="search" data-links-search data-command-id="links.search" value="${html(bookmarkSearchQuery)}" placeholder="${locale === 'zh' ? '搜索链接…' : 'Search links…'}"></label></div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的链接' : 'No matching links') : locale === 'zh' ? '暂无保存链接' : 'No saved links', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
 	</div>`;
 	const context = sidebarContext();
 	if (context)
 		context.innerHTML = workspaceSidebarMarkup({
 			label: locale === 'zh' ? '链接目录' : 'Link folders',
 			tools: iconToolbarMarkup([
-				{ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-links-refresh': true } },
+				{
+					icon: 'refresh-cw',
+					label: refreshLabel,
+					attributes: { 'data-links-refresh': true, 'data-command-id': 'links.refresh' },
+				},
 			]),
 			body: `<div class="note-tree-node note-folder-card ${folder === root ? 'active' : ''} expanded"><button type="button" class="collection-tree-row" data-bookmark-folder="" data-bookmark-has-children="${root.folders.length > 0}" style="--tree-depth:0">${treeLeadingMarkup('bookmark', true)}<span>${locale === 'zh' ? '全部链接' : 'All links'}</span></button>${folderTree ? `<div class="notes-tree-children">${folderTree}</div>` : ''}</div>`,
 		});
 	refreshIcons();
 	const folderSelect = content.querySelector<HTMLSelectElement>('.bookmark-folder-select');
 	if (folderSelect) enhanceSelect(folderSelect, { className: 'bookmark-folder-custom-select' });
-	bindBookmarkPreviews(content);
+	const search = content.querySelector<HTMLInputElement>('[data-links-search]');
+	search?.addEventListener('input', () => {
+		bookmarkSearchQuery = search.value;
+		applyBookmarkSearch(content);
+	});
+	applyBookmarkSearch(content);
 	const path = content.querySelector<HTMLElement>('.bookmark-path');
 	if (path) path.scrollLeft = path.scrollWidth;
 	if (bookmarkTreeHighlightPending !== undefined && context) {
@@ -206,8 +185,9 @@ export function paintBookmarkView(): void {
 					if (wasExpanded) bookmarkExpandedFolders.delete(key);
 					else bookmarkExpandedFolders.add(key);
 				}
-				if (key) expandBookmarkAncestors(key);
-				bookmarkFolderPath = key ? key.split('\u001f') : [];
+				const selectedFolder = bookmarkFolderByKey(root, key);
+				if (selectedFolder) expandBookmarkAncestors(selectedFolder);
+				selectedBookmarkFolderKey = key;
 				paintBookmarkView();
 				if (expanding) {
 					const nextHost = [...(sidebarContext()?.querySelectorAll<HTMLElement>('[data-bookmark-folder]') ?? [])]
@@ -227,13 +207,13 @@ export function paintBookmarkView(): void {
 		button.addEventListener('click', () => {
 			const key = button.dataset.bookmarkPath ?? '';
 			bookmarkTreeHighlightPending = key;
-			bookmarkFolderPath = key ? key.split('\u001f') : [];
+			selectedBookmarkFolderKey = key;
 			paintBookmarkView();
 		}),
 	);
 	folderSelect?.addEventListener('change', (event) => {
 		const key = (event.target as HTMLSelectElement).value;
-		bookmarkFolderPath = key ? key.split('\u001f') : [];
+		selectedBookmarkFolderKey = key;
 		paintBookmarkView();
 	});
 	const refreshLinks = async () => {
@@ -255,7 +235,16 @@ export function paintBookmarkView(): void {
 }
 
 export async function renderLinks(forceSync = false): Promise<void> {
+	const requestId = ++linksRenderRequest;
 	if (!document.querySelector('.links-layout')) shell('links');
 	if (forceSync || !bookmarkHub) await pullBookmarks(true);
+	if (requestId !== linksRenderRequest || pageFromPath() !== 'links') return;
 	paintBookmarkView();
 }
+
+document.addEventListener('truespace:command:links-search', () => {
+	document.querySelector<HTMLInputElement>('[data-links-search]')?.focus();
+});
+document.addEventListener('truespace:command:links-refresh', () => {
+	document.querySelector<HTMLElement>('[data-links-refresh]')?.click();
+});

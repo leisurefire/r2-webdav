@@ -1,0 +1,32 @@
+/* File workspace additions live here; shared controls remain in components.css. */
+.file-upload-progress {
+	display: grid;
+	gap: 7px;
+	margin: 0 var(--page-gutter-x) 10px;
+	padding: 10px 12px;
+	border: 1px solid color-mix(in srgb, var(--module-accent) 24%, var(--line));
+	border-radius: var(--card-radius);
+	background: color-mix(in srgb, var(--module-accent) 5%, var(--panel-bg));
+}
+
+.file-upload-progress > div:first-child {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 12px;
+}
+
+.file-upload-progress span {
+	max-width: 52%;
+	overflow: hidden;
+	color: var(--muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+	.file-upload-progress {
+		margin-inline: 10px;
+	}
+}

@@ -11,9 +11,13 @@
 	--input-caret: #37352f;
 	--muted: #787774;
 	--quiet: #9b9a97;
-	--accent: #2383e2;
-	--accent-hover: #1f75cc;
-	--accent-text: #0b6bcb;
+	--module-accent: #2383e2;
+	--module-accent-hover: #1f75cc;
+	--module-accent-text: #0b6bcb;
+	--module-secondary: #7c6ff0;
+	--accent: var(--module-accent);
+	--accent-hover: var(--module-accent-hover);
+	--accent-text: var(--module-accent-text);
 	--danger: #eb5757;
 	--danger-soft: rgb(235 87 87 / 0.1);
 	--success: #2f9e69;
@@ -63,6 +67,37 @@
 	--motion-emphasis: 320ms cubic-bezier(0.22, 1, 0.36, 1);
 	--motion-spinner: 760ms linear;
 	--motion-pulse: 1200ms ease-in-out;
+}
+
+.app-shell[data-page='files'] {
+	--module-accent: #2383e2;
+	--module-accent-hover: #1f75cc;
+	--module-accent-text: #0b6bcb;
+}
+
+.app-shell[data-page='calendar'],
+.event-dialog,
+.calendar-ai-panel {
+	--module-accent: var(--calendar-accent);
+	--module-accent-hover: var(--calendar-accent-hover);
+	--module-accent-text: var(--calendar-accent-text);
+	--module-secondary: var(--calendar-secondary);
+	--accent: var(--module-accent);
+	--accent-hover: var(--module-accent-hover);
+	--accent-text: var(--module-accent-text);
+	--focus-ring: 0 0 0 2px color-mix(in srgb, var(--module-accent) 42%, transparent);
+}
+
+.app-shell[data-page='notes'] {
+	--module-accent: #6558d3;
+	--module-accent-hover: #5549bb;
+	--module-accent-text: #5549bb;
+}
+
+.app-shell[data-page='links'] {
+	--module-accent: #187d70;
+	--module-accent-hover: #12685d;
+	--module-accent-text: #12685d;
 }
 
 html {

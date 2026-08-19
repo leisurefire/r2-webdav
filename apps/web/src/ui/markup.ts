@@ -83,12 +83,23 @@ export interface NavigationButtonOptions {
 }
 
 export function navigationButtonMarkup(options: NavigationButtonOptions): string {
+	const commandId =
+		options.path === '/files'
+			? 'navigate.files'
+			: options.path === '/calendar'
+				? 'navigate.calendar'
+				: options.path === '/notes'
+					? 'navigate.notes'
+					: options.path === '/links'
+						? 'navigate.links'
+						: undefined;
 	const attributes = markupAttributes({
 		type: 'button',
 		class: classNames('nav-button', options.active && 'active'),
 		'data-route': options.path,
 		title: options.label,
 		'aria-current': options.active ? 'page' : undefined,
+		'data-command-id': commandId,
 	});
 	return `<button ${attributes}><i data-lucide="${html(options.icon)}" aria-hidden="true"></i><span>${html(options.label)}</span></button>`;
 }
@@ -146,7 +157,12 @@ export function actionMenuMarkup(options: ActionMenuOptions): string {
 		icon: options.icon ?? 'more-horizontal',
 		label: options.label,
 		className: options.toggleClassName,
-		attributes: { 'data-menu-toggle': true, 'aria-expanded': false, ...options.toggleAttributes },
+		attributes: {
+			'data-menu-toggle': true,
+			'aria-expanded': false,
+			'aria-haspopup': 'menu',
+			...options.toggleAttributes,
+		},
 	});
 	return `<div class="${html(className)}" data-action-menu>${options.leading ?? ''}${toggle}<div class="${html(popoverClassName)}" data-menu-popover role="menu">${options.items}</div></div>`;
 }

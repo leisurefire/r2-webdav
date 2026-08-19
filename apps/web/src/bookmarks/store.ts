@@ -4,6 +4,7 @@ import { errorMessage, toast } from '../shell';
 import { trySetLocalStorage } from '../utils/storage';
 
 export let bookmarkHub: BookmarkHub | null = null;
+export let bookmarkLoadError: string | null = null;
 export function setBookmarkHub(next: BookmarkHub | null): void {
 	bookmarkHub = next;
 }
@@ -32,7 +33,9 @@ export async function pullBookmarks(force = false): Promise<void> {
 	if (!force && bookmarkChecked) return;
 	try {
 		cacheBookmarks(await api.bookmarks());
+		bookmarkLoadError = null;
 	} catch (error) {
+		bookmarkLoadError = errorMessage(error);
 		if (force) toast(errorMessage(error));
 	}
 }

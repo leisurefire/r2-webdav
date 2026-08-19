@@ -8,6 +8,7 @@ import { enhanceSelect } from '../ui/dropdown';
 import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, segmentControlMarkup } from '../ui/markup';
 import { setControlPressed } from '../ui/controls';
 import { inputDate } from './calendarDates';
+import { normalizeAllDayRange } from './calendarLayout';
 
 export async function eventDialog(
 	calendar: CalendarSummary,
@@ -18,6 +19,7 @@ export async function eventDialog(
 		const start = existing ? new Date(existing.seriesStart ?? existing.start) : new Date(defaultDate ?? new Date());
 		if (!existing) start.setHours(9, 0, 0, 0);
 		const duration = existing ? Math.max(1, Date.parse(existing.end) - Date.parse(existing.start)) : 60 * 60_000;
+		const existingAllDaySpan = existing?.allDay ? Math.max(1, Math.round(duration / 86_400_000)) : 1;
 		const end = new Date(start.getTime() + duration);
 		let kind: 'event' | 'birthday' = existing?.kind === 'birthday' ? 'birthday' : 'event';
 		let calendarSystem: 'solar' | 'lunar' = existing?.calendarSystem === 'lunar' ? 'lunar' : 'solar';
@@ -325,15 +327,19 @@ export async function eventDialog(
 						.map(Number);
 					eventStart = new Date(solar.getYear(), solar.getMonth() - 1, solar.getDay(), startHour, startMinute);
 					eventEnd = new Date(solar.getYear(), solar.getMonth() - 1, solar.getDay(), endHour, endMinute);
-					if (allDay || eventEnd <= eventStart) eventEnd.setDate(eventEnd.getDate() + 1);
+					if (allDay) {
+						const normalized = normalizeAllDayRange(eventStart, eventStart, existingAllDaySpan);
+						eventStart = normalized.start;
+						eventEnd = normalized.end;
+					} else if (eventEnd <= eventStart) eventEnd.setDate(eventEnd.getDate() + 1);
 					lunarDate = { year, month, day, leap };
 				} else {
 					eventStart = new Date(value('#event-start'));
 					eventEnd = kind === 'birthday' ? new Date(eventStart) : new Date(value('#event-end'));
 					if (allDay) {
-						eventStart.setHours(0, 0, 0, 0);
-						eventEnd = new Date(eventStart);
-						eventEnd.setDate(eventEnd.getDate() + 1);
+						const normalized = normalizeAllDayRange(eventStart, eventEnd, existingAllDaySpan);
+						eventStart = normalized.start;
+						eventEnd = normalized.end;
 					}
 				}
 				await api.putEvent(calendar.id, {

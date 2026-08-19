@@ -1,5 +1,5 @@
 import type { NoteFolder } from '@r2-webdav/shared-types';
-import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html } from './markup';
+import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html, markupAttributes } from './markup';
 import { buildNoteFolderTree, flattenNoteFolderTree, noteFolderPath } from '../notes/folderTree';
 import { locale } from '../i18n';
 import { enhanceSelect } from './dropdown';
@@ -89,9 +89,18 @@ export function renderTreeNodes<T>(
 	childrenOf: (node: T) => T[],
 	renderNode: (node: T, depth: number, children: string) => string,
 	depth = 0,
+	shouldRenderChildren: (node: T) => boolean = () => true,
 ): string {
 	return nodes
-		.map((node) => renderNode(node, depth, renderTreeNodes(childrenOf(node), childrenOf, renderNode, depth + 1)))
+		.map((node) =>
+			renderNode(
+				node,
+				depth,
+				shouldRenderChildren(node)
+					? renderTreeNodes(childrenOf(node), childrenOf, renderNode, depth + 1, shouldRenderChildren)
+					: '',
+			),
+		)
 		.join('');
 }
 
@@ -102,14 +111,14 @@ export interface WorkspaceSidebarOptions {
 	tools?: string;
 	body: string;
 	treeClass?: string;
-	treeAttributes?: string;
+	treeAttributes?: Record<string, string | number | boolean | null | undefined>;
 	footer?: string;
 }
 
 export function workspaceSidebarMarkup(options: WorkspaceSidebarOptions): string {
 	return `<aside class="notes-folders workspace-context-panel" aria-label="${html(options.ariaLabel ?? options.label)}">
 		<div class="notes-folders-head sidebar-context-head"><strong class="sidebar-context-title">${options.labelLeading ?? ''}<span>${html(options.label)}</span></strong>${options.tools ?? ''}</div>
-		<div class="notes-tree ${options.treeClass ?? ''}" ${options.treeAttributes ?? ''}>${options.body}</div>
+		<div class="notes-tree ${options.treeClass ?? ''}" ${markupAttributes(options.treeAttributes)}>${options.body}</div>
 		${options.footer ?? ''}
 	</aside>`;
 }

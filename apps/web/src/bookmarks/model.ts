@@ -1,0 +1,60 @@
+import type { BookmarkHub } from '@r2-webdav/shared-types';
+
+export interface BookmarkCard {
+	title: string;
+	url: string;
+	domain: string;
+	path: string[];
+	dateModified: number;
+}
+
+export interface BookmarkFolder {
+	key: string;
+	name: string;
+	path: string[];
+	pathKeys: string[];
+	links: BookmarkCard[];
+	allLinks: BookmarkCard[];
+	folders: BookmarkFolder[];
+}
+
+export function buildBookmarkFolderTree(
+	hub: BookmarkHub | null,
+	labels: { all: string; untitled: string },
+): BookmarkFolder {
+	const build = (nodes: BookmarkHub['nodes'], path: string[], pathKeys: string[], key = ''): BookmarkFolder => {
+		const links: BookmarkCard[] = [];
+		const folders: BookmarkFolder[] = [];
+		for (const node of nodes) {
+			if (typeof node.url === 'string' && /^https?:\/\//i.test(node.url)) {
+				try {
+					const parsed = new URL(node.url);
+					links.push({
+						title: node.title.trim(),
+						url: node.url,
+						domain: parsed.hostname,
+						path,
+						dateModified: Number.isFinite(node.dateModified) ? node.dateModified : 0,
+					});
+				} catch {
+					// Ignore malformed links.
+				}
+			} else if (Array.isArray(node.children)) {
+				const name = node.title.trim() || labels.untitled;
+				const folderPath = [...path, name];
+				const folderKey = node.id || `${key}/${folders.length}`;
+				folders.push(build(node.children, folderPath, [...pathKeys, folderKey], folderKey));
+			}
+		}
+		return {
+			key,
+			name: path.at(-1) ?? labels.all,
+			path,
+			pathKeys,
+			links,
+			allLinks: [...links, ...folders.flatMap((folder) => folder.allLinks)],
+			folders,
+		};
+	};
+	return build(hub?.nodes ?? [], [], []);
+}

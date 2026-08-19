@@ -17,7 +17,14 @@ import { withControlsBusy } from '../ui/controls';
 import { emptyStateMarkup, errorBannerMarkup } from '../ui/markup';
 import { cacheNotes, cachedNotes, invalidateNoteCaches, noteCacheKey } from './cache';
 import { discardNoteCommit, flushAllNoteCommits, noteCommitStates, trackNoteNetworkOp } from './commits';
-import { bindNoteEditor, noteEditorMarkup } from './editorPane';
+import {
+	bindNoteEditor,
+	deleteNoteViewPreferences,
+	noteEditorMarkup,
+	syncNoteMetadata,
+	syncNotePinControls,
+} from './editorPane';
+import { configureNotesController } from './controller';
 import { noteFolderPath } from './folderTree';
 import { bindNoteSidebar, bindNotesNavigation, notesFolderSidebarMarkup } from './sidebar';
 import {
@@ -88,6 +95,7 @@ export async function deleteNote(selected: Note): Promise<void> {
 	const source = selected.archived ? archivedNotesData : notesData;
 	const snapshot = source ? { ...source, items: [...source.items] } : null;
 	discardNoteCommit(selected.id);
+	deleteNoteViewPreferences(selected.id);
 	if (source) {
 		source.items = source.items.filter((item) => item.id !== selected.id);
 		source.total = Math.max(0, source.total - 1);
@@ -341,3 +349,15 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 		else toast(errorMessage(error));
 	}
 }
+
+configureNotesController({
+	currentSelectedNoteId,
+	deleteNote,
+	loadMoreNotes,
+	paintNotes,
+	renderNotes,
+	replaceNotesSidebar,
+	setNotesTreeScrollTop,
+	syncNoteMetadata,
+	syncNotePinControls,
+});

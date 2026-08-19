@@ -24,6 +24,7 @@ import {
 	Info,
 	Inbox,
 	Italic,
+	Keyboard,
 	Languages,
 	Laptop,
 	ListCollapse,
@@ -59,6 +60,7 @@ import { openConfirmDialog } from './ui/dialogs';
 import { api, ApiError } from './api/client';
 import { locale, t } from './i18n';
 import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
+import { enhanceCollectionTrees } from './ui/tree';
 
 export { html } from './ui/markup';
 
@@ -94,6 +96,7 @@ export function refreshIcons(): void {
 			Info,
 			Inbox,
 			Italic,
+			Keyboard,
 			Languages,
 			Laptop,
 			ListCollapse,
@@ -125,17 +128,34 @@ export function refreshIcons(): void {
 			X,
 		},
 	});
+	enhanceCollectionTrees();
 }
 
-export function toast(message: string): void {
-	document.querySelector('.toast')?.remove();
+const toastQueue: string[] = [];
+let toastVisible = false;
+
+function showNextToast(): void {
+	if (toastVisible) return;
+	const message = toastQueue.shift();
+	if (!message) return;
+	toastVisible = true;
 	const node = document.createElement('div');
 	node.className = 'toast';
 	node.textContent = message;
 	node.setAttribute('role', 'status');
 	node.setAttribute('aria-live', 'polite');
 	document.body.append(node);
-	window.setTimeout(() => node.remove(), 3200);
+	window.setTimeout(() => {
+		node.remove();
+		toastVisible = false;
+		showNextToast();
+	}, 3200);
+}
+
+export function toast(message: string): void {
+	if (!message || toastQueue.at(-1) === message || document.querySelector('.toast')?.textContent === message) return;
+	toastQueue.push(message);
+	showNextToast();
 }
 
 export function errorMessage(error: unknown): string {
@@ -182,8 +202,9 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			<div class="sidebar-head">
 				<div class="account-menu-wrap brand-menu-wrap">
 					<div class="account-popover" id="account-popover" role="menu" aria-label="${locale === 'zh' ? '账户' : 'Account'}" hidden>
-						${menuItemMarkup({ label: t('settings'), icon: 'settings', attributes: { 'data-settings-open': true } })}
-						${menuItemMarkup({ label: t('about'), icon: 'info', attributes: { 'data-about-open': true } })}
+						${menuItemMarkup({ label: t('settings'), icon: 'settings', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
+						${menuItemMarkup({ label: locale === 'zh' ? '快捷键' : 'Keyboard shortcuts', icon: 'keyboard', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
+					${menuItemMarkup({ label: t('about'), icon: 'info', attributes: { 'data-about-open': true } })}
 						<div class="account-menu-separator"></div>
 						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
 					</div>
@@ -207,6 +228,9 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		.forEach((item) => item.addEventListener('click', () => navigate(item.dataset.route!)));
 	document.querySelector('[data-settings-open]')?.addEventListener('click', () => {
 		document.dispatchEvent(new CustomEvent('truespace:open-settings'));
+	});
+	document.querySelector('[data-shortcuts-open]')?.addEventListener('click', () => {
+		document.dispatchEvent(new CustomEvent('truespace:open-shortcuts'));
 	});
 	document.querySelector('[data-about-open]')?.addEventListener('click', () => {
 		location.assign('/about/');
@@ -267,6 +291,10 @@ export function closeActionMenus(except?: HTMLElement): void {
 	});
 }
 
+function menuItems(menu: HTMLElement): HTMLButtonElement[] {
+	return [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].filter((item) => !item.disabled);
+}
+
 document.addEventListener('click', (event) => {
 	const target = event.target instanceof Element ? event.target : null;
 	const toggle = target?.closest<HTMLElement>('[data-menu-toggle]');
@@ -279,13 +307,33 @@ document.addEventListener('click', (event) => {
 		closeActionMenus(menu);
 		menu.classList.toggle('open', opening);
 		toggle.setAttribute('aria-expanded', String(opening));
+		if (opening && event instanceof MouseEvent && event.detail === 0) menuItems(menu)[0]?.focus();
 		return;
 	}
 	closeActionMenus();
 });
 
 document.addEventListener('keydown', (event) => {
-	if (event.key === 'Escape') closeActionMenus();
+	const target = event.target instanceof Element ? event.target : null;
+	const menu = target?.closest<HTMLElement>('[data-action-menu].open');
+	if (event.key === 'Escape') {
+		const toggle = menu?.querySelector<HTMLElement>('[data-menu-toggle]');
+		closeActionMenus();
+		toggle?.focus();
+		return;
+	}
+	if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+	const items = menuItems(menu);
+	if (!items.length) return;
+	event.preventDefault();
+	const current = items.indexOf(document.activeElement as HTMLButtonElement);
+	const index =
+		event.key === 'Home'
+			? 0
+			: event.key === 'End'
+				? items.length - 1
+				: (Math.max(0, current) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+	items[index].focus();
 });
 
 export function confirmAction(

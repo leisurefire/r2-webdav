@@ -2049,8 +2049,9 @@ button {
 	position: absolute;
 	z-index: 2;
 	top: calc(var(--event-top) * 0.9333px);
-	left: 3px;
-	right: 3px;
+	left: calc(3px + (100% - 6px) * var(--event-lane, 0) / var(--event-columns, 1));
+	width: calc((100% - 6px) / var(--event-columns, 1) - 2px);
+	right: auto;
 	height: max(24px, calc(var(--event-height) * 0.9333px));
 	display: flex;
 	flex-direction: column;

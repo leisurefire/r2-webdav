@@ -1,5 +1,6 @@
 import { mapConcurrent, type FileEntry, type FileListing } from '@r2-webdav/shared-types';
-import { api } from '../api/client';
+import '../styles/files.css';
+import { api, ApiError } from '../api/client';
 import {
 	confirmAction,
 	errorMessage,
@@ -31,16 +32,28 @@ import {
 import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { trySetLocalStorage } from '../utils/storage';
+import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
+
+export { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 
 export let currentPath = '';
 const fileCache = new Map<string, FileListing>();
 const validatedFilePaths = new Set<string>();
+const fileValidatedAt = new Map<string, number>();
 const MAX_FILE_CACHE_ENTRIES = 100;
+const FILE_REVALIDATE_AFTER_MS = 30_000;
 const fileExpandedPaths = new Set<string>(['']);
 const fileTreeLoadingPaths = new Set<string>();
 let directoryLoadCleanup: (() => void) | null = null;
 let fileTreeExpansionPending: string | null = null;
 let fileTreeHighlightPending: string | null = null;
+let activeUpload: {
+	targetPath: string;
+	names: string[];
+	progress: number[];
+	finished: number;
+	errors: string[];
+} | null = null;
 
 export function formatBytes(size: number): string {
 	if (size < 1024) return `${size} B`;
@@ -84,9 +97,21 @@ function fileToolsMarkup(className?: string): string {
 	const syncLabel = locale === 'zh' ? '同步文件' : 'Sync files';
 	return iconToolbarMarkup(
 		[
-			{ icon: 'upload', label: uploadLabel, attributes: { 'data-files-upload': true } },
-			{ icon: 'folder-plus', label: mkdirLabel, attributes: { 'data-files-mkdir': true } },
-			{ icon: 'refresh-cw', label: syncLabel, attributes: { 'data-files-refresh': true } },
+			{
+				icon: 'upload',
+				label: uploadLabel,
+				attributes: { 'data-files-upload': true, 'data-command-id': 'files.upload' },
+			},
+			{
+				icon: 'folder-plus',
+				label: mkdirLabel,
+				attributes: { 'data-files-mkdir': true, 'data-command-id': 'files.new-folder' },
+			},
+			{
+				icon: 'refresh-cw',
+				label: syncLabel,
+				attributes: { 'data-files-refresh': true, 'data-command-id': 'files.refresh' },
+			},
 		],
 		className,
 	);
@@ -118,7 +143,7 @@ export function fileSidebarMarkup(): string {
 		tools: fileToolsMarkup(),
 		body: renderFolder('', locale === 'zh' ? '我的文件' : 'My files', 0),
 		treeClass: 'file-folder-tree',
-		treeAttributes: 'data-file-tree',
+		treeAttributes: { 'data-file-tree': true },
 	});
 }
 
@@ -177,7 +202,9 @@ function rememberFileListing(listing: FileListing): void {
 		if (oldestPath === undefined) break;
 		fileCache.delete(oldestPath);
 		validatedFilePaths.delete(oldestPath);
+		fileValidatedAt.delete(oldestPath);
 		localStorage.removeItem(fileCacheKey(oldestPath));
+		localStorage.removeItem(`${fileCacheKey(oldestPath)}_time`);
 	}
 }
 
@@ -189,7 +216,11 @@ export function cachedFiles(path: string): FileListing | null {
 	}
 	try {
 		const listing = JSON.parse(localStorage.getItem(fileCacheKey(path)) ?? 'null') as FileListing | null;
-		if (listing?.path === path && Array.isArray(listing.entries)) rememberFileListing(listing);
+		if (listing?.path === path && Array.isArray(listing.entries)) {
+			rememberFileListing(listing);
+			const storedAt = Number(localStorage.getItem(`${fileCacheKey(path)}_time`) ?? 0);
+			if (Number.isFinite(storedAt) && storedAt > 0) fileValidatedAt.set(path, storedAt);
+		}
 		return listing?.path === path ? listing : null;
 	} catch {
 		localStorage.removeItem(fileCacheKey(path));
@@ -199,41 +230,9 @@ export function cachedFiles(path: string): FileListing | null {
 
 export function cacheFiles(listing: FileListing): void {
 	rememberFileListing(listing);
+	fileValidatedAt.set(listing.path, Date.now());
 	trySetLocalStorage(fileCacheKey(listing.path), JSON.stringify(listing));
-}
-
-export function fileExtension(path: string): string {
-	return path.split('/').at(-1)?.split('.').at(-1)?.toLowerCase() ?? '';
-}
-
-export function previewContentType(entry: FileEntry): string {
-	if (entry.contentType) return entry.contentType;
-	const ext = fileExtension(entry.path);
-	return (
-		(
-			{
-				txt: 'text/plain',
-				json: 'application/json',
-				md: 'text/markdown',
-				png: 'image/png',
-				jpg: 'image/jpeg',
-				jpeg: 'image/jpeg',
-				gif: 'image/gif',
-				webp: 'image/webp',
-				svg: 'image/svg+xml',
-				mp3: 'audio/mpeg',
-				wav: 'audio/wav',
-				ogg: 'audio/ogg',
-				mp4: 'video/mp4',
-				webm: 'video/webm',
-				pdf: 'application/pdf',
-			} as Record<string, string>
-		)[ext] ?? 'application/octet-stream'
-	);
-}
-
-export function canPreview(entry: FileEntry): boolean {
-	return entry.type === 'file' && entry.size <= 100 * 1024;
+	trySetLocalStorage(`${fileCacheKey(listing.path)}_time`, String(Date.now()));
 }
 
 export async function openFilePreview(entry: FileEntry): Promise<void> {
@@ -247,17 +246,42 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 	dialog.innerHTML = `<div class="file-preview-shell"><header class="file-preview-head"><strong>${html(entry.name)}</strong><span class="muted">${formatBytes(entry.size)}</span><span class="toolbar-spacer"></span>${iconButtonMarkup({ icon: 'x', label: closeLabel, attributes: { 'data-preview-close': true } })}</header><div class="file-preview-body"><div class="loading-state">${loadingMarkup()}</div></div></div>`;
 	const body = dialog.querySelector<HTMLElement>('.file-preview-body')!;
 	let objectUrl: string | null = null;
-	const close = () => dialog.close();
-	dialog.querySelector('[data-preview-close]')?.addEventListener('click', close);
+	let dirty = false;
+	const requestClose = async () => {
+		if (
+			dirty &&
+			!(await confirmAction(
+				locale === 'zh' ? '放弃未保存的修改？' : 'Discard unsaved changes?',
+				locale === 'zh' ? '关闭后，这些修改将无法恢复。' : 'These changes cannot be recovered after closing.',
+				locale === 'zh' ? '放弃修改' : 'Discard changes',
+			))
+		)
+			return;
+		dialog.close();
+	};
+	dialog.querySelector('[data-preview-close]')?.addEventListener('click', () => void requestClose());
+	dialog.addEventListener('cancel', (event) => {
+		event.preventDefault();
+		void requestClose();
+	});
+	dialog.addEventListener('click', (event) => {
+		if (event.target === dialog) void requestClose();
+	});
+	const beforeUnload = (event: BeforeUnloadEvent) => {
+		if (!dirty) return;
+		event.preventDefault();
+		event.returnValue = '';
+	};
+	window.addEventListener('beforeunload', beforeUnload);
 	showModalDialog(dialog, {
-		dismissOnBackdrop: true,
 		onClose: () => {
+			window.removeEventListener('beforeunload', beforeUnload);
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
 		},
 	});
 	refreshIcons();
 	try {
-		const blob = await api.previewFile(entry.path, entry.etag);
+		const blob = await api.previewFile(entry.path, entry.etag, previewLimit(entry));
 		const type = previewContentType(entry);
 		const ext = fileExtension(entry.path);
 		if (ext === 'txt' || ext === 'json') {
@@ -270,6 +294,11 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 				}
 			}
 			body.innerHTML = `<div class="file-text-editor"><textarea class="file-text-source" spellcheck="false" aria-label="${html(entry.name)}">${html(value)}</textarea><div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: locale === 'zh' ? '手动保存' : 'Save manually', icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
+			const source = body.querySelector<HTMLTextAreaElement>('.file-text-source')!;
+			let savedValue = source.value;
+			source.addEventListener('input', () => {
+				dirty = source.value !== savedValue;
+			});
 			body.querySelector('[data-file-save]')?.addEventListener('click', async () => {
 				const button = body.querySelector<HTMLButtonElement>('[data-file-save]')!;
 				const status = body.querySelector<HTMLElement>('[data-file-save-status]')!;
@@ -284,6 +313,8 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					);
 					status.textContent = locale === 'zh' ? '已保存' : 'Saved';
 					entry.etag = (await api.fileInfo(entry.path)).etag;
+					savedValue = source.value;
+					dirty = false;
 				} catch (error) {
 					status.textContent = errorMessage(error);
 				} finally {
@@ -305,9 +336,45 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					))
 				)
 					return;
+				const migrationKey = `r2_markdown_migration_${encodeURIComponent(entry.path)}_${encodeURIComponent(entry.etag)}`;
 				try {
-					await api.createNote(entry.name.replace(/\.md$/i, '') || 'Untitled note', value);
-					await api.deleteFile(entry.path);
+					let migration: { noteId: string; created: boolean };
+					try {
+						const stored = JSON.parse(localStorage.getItem(migrationKey) ?? 'null') as typeof migration | null;
+						migration =
+							stored?.noteId && typeof stored.created === 'boolean'
+								? stored
+								: { noteId: crypto.randomUUID(), created: false };
+					} catch {
+						migration = { noteId: crypto.randomUUID(), created: false };
+					}
+					trySetLocalStorage(migrationKey, JSON.stringify(migration));
+					if (!migration.created) {
+						try {
+							await api.createNote(
+								entry.name.replace(/\.md$/i, '') || 'Untitled note',
+								value,
+								undefined,
+								migration.noteId,
+							);
+						} catch (error) {
+							// A retry after a lost response can report that the deterministic note id already exists.
+							if (!(error instanceof ApiError && error.status === 409)) throw error;
+						}
+						migration.created = true;
+						trySetLocalStorage(migrationKey, JSON.stringify(migration));
+					}
+					try {
+						await api.deleteFile(entry.path);
+					} catch (error) {
+						toast(
+							locale === 'zh'
+								? `便签已创建，但原文件删除失败；再次迁移只会重试删除。${errorMessage(error)}`
+								: `The note was created, but deleting the source failed. Retrying will only retry deletion. ${errorMessage(error)}`,
+						);
+						return;
+					}
+					localStorage.removeItem(migrationKey);
 					await api.clearFilePreview(entry.path);
 					dialog.close();
 					toast(locale === 'zh' ? '已迁移到便签' : 'Moved to notes');
@@ -329,17 +396,33 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			objectUrl = URL.createObjectURL(blob);
 			body.innerHTML = `<iframe class="file-pdf-preview" src="${objectUrl}" title="${html(entry.name)}"></iframe>`;
 		} else {
-			body.innerHTML = emptyStateMarkup(
+			body.innerHTML = `${emptyStateMarkup(
 				locale === 'zh'
 					? '此文件类型暂不支持内嵌预览，请下载查看。'
 					: 'This file type cannot be previewed inline. Download it to view.',
 				{ icon: 'file', className: 'empty-state--fill' },
-			);
+			)}<div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '下载文件' : 'Download file', icon: 'download', tone: 'primary', attributes: { 'data-preview-download': true } })}</div>`;
+			body.querySelector('[data-preview-download]')?.addEventListener('click', () => {
+				void api.download(entry.path).catch((error) => toast(errorMessage(error)));
+			});
 		}
 		refreshIcons();
 	} catch (error) {
 		body.innerHTML = errorBannerMarkup(errorMessage(error));
 	}
+}
+
+function uploadStatusMarkup(): string {
+	if (!activeUpload) return '';
+	const total =
+		activeUpload.progress.reduce((sum, value) => sum + value, 0) / Math.max(1, activeUpload.progress.length);
+	const destination = activeUpload.targetPath || (locale === 'zh' ? '我的文件' : 'My files');
+	return `<div class="file-upload-progress" role="status" aria-live="polite"><div><strong>${locale === 'zh' ? '正在上传' : 'Uploading'} ${activeUpload.finished}/${activeUpload.names.length}</strong><span>${locale === 'zh' ? '目标' : 'To'} · ${html(destination)}</span></div><div class="progress-wrap"><div class="progress-bar" style="width:${Math.round(total * 100)}%"></div></div></div>`;
+}
+
+function paintUploadStatus(): void {
+	const status = document.querySelector<HTMLElement>('#upload-status');
+	if (status) status.innerHTML = uploadStatusMarkup();
 }
 
 export function paintFiles(listing: FileListing): void {
@@ -368,7 +451,7 @@ export function paintFiles(listing: FileListing): void {
 				}),
 			].join('');
 			return `<article class="file-card">
-				<button class="file-card-open" data-open="${html(entry.path)}" data-type="${entry.type}"><span class="file-card-icon"><i data-lucide="${fileIcon(entry)}"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</small></span></button>
+				<button class="file-card-open" data-open="${html(entry.path)}" data-type="${entry.type}"><span class="file-card-icon"><i data-lucide="${fileIcon(entry)}"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span></button>
 				${actionMenuMarkup({
 					label: locale === 'zh' ? '更多操作' : 'More actions',
 					items,
@@ -381,7 +464,7 @@ export function paintFiles(listing: FileListing): void {
 	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><div class="breadcrumbs">${breadcrumbMarkup(listing.path)}</div>
 			${mobileTools}
 			<input type="file" id="file-input" hidden multiple>
-		</div><div id="upload-status"></div>
+		</div><div id="upload-status">${uploadStatusMarkup()}</div>
 		<div class="file-browser-body">${rows ? `<div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
@@ -510,34 +593,58 @@ export function paintFiles(listing: FileListing): void {
 			toast(errorMessage(error));
 		}
 	});
-	bindAll('[data-files-upload]', () => content.querySelector<HTMLInputElement>('#file-input')?.click());
+	bindAll('[data-files-upload]', () => {
+		if (activeUpload) {
+			toast(locale === 'zh' ? '请等待当前上传任务完成' : 'Wait for the current upload to finish');
+			return;
+		}
+		content.querySelector<HTMLInputElement>('#file-input')?.click();
+	});
 	content.querySelector<HTMLInputElement>('#file-input')?.addEventListener('change', async (event) => {
-		const files = [...((event.target as HTMLInputElement).files ?? [])];
-		const status = content.querySelector<HTMLDivElement>('#upload-status')!;
-		const uploadProgress = files.map(() => 0);
-		let firstError: unknown;
-		const paintProgress = () => {
-			const total = uploadProgress.reduce((sum, value) => sum + value, 0) / Math.max(1, uploadProgress.length);
-			const completed = uploadProgress.filter((value) => value >= 1).length;
-			status.innerHTML = `<div class="muted">${locale === 'zh' ? '正在上传' : 'Uploading'} ${completed}/${files.length}</div><div class="progress-wrap"><div class="progress-bar" style="width:${Math.round(total * 100)}%"></div></div>`;
+		const input = event.target as HTMLInputElement;
+		const files = [...(input.files ?? [])];
+		input.value = '';
+		if (!files.length) return;
+		const targetPath = currentPath;
+		activeUpload = {
+			targetPath,
+			names: files.map((file) => file.name),
+			progress: files.map(() => 0),
+			finished: 0,
+			errors: [],
 		};
+		paintUploadStatus();
 		await mapConcurrent(files, 3, async (file, index) => {
-			if (firstError) return;
-			const path = currentPath ? `${currentPath}/${file.name}` : file.name;
+			const path = targetPath ? `${targetPath}/${file.name}` : file.name;
 			try {
 				await api.upload(path, file, (value) => {
-					uploadProgress[index] = value;
-					paintProgress();
+					if (!activeUpload || activeUpload.targetPath !== targetPath) return;
+					activeUpload.progress[index] = value;
+					paintUploadStatus();
 				});
-				uploadProgress[index] = 1;
-				paintProgress();
 			} catch (error) {
-				firstError ??= error;
+				activeUpload?.errors.push(`${file.name}: ${errorMessage(error)}`);
+			} finally {
+				if (activeUpload && activeUpload.targetPath === targetPath) {
+					activeUpload.progress[index] = 1;
+					activeUpload.finished += 1;
+					paintUploadStatus();
+				}
 			}
 		});
-		if (firstError) toast(errorMessage(firstError));
-		status.innerHTML = '';
-		await renderFiles(true);
+		const errors = activeUpload?.errors ?? [];
+		activeUpload = null;
+		paintUploadStatus();
+		if (errors.length)
+			toast(
+				locale === 'zh'
+					? `${files.length - errors.length} 个文件上传成功，${errors.length} 个失败：${errors[0]}`
+					: `${files.length - errors.length} files uploaded; ${errors.length} failed: ${errors[0]}`,
+			);
+		else toast(locale === 'zh' ? `已上传 ${files.length} 个文件` : `Uploaded ${files.length} files`);
+		validatedFilePaths.delete(targetPath);
+		fileValidatedAt.delete(targetPath);
+		if (pageFromPath() === 'files') await renderFiles(true);
 	});
 	bindAll('[data-files-refresh]', () => {
 		const buttons = roots.flatMap((root) => [...root.querySelectorAll<HTMLButtonElement>('[data-files-refresh]')]);
@@ -546,6 +653,7 @@ export function paintFiles(listing: FileListing): void {
 }
 
 export async function renderFiles(forceSync = false): Promise<void> {
+	if (pageFromPath() !== 'files') return;
 	const filesNavigationActive = Boolean(document.querySelector('.nav-button.active[data-route="/files"]'));
 	if (!filesNavigationActive || !document.querySelector('#page-content')) shell('files');
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
@@ -557,7 +665,8 @@ export async function renderFiles(forceSync = false): Promise<void> {
 		directoryLoadCleanup?.();
 		directoryLoadCleanup = null;
 	};
-	if (!forceSync && validatedFilePaths.has(currentPath)) {
+	const validatedAt = fileValidatedAt.get(currentPath) ?? 0;
+	if (!forceSync && validatedFilePaths.has(currentPath) && Date.now() - validatedAt < FILE_REVALIDATE_AFTER_MS) {
 		finishDirectoryLoading();
 		return;
 	}
@@ -566,6 +675,7 @@ export async function renderFiles(forceSync = false): Promise<void> {
 	try {
 		const listing = await api.listFiles(requestedPath);
 		cacheFiles(listing);
+		validatedFilePaths.add(requestedPath);
 		finishDirectoryLoading();
 		paintFiles(listing);
 	} catch (error) {
@@ -580,3 +690,21 @@ export async function renderFiles(forceSync = false): Promise<void> {
 		finishDirectoryLoading();
 	}
 }
+
+function clickFileControl(selector: string): void {
+	document.querySelector<HTMLElement>(selector)?.click();
+}
+
+document.addEventListener('truespace:command:files-upload', () => clickFileControl('[data-files-upload]'));
+document.addEventListener('truespace:command:files-new-folder', () => clickFileControl('[data-files-mkdir]'));
+document.addEventListener('truespace:command:files-refresh', () => clickFileControl('[data-files-refresh]'));
+document.addEventListener('truespace:command:files-parent', () => {
+	if (!currentPath) return;
+	openFileDirectory(currentPath.split('/').slice(0, -1).join('/'));
+});
+document.addEventListener('truespace:command:files-rename', () => {
+	document.activeElement?.closest('.file-card')?.querySelector<HTMLElement>('[data-rename]')?.click();
+});
+document.addEventListener('truespace:command:files-delete', () => {
+	document.activeElement?.closest('.file-card')?.querySelector<HTMLElement>('[data-delete]')?.click();
+});

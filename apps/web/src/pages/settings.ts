@@ -14,6 +14,7 @@ import { locale, setLocale, t, type Locale, type MessageKey } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import { buttonMarkup, emptyStateMarkup, errorBannerMarkup, formFieldMarkup, iconButtonMarkup } from '../ui/markup';
+import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
 
 type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
 
@@ -77,27 +78,28 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	dialog.innerHTML = `<div class="settings-modal-shell">
 		${iconButtonMarkup({ icon: 'x', label: label('关闭', 'Close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
-			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" aria-label="${t('settings')}">${tabs.map((tab) => `<button type="button" data-settings-tab="${tab.id}" class="${tab.id === initialTab ? 'active' : ''}"><i data-lucide="${tab.icon}"></i><span>${label(tab.zh, tab.en)}</span></button>`).join('')}</nav></aside>
+			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${tabs.map((tab) => `<button type="button" role="tab" id="settings-tab-${tab.id}" aria-controls="settings-panel-${tab.id}" aria-selected="${tab.id === initialTab}" tabindex="${tab.id === initialTab ? '0' : '-1'}" data-settings-tab="${tab.id}" class="${tab.id === initialTab ? 'active' : ''}"><i data-lucide="${tab.icon}"></i><span>${label(tab.zh, tab.en)}</span></button>`).join('')}</nav></aside>
 			<div class="settings-panels">
-		<section data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${label('用于第三方客户端连接 TrueSpace。', 'Use these endpoints to connect third-party clients.')}</p></header>
+		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${label('用于第三方客户端连接 TrueSpace。', 'Use these endpoints to connect third-party clients.')}</p></header>
 					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row"><input class="input" id="settings-webdav-url" readonly value="${html(davOrigin)}/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
 					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row"><input class="input" id="settings-caldav-url" readonly value="${html(davOrigin)}/caldav/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
 				</section>
-				<section data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: `<select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select>` })}</section>
-				<section data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
+				<section role="tabpanel" id="settings-panel-language" aria-labelledby="settings-tab-language" data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: `<select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select>` })}</section>
+				<section role="tabpanel" id="settings-panel-calendar" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
 					${formFieldMarkup({ label: label('一周的起始与结束', 'Start and end of week'), controlId: 'calendar-week-start', control: `<select class="input" id="calendar-week-start"><option value="monday" ${calendarWeekStart === 'monday' ? 'selected' : ''}>${label('周一开始 · 周日结束', 'Monday – Sunday')}</option><option value="sunday" ${calendarWeekStart === 'sunday' ? 'selected' : ''}>${label('周日开始 · 周六结束', 'Sunday – Saturday')}</option></select>`, description: label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.') })}
 					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span><i data-lucide="moon-star"></i><span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span><input type="checkbox" id="calendar-lunar-setting" ${calendarLunar ? 'checked' : ''}></label></div>
-					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span><i data-lucide="flag"></i><span><strong>${label('2026 年中国节假日', 'China public holidays 2026')}</strong><small>${label('在日历中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays in the calendar.')}</small></span></span><input type="checkbox" id="calendar-china-holidays-setting" ${calendarChinaHolidays ? 'checked' : ''}></label></div>
+					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span><i data-lucide="flag"></i><span><strong>${label(`${CHINA_HOLIDAY_YEARS.join('、')} 年中国节假日`, `China public holidays ${CHINA_HOLIDAY_YEARS.join(', ')}`)}</strong><small>${label('仅在已校验年份中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays for verified years only.')}</small></span></span><input type="checkbox" id="calendar-china-holidays-setting" ${calendarChinaHolidays ? 'checked' : ''}></label></div>
 				</section>
-				<section data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
+				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
 					<div class="settings-ai-grid">${aiActions.map((action) => aiModelField(action, models)).join('')}</div>
 					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
 				</section>
-				<section data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
+				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
 			</div>
 		</div>
 	</div>`;
-	showModalDialog(dialog, { dismissOnBackdrop: true });
+	let disposed = false;
+	showModalDialog(dialog, { dismissOnBackdrop: true, onClose: () => (disposed = true) });
 	refreshIcons();
 	let activeTab = initialTab;
 	let devicesLoaded = false;
@@ -109,6 +111,7 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 		host.innerHTML = loadingMarkup(true);
 		try {
 			const devices = await api.devices();
+			if (disposed || !dialog.isConnected) return;
 			devicesLoaded = true;
 			host.innerHTML =
 				devices.map(deviceMarkup).join('') ||
@@ -131,15 +134,19 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 				});
 			});
 		} catch (error) {
+			if (disposed || !dialog.isConnected) return;
 			host.innerHTML = errorBannerMarkup(errorMessage(error));
 		}
 	};
 	const activate = (tab: SettingsTab) => {
 		activeTab = tab;
 		dialog.setAttribute('aria-labelledby', `settings-modal-title-${tab}`);
-		dialog
-			.querySelectorAll<HTMLElement>('[data-settings-tab]')
-			.forEach((button) => button.classList.toggle('active', button.dataset.settingsTab === tab));
+		dialog.querySelectorAll<HTMLElement>('[data-settings-tab]').forEach((button) => {
+			const active = button.dataset.settingsTab === tab;
+			button.classList.toggle('active', active);
+			button.setAttribute('aria-selected', String(active));
+			button.tabIndex = active ? 0 : -1;
+		});
 		dialog
 			.querySelectorAll<HTMLElement>('[data-settings-panel]')
 			.forEach((panel) => (panel.hidden = panel.dataset.settingsPanel !== tab));
@@ -148,11 +155,33 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	dialog
 		.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')
 		.forEach((button) => button.addEventListener('click', () => activate(button.dataset.settingsTab as SettingsTab)));
+	dialog.querySelector<HTMLElement>('.settings-tabs')?.addEventListener('keydown', (event) => {
+		if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+		const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')];
+		const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+		const index =
+			event.key === 'Home'
+				? 0
+				: event.key === 'End'
+					? buttons.length - 1
+					: (current + (forward ? 1 : -1) + buttons.length) % buttons.length;
+		event.preventDefault();
+		buttons[index].focus();
+		activate(buttons[index].dataset.settingsTab as SettingsTab);
+	});
 	dialog.querySelector('[data-settings-close]')?.addEventListener('click', close);
 	dialog.querySelectorAll<HTMLElement>('[data-copy]').forEach((button) =>
 		button.addEventListener('click', async () => {
-			await navigator.clipboard.writeText(button.dataset.copy!);
-			toast(t('copied'));
+			try {
+				await navigator.clipboard.writeText(button.dataset.copy!);
+				toast(t('copied'));
+			} catch (error) {
+				const input = button.parentElement?.querySelector<HTMLInputElement>('input');
+				input?.select();
+				if (input && typeof document.execCommand === 'function' && document.execCommand('copy')) toast(t('copied'));
+				else toast(errorMessage(error));
+			}
 		}),
 	);
 	dialog.querySelector<HTMLSelectElement>('#language-select')?.addEventListener('change', (event) => {

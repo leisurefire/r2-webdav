@@ -61,11 +61,24 @@ import {
 	renderNotes,
 	replaceNotesSidebar,
 	setNotesTreeScrollTop,
-} from './page';
+	syncNoteMetadata,
+	syncNotePinControls,
+} from './controller';
 import { sortNotes } from './sorting';
-import { syncNoteMetadata, syncNotePinControls } from './editorPane';
 import type { NoteChanges } from './outbox';
 import { cacheNotes, invalidateNoteCaches } from './cache';
+
+let noteSearchQuery = '';
+
+function applyNoteSearch(root: ParentNode = document): void {
+	const query = noteSearchQuery.trim().toLocaleLowerCase();
+	root.querySelectorAll<HTMLElement>('[data-note-card-id]').forEach((card) => {
+		const id = card.dataset.noteCardId;
+		const note =
+			notesData?.items.find((item) => item.id === id) ?? archivedNotesData?.items.find((item) => item.id === id);
+		card.hidden = Boolean(query && note && !`${note.title}\n${note.content}`.toLocaleLowerCase().includes(query));
+	});
+}
 
 export function noteSortMenuMarkup(): string {
 	const labels: Record<NoteSort, string> =
@@ -240,6 +253,8 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 				const draggable = folder ? ` draggable="true" data-note-folder-id="${html(node.key)}"` : '';
 				return `<div class="note-tree-node ${folder ? 'note-folder-card' : 'note-tree-special'} ${node.kind === 'archive' ? 'archive-tree-item' : ''} ${node.active ? 'active' : ''} ${node.expanded ? 'expanded' : ''}" data-note-folder-drop="${html(drop)}" style="--tree-depth:${depth}"${draggable}><button type="button" class="collection-tree-row" ${filter}>${icon}<span>${html(node.name)}</span></button>${actions}${node.expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
 			},
+			0,
+			(node) => node.kind === 'note' || node.expanded,
 		);
 	const rootLoading = noteScopesLoading.has('root') || !noteScopesLoaded.has('root');
 	const pinnedRootMarkup = pinnedRootNotes.length
@@ -250,13 +265,13 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 	const archiveMarkup = renderFolderish(archiveTree);
 	const newFolderLabel = locale === 'zh' ? '新建目录' : 'New folder';
 	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
-	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${iconButtonMarkup({ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-notes-refresh': true } })}</div>`;
+	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${iconButtonMarkup({ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-notes-refresh': true, 'data-command-id': 'notes.sync' } })}</div>`;
 	return workspaceSidebarMarkup({
 		label: locale === 'zh' ? '便签目录' : 'Note folders',
 		labelLeading: rootLoading ? treeLeadingMarkup('folder', false, true) : '',
 		tools,
-		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${archiveMarkup}`,
-		treeAttributes: 'data-notes-tree',
+		body: `<label class="notes-search"><span class="visually-hidden">${locale === 'zh' ? '搜索便签' : 'Search notes'}</span><input class="input" type="search" data-notes-search data-command-id="notes.search" value="${html(noteSearchQuery)}" placeholder="${locale === 'zh' ? '搜索便签…' : 'Search notes…'}"></label>${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${archiveMarkup}`,
+		treeAttributes: { 'data-notes-tree': true },
 		footer: notesLoadingMore ? `<div class="notes-load-status" aria-live="polite">${loadingMarkup(true)}</div>` : '',
 	});
 }
@@ -527,6 +542,15 @@ export function bindNotesNavigation(content: HTMLElement): void {
 }
 
 export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?: Note): void {
+	const search = content.querySelector<HTMLInputElement>('[data-notes-search]');
+	search?.addEventListener('input', () => {
+		noteSearchQuery = search.value;
+		document.querySelectorAll<HTMLInputElement>('[data-notes-search]').forEach((input) => {
+			if (input !== search) input.value = noteSearchQuery;
+		});
+		applyNoteSearch();
+	});
+	applyNoteSearch(content);
 	const noteFor = (noteId: string | undefined) =>
 		data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
 	content.querySelectorAll<HTMLElement>('[data-note]').forEach((node) => {
@@ -714,3 +738,13 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 		{ passive: true },
 	);
 }
+
+document.addEventListener('truespace:command:notes-create', () => {
+	document.querySelector<HTMLElement>('[data-new-note]')?.click();
+});
+document.addEventListener('truespace:command:notes-search', () => {
+	document.querySelector<HTMLInputElement>('[data-notes-search]')?.focus();
+});
+document.addEventListener('truespace:command:notes-sync', () => {
+	document.querySelector<HTMLElement>('[data-notes-refresh]')?.click();
+});

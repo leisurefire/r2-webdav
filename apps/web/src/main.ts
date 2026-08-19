@@ -2,8 +2,10 @@ import './styles.css';
 import './styles/components.css';
 import './styles/tree.css';
 import './styles/responsive.css';
+import './styles/commands.css';
 import { hasSession } from './api/client';
 import { pageFromPath, registerRender } from './shell';
+import { installCommandSystem } from './ui/commands';
 import { flushAllNoteCommits, hasUnsyncedNoteChanges } from './notes/commits';
 import {
 	flushMobileNote,
@@ -49,6 +51,7 @@ async function render(): Promise<void> {
 }
 
 registerRender(render);
+installCommandSystem();
 document.addEventListener('truespace:open-settings', () => void openSettings());
 
 const mobileNoteViewport = matchMedia('(max-width: 760px)');

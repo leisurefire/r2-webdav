@@ -14,7 +14,7 @@ import { flushNoteCommit, noteCommitStates } from './commits';
 import { ensureFolderNotesLoaded, optimisticallyUpdateNote } from './scope';
 import type { NoteChanges } from './outbox';
 import { noteFolderPath } from './folderTree';
-import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './page';
+import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './controller';
 import { mountNoteOutline, type NoteOutlineHandle } from './outline';
 import { noteSaveCopy, paintNoteSaveStatus } from './status';
 import {
@@ -93,11 +93,23 @@ export function saveNoteViewPreferences(noteId: string, changes: Partial<NoteVie
 	try {
 		const stored = JSON.parse(localStorage.getItem(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
 		stored[noteId] = next;
+		const keys = Object.keys(stored);
+		for (const staleId of keys.slice(0, Math.max(0, keys.length - 100))) delete stored[staleId];
 		localStorage.setItem(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
 	} catch {
 		// A blocked or malformed local store should not prevent editing the note.
 	}
 	return next;
+}
+
+export function deleteNoteViewPreferences(noteId: string): void {
+	try {
+		const stored = JSON.parse(localStorage.getItem(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
+		delete stored[noteId];
+		localStorage.setItem(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
+	} catch {
+		// Preference cleanup is best effort.
+	}
 }
 
 export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPreferences): void {

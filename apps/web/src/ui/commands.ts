@@ -1,0 +1,512 @@
+import { locale } from '../i18n';
+import { navigate } from '../shell';
+import { createModalDialog, showModalDialog } from './dialogs';
+import { html } from './markup';
+
+type CommandScope = 'global' | 'files' | 'calendar' | 'notes' | 'links';
+
+export interface AppCommand {
+	id: string;
+	scope: CommandScope;
+	label: { zh: string; en: string };
+	group: { zh: string; en: string };
+	shortcuts?: string[];
+	keywords?: string[];
+	allowInInput?: boolean;
+	when?: () => boolean;
+	run: () => void | Promise<void>;
+}
+
+const emit = (name: string): void => {
+	document.dispatchEvent(new CustomEvent(`truespace:command:${name}`));
+};
+const go = (path: string) => () => navigate(path);
+
+const commands: AppCommand[] = [
+	{
+		id: 'global.palette',
+		scope: 'global',
+		label: { zh: '打开命令中心', en: 'Open command center' },
+		group: { zh: '全局', en: 'Global' },
+		shortcuts: ['Mod+K'],
+		allowInInput: true,
+		run: () => openCommandPalette(),
+	},
+	{
+		id: 'global.shortcuts',
+		scope: 'global',
+		label: { zh: '查看快捷键', en: 'Show keyboard shortcuts' },
+		group: { zh: '全局', en: 'Global' },
+		shortcuts: ['?'],
+		run: () => openShortcutHelp(),
+	},
+	{
+		id: 'global.settings',
+		scope: 'global',
+		label: { zh: '打开设置', en: 'Open settings' },
+		group: { zh: '全局', en: 'Global' },
+		shortcuts: ['Mod+,'],
+		allowInInput: true,
+		when: () => Boolean(document.querySelector('.app-shell')),
+		run: () => {
+			document.dispatchEvent(new CustomEvent('truespace:open-settings'));
+		},
+	},
+	{
+		id: 'navigate.files',
+		scope: 'global',
+		label: { zh: '前往文件', en: 'Go to files' },
+		group: { zh: '导航', en: 'Navigation' },
+		shortcuts: ['G F'],
+		keywords: ['storage'],
+		when: () => Boolean(document.querySelector('.app-shell')),
+		run: go('/files'),
+	},
+	{
+		id: 'navigate.calendar',
+		scope: 'global',
+		label: { zh: '前往日历', en: 'Go to calendar' },
+		group: { zh: '导航', en: 'Navigation' },
+		shortcuts: ['G C'],
+		when: () => Boolean(document.querySelector('.app-shell')),
+		run: go('/calendar'),
+	},
+	{
+		id: 'navigate.notes',
+		scope: 'global',
+		label: { zh: '前往便签', en: 'Go to notes' },
+		group: { zh: '导航', en: 'Navigation' },
+		shortcuts: ['G N'],
+		when: () => Boolean(document.querySelector('.app-shell')),
+		run: go('/notes'),
+	},
+	{
+		id: 'navigate.links',
+		scope: 'global',
+		label: { zh: '前往链接', en: 'Go to links' },
+		group: { zh: '导航', en: 'Navigation' },
+		shortcuts: ['G L'],
+		when: () => Boolean(document.querySelector('.app-shell')),
+		run: go('/links'),
+	},
+	{
+		id: 'files.upload',
+		scope: 'files',
+		label: { zh: '上传文件', en: 'Upload files' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['U'],
+		run: () => emit('files-upload'),
+	},
+	{
+		id: 'files.new-folder',
+		scope: 'files',
+		label: { zh: '新建文件夹', en: 'New folder' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['Shift+N'],
+		run: () => emit('files-new-folder'),
+	},
+	{
+		id: 'files.refresh',
+		scope: 'files',
+		label: { zh: '刷新文件', en: 'Refresh files' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['R'],
+		run: () => emit('files-refresh'),
+	},
+	{
+		id: 'files.parent',
+		scope: 'files',
+		label: { zh: '返回上级目录', en: 'Go to parent folder' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['Alt+ArrowUp'],
+		when: () => Boolean(document.querySelector('.file-layout')),
+		run: () => emit('files-parent'),
+	},
+	{
+		id: 'files.rename',
+		scope: 'files',
+		label: { zh: '重命名当前项目', en: 'Rename focused item' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['F2'],
+		when: () => Boolean(document.activeElement?.closest('.file-card')),
+		run: () => emit('files-rename'),
+	},
+	{
+		id: 'files.delete',
+		scope: 'files',
+		label: { zh: '删除当前项目', en: 'Delete focused item' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['Delete'],
+		when: () => Boolean(document.activeElement?.closest('.file-card')),
+		run: () => emit('files-delete'),
+	},
+	{
+		id: 'calendar.today',
+		scope: 'calendar',
+		label: { zh: '回到今天', en: 'Go to today' },
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: ['T'],
+		run: () => emit('calendar-today'),
+	},
+	{
+		id: 'calendar.create',
+		scope: 'calendar',
+		label: { zh: '新建日程', en: 'Create event' },
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: ['C'],
+		run: () => emit('calendar-create'),
+	},
+	...(['month', 'week', 'day', 'agenda'] as const).map((view) => ({
+		id: `calendar.view-${view}`,
+		scope: 'calendar' as const,
+		label: {
+			zh: `切换到${{ month: '月', week: '周', day: '日', agenda: '日程' }[view]}视图`,
+			en: `Switch to ${view} view`,
+		},
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: [view === 'agenda' ? 'A' : view.slice(0, 1).toUpperCase()],
+		run: () => emit(`calendar-view-${view}`),
+	})),
+	{
+		id: 'calendar.previous',
+		scope: 'calendar',
+		label: { zh: '上一日期范围', en: 'Previous date range' },
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: ['PageUp'],
+		run: () => emit('calendar-previous'),
+	},
+	{
+		id: 'calendar.next',
+		scope: 'calendar',
+		label: { zh: '下一日期范围', en: 'Next date range' },
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: ['PageDown'],
+		run: () => emit('calendar-next'),
+	},
+	...(
+		[
+			['left', 'ArrowLeft', -1, '选择前一天', 'Select previous day'],
+			['right', 'ArrowRight', 1, '选择后一天', 'Select next day'],
+			['up', 'ArrowUp', -7, '选择上一周', 'Select previous week'],
+			['down', 'ArrowDown', 7, '选择下一周', 'Select next week'],
+		] as const
+	).map(([id, shortcut, days, zh, en]) => ({
+		id: `calendar.cursor-${id}`,
+		scope: 'calendar' as const,
+		label: { zh, en },
+		group: { zh: '日历', en: 'Calendar' },
+		shortcuts: [shortcut],
+		when: () => Boolean(document.querySelector('#calendar-view')),
+		run: () => emit(`calendar-move-${days}`),
+	})),
+	{
+		id: 'notes.create',
+		scope: 'notes',
+		label: { zh: '新建便签', en: 'New note' },
+		group: { zh: '便签', en: 'Notes' },
+		shortcuts: ['Mod+N'],
+		allowInInput: true,
+		run: () => emit('notes-create'),
+	},
+	{
+		id: 'notes.search',
+		scope: 'notes',
+		label: { zh: '搜索便签', en: 'Search notes' },
+		group: { zh: '便签', en: 'Notes' },
+		shortcuts: ['Mod+Shift+F'],
+		allowInInput: true,
+		run: () => emit('notes-search'),
+	},
+	{
+		id: 'notes.sync',
+		scope: 'notes',
+		label: { zh: '立即同步便签', en: 'Sync notes now' },
+		group: { zh: '便签', en: 'Notes' },
+		shortcuts: ['Mod+S'],
+		allowInInput: true,
+		run: () => emit('notes-sync'),
+	},
+	{
+		id: 'links.search',
+		scope: 'links',
+		label: { zh: '搜索当前链接', en: 'Search current links' },
+		group: { zh: '链接', en: 'Links' },
+		shortcuts: ['/'],
+		run: () => emit('links-search'),
+	},
+	{
+		id: 'links.refresh',
+		scope: 'links',
+		label: { zh: '刷新链接', en: 'Refresh links' },
+		group: { zh: '链接', en: 'Links' },
+		shortcuts: ['R'],
+		run: () => emit('links-refresh'),
+	},
+];
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const commandById = new Map(commands.map((command) => [command.id, command]));
+let chord: { stroke: string; expires: number } | null = null;
+let installed = false;
+
+function copy(value: { zh: string; en: string }): string {
+	return locale === 'zh' ? value.zh : value.en;
+}
+
+function isEditable(target: EventTarget | null): boolean {
+	return (
+		target instanceof HTMLElement &&
+		(target.matches('input, textarea, select, [contenteditable="true"]') || Boolean(target.closest('.cm-editor')))
+	);
+}
+
+function eventStroke(event: KeyboardEvent): string {
+	const modifiers: string[] = [];
+	if (event.metaKey || event.ctrlKey) modifiers.push('Mod');
+	if (event.altKey) modifiers.push('Alt');
+	if (event.shiftKey && event.key !== '?') modifiers.push('Shift');
+	let key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+	if (event.key === '?') key = '?';
+	return [...modifiers, key].join('+');
+}
+
+function relevantCommands(includeUnavailable = false): AppCommand[] {
+	const page = document.querySelector<HTMLElement>('.app-shell')?.dataset.page;
+	return commands.filter(
+		(command) =>
+			(command.scope === 'global' || (page && command.scope === page)) &&
+			(includeUnavailable || !command.when || command.when()),
+	);
+}
+
+function fuzzyMatch(value: string, query: string): boolean {
+	const haystack = value.toLocaleLowerCase();
+	const needle = query.trim().toLocaleLowerCase();
+	if (!needle) return true;
+	let cursor = 0;
+	for (const character of needle) {
+		cursor = haystack.indexOf(character, cursor);
+		if (cursor < 0) return false;
+		cursor += 1;
+	}
+	return true;
+}
+
+export function formatShortcut(shortcut: string): string {
+	return shortcut
+		.split(' ')
+		.map((stroke) =>
+			stroke
+				.split('+')
+				.map((part) => {
+					if (part === 'Mod') return isMac ? '⌘' : 'Ctrl';
+					if (part === 'Alt') return isMac ? '⌥' : 'Alt';
+					if (part === 'Shift') return isMac ? '⇧' : 'Shift';
+					return (
+						(
+							{
+								ArrowLeft: '←',
+								ArrowRight: '→',
+								ArrowUp: '↑',
+								ArrowDown: '↓',
+								PageUp: 'PgUp',
+								PageDown: 'PgDn',
+								Delete: 'Del',
+							} as Record<string, string>
+						)[part] ?? part
+					);
+				})
+				.join(isMac ? '' : '+'),
+		)
+		.join('  ');
+}
+
+function ariaShortcut(shortcut: string): string {
+	return shortcut
+		.split(' ')
+		.map((stroke) =>
+			stroke
+				.split('+')
+				.map((part) => (part === 'Mod' ? (isMac ? 'Meta' : 'Control') : part === '?' ? 'Shift+/' : part))
+				.join('+'),
+		)
+		.join(' ');
+}
+
+function shortcutMarkup(shortcuts: string[] = []): string {
+	return shortcuts.map((shortcut) => `<kbd>${html(formatShortcut(shortcut))}</kbd>`).join('');
+}
+
+async function runCommand(command: AppCommand): Promise<void> {
+	rememberRecent(command.id);
+	await command.run();
+}
+
+function recentCommands(): string[] {
+	try {
+		const value = JSON.parse(localStorage.getItem('r2_recent_commands') ?? '[]');
+		return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 8) : [];
+	} catch {
+		return [];
+	}
+}
+
+function rememberRecent(id: string): void {
+	if (id === 'global.palette' || id === 'global.shortcuts') return;
+	const next = [id, ...recentCommands().filter((item) => item !== id)].slice(0, 8);
+	try {
+		localStorage.setItem('r2_recent_commands', JSON.stringify(next));
+	} catch {
+		// Command execution must not depend on preference persistence.
+	}
+}
+
+function openCommandList(kind: 'palette' | 'shortcuts'): void {
+	const existing = document.querySelector<HTMLDialogElement>(`.command-dialog[data-command-kind="${kind}"]`);
+	if (existing?.open) {
+		existing.close();
+		return;
+	}
+	const dialog = createModalDialog('medium', 'command-dialog');
+	dialog.dataset.commandKind = kind;
+	const title =
+		kind === 'palette'
+			? locale === 'zh'
+				? '命令中心'
+				: 'Command center'
+			: locale === 'zh'
+				? '快捷键'
+				: 'Keyboard shortcuts';
+	const placeholder = locale === 'zh' ? '搜索命令…' : 'Search commands…';
+	dialog.setAttribute('aria-label', title);
+	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span><input type="search" placeholder="${placeholder}" autocomplete="off" spellcheck="false"></label><div class="command-results" role="listbox"></div></div>`;
+	const input = dialog.querySelector<HTMLInputElement>('input')!;
+	const results = dialog.querySelector<HTMLElement>('.command-results')!;
+	const paint = () => {
+		const query = input.value;
+		const recent = recentCommands();
+		const source = relevantCommands(kind === 'shortcuts').filter(
+			(command) => kind !== 'palette' || command.id !== 'global.palette',
+		);
+		const filtered = source
+			.filter((command) =>
+				fuzzyMatch([copy(command.label), copy(command.group), ...(command.keywords ?? [])].join(' '), query),
+			)
+			.sort((left, right) => {
+				const page = document.querySelector<HTMLElement>('.app-shell')?.dataset.page;
+				if (left.scope === page && right.scope !== page) return -1;
+				if (right.scope === page && left.scope !== page) return 1;
+				if (kind === 'palette' && !query) {
+					const leftRecent = recent.indexOf(left.id);
+					const rightRecent = recent.indexOf(right.id);
+					if (leftRecent >= 0 || rightRecent >= 0)
+						return (leftRecent < 0 ? 99 : leftRecent) - (rightRecent < 0 ? 99 : rightRecent);
+				}
+				return copy(left.label).localeCompare(copy(right.label));
+			});
+		results.innerHTML = filtered.length
+			? filtered
+					.map(
+						(command, index) =>
+							`<button type="button" role="option" aria-selected="${index === 0}" class="command-result ${index === 0 ? 'active' : ''}" data-command-result="${html(command.id)}"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></button>`,
+					)
+					.join('')
+			: `<div class="command-empty">${locale === 'zh' ? '没有匹配的命令' : 'No matching commands'}</div>`;
+		results.querySelectorAll<HTMLButtonElement>('[data-command-result]').forEach((button) =>
+			button.addEventListener('click', () => {
+				const command = commandById.get(button.dataset.commandResult!);
+				if (!command) return;
+				dialog.close();
+				void runCommand(command);
+			}),
+		);
+	};
+	input.addEventListener('input', paint);
+	dialog.addEventListener('keydown', (event) => {
+		const items = [...results.querySelectorAll<HTMLButtonElement>('[data-command-result]')];
+		if (!items.length) return;
+		let active = Math.max(
+			0,
+			items.findIndex((item) => item.classList.contains('active')),
+		);
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			active = (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+			items.forEach((item, index) => {
+				item.classList.toggle('active', index === active);
+				item.setAttribute('aria-selected', String(index === active));
+			});
+			items[active].scrollIntoView({ block: 'nearest' });
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			items[active].click();
+		}
+	});
+	paint();
+	showModalDialog(dialog, { dismissOnBackdrop: true });
+	input.focus();
+}
+
+export function openCommandPalette(): void {
+	openCommandList('palette');
+}
+
+export function openShortcutHelp(): void {
+	openCommandList('shortcuts');
+}
+
+export function syncCommandHints(root: ParentNode = document): void {
+	root.querySelectorAll<HTMLElement>('[data-command-id]').forEach((element) => {
+		const command = commandById.get(element.dataset.commandId!);
+		const shortcut = command?.shortcuts?.[0];
+		if (!command || !shortcut) return;
+		const label =
+			element.dataset.commandTitle || element.getAttribute('aria-label') || element.title || copy(command.label);
+		element.dataset.commandTitle = label;
+		element.title = `${label} (${formatShortcut(shortcut)})`;
+		element.setAttribute('aria-keyshortcuts', ariaShortcut(shortcut));
+	});
+}
+
+export function installCommandSystem(): void {
+	if (installed) return;
+	installed = true;
+	document.addEventListener('truespace:open-shortcuts', openShortcutHelp);
+	let hintFrame = 0;
+	const observer = new MutationObserver(() => {
+		if (hintFrame) return;
+		hintFrame = requestAnimationFrame(() => {
+			hintFrame = 0;
+			syncCommandHints();
+		});
+	});
+	observer.observe(document.body, { childList: true, subtree: true });
+	syncCommandHints();
+	document.addEventListener('keydown', (event) => {
+		if (event.defaultPrevented || event.isComposing) return;
+		const stroke = eventStroke(event);
+		const modalOpen = Boolean(document.querySelector('dialog[open]'));
+		const editable = isEditable(event.target);
+		const now = performance.now();
+		if (chord && chord.expires <= now) chord = null;
+		const prefix = chord && chord.expires > now ? `${chord.stroke} ${stroke}` : stroke;
+		const candidates = relevantCommands().filter((command) =>
+			(command.shortcuts ?? []).some((shortcut) => shortcut.toUpperCase() === prefix.toUpperCase()),
+		);
+		const possibleChord = relevantCommands().some((command) =>
+			(command.shortcuts ?? []).some((shortcut) => shortcut.toUpperCase().startsWith(`${stroke.toUpperCase()} `)),
+		);
+		if (!chord && possibleChord && !editable && !modalOpen) {
+			event.preventDefault();
+			chord = { stroke, expires: now + 1200 };
+			return;
+		}
+		chord = null;
+		const command = candidates.find(
+			(candidate) => (!editable || candidate.allowInInput) && (!modalOpen || candidate.id.startsWith('global.')),
+		);
+		if (!command) return;
+		event.preventDefault();
+		void runCommand(command);
+	});
+}

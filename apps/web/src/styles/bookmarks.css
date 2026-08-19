@@ -296,3 +296,33 @@
 	border-color: transparent;
 	background: var(--hover-bg);
 }
+.bookmark-topbar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.bookmark-topbar .bookmark-path {
+	min-width: 0;
+	flex: 1;
+}
+
+.bookmark-search {
+	width: min(260px, 36vw);
+	flex: none;
+}
+
+.bookmark-search .input {
+	width: 100%;
+}
+
+@media (max-width: 760px) {
+	.bookmark-topbar {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.bookmark-search {
+		width: 100%;
+	}
+}

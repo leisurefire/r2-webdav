@@ -1,0 +1,18 @@
+/* Calendar-specific identity and interval affordances. */
+.event-chip.continues-before {
+	border-left-style: dashed;
+	border-top-left-radius: 2px;
+	border-bottom-left-radius: 2px;
+}
+
+.event-chip.continues-after {
+	border-right-style: dashed;
+	border-top-right-radius: 2px;
+	border-bottom-right-radius: 2px;
+}
+
+.day-cell[role='gridcell']:focus-visible {
+	z-index: 3;
+	outline: 2px solid var(--calendar-accent);
+	outline-offset: -2px;
+}

@@ -5,9 +5,35 @@ export interface BottomSheetHandle {
 	destroy: () => void;
 }
 
+export interface BottomSheetOptions {
+	label?: string;
+	closeLabel?: string;
+	initialFocus?: string;
+}
+
 /** Adds the shared mobile sheet affordances to a panel without changing desktop layout. */
-export function mountBottomSheet(panel: HTMLElement, onClose: () => void): BottomSheetHandle {
+export function mountBottomSheet(
+	panel: HTMLElement,
+	onClose: () => void,
+	options: BottomSheetOptions = {},
+): BottomSheetHandle {
 	const mobile = matchMedia('(max-width: 760px)').matches;
+	const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	const previousRole = panel.getAttribute('role');
+	const previousAriaModal = panel.getAttribute('aria-modal');
+	const previousAriaLabel = panel.getAttribute('aria-label');
+	const previousTabIndex = panel.getAttribute('tabindex');
+	if (mobile) {
+		panel.setAttribute('role', 'dialog');
+		panel.setAttribute('aria-modal', 'true');
+		panel.setAttribute(
+			'aria-label',
+			options.label ??
+				panel.getAttribute('aria-label') ??
+				(document.documentElement.lang.startsWith('zh') ? '操作面板' : 'Action panel'),
+		);
+		panel.tabIndex = -1;
+	}
 	const viewport = mobile ? window.visualViewport : null;
 	let baselineViewportHeight = viewport?.height ?? window.innerHeight;
 	let viewportFrame = 0;
@@ -20,7 +46,10 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 	const backdrop = document.createElement('button');
 	backdrop.type = 'button';
 	backdrop.className = 'bottom-sheet-backdrop';
-	backdrop.setAttribute('aria-label', 'Close');
+	backdrop.setAttribute(
+		'aria-label',
+		options.closeLabel ?? (document.documentElement.lang.startsWith('zh') ? '关闭' : 'Close'),
+	);
 	panel.classList.add('bottom-sheet');
 	panel.parentElement?.insertBefore(backdrop, panel);
 	const scrollNode = panel.querySelector<HTMLElement>('[data-bottom-sheet-scroll]');
@@ -56,7 +85,41 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 	window.addEventListener('resize', syncViewport);
 	panel.addEventListener('focusin', onFocusChange);
 	panel.addEventListener('focusout', onFocusChange);
+	const focusableSelector =
+		'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+	const onKeydown = (event: KeyboardEvent) => {
+		if (!mobile) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			requestClose();
+			return;
+		}
+		if (event.key !== 'Tab') return;
+		const focusable = [...panel.querySelectorAll<HTMLElement>(focusableSelector)].filter(
+			(item) => !item.hidden && item.offsetParent !== null,
+		);
+		if (!focusable.length) {
+			event.preventDefault();
+			panel.focus();
+			return;
+		}
+		const first = focusable[0];
+		const last = focusable.at(-1)!;
+		if (event.shiftKey && document.activeElement === first) {
+			event.preventDefault();
+			last.focus();
+		} else if (!event.shiftKey && document.activeElement === last) {
+			event.preventDefault();
+			first.focus();
+		}
+	};
+	panel.addEventListener('keydown', onKeydown);
 	syncViewport();
+	if (mobile) {
+		requestAnimationFrame(() => {
+			panel.querySelector<HTMLElement>(options.initialFocus ?? focusableSelector)?.focus();
+		});
+	}
 	const onBackdrop = () => requestClose();
 	backdrop.addEventListener('click', onBackdrop);
 	const head = panel.querySelector<HTMLElement>('.workspace-rail-head, .sidebar-context-head');
@@ -91,6 +154,7 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 			window.removeEventListener('resize', syncViewport);
 			panel.removeEventListener('focusin', onFocusChange);
 			panel.removeEventListener('focusout', onFocusChange);
+			panel.removeEventListener('keydown', onKeydown);
 			backdrop.removeEventListener('click', onBackdrop);
 			head?.removeEventListener('pointerdown', onPointerDown);
 			head?.removeEventListener('pointerup', onPointerUp);
@@ -101,6 +165,15 @@ export function mountBottomSheet(panel: HTMLElement, onClose: () => void): Botto
 			panel.style.removeProperty('--bottom-sheet-keyboard-offset');
 			panel.classList.remove('is-keyboard-open');
 			panel.classList.remove('bottom-sheet');
+			if (previousRole === null) panel.removeAttribute('role');
+			else panel.setAttribute('role', previousRole);
+			if (previousAriaModal === null) panel.removeAttribute('aria-modal');
+			else panel.setAttribute('aria-modal', previousAriaModal);
+			if (previousAriaLabel === null) panel.removeAttribute('aria-label');
+			else panel.setAttribute('aria-label', previousAriaLabel);
+			if (previousTabIndex === null) panel.removeAttribute('tabindex');
+			else panel.setAttribute('tabindex', previousTabIndex);
+			if (previouslyFocused?.isConnected) previouslyFocused.focus();
 		},
 	};
 	// Let the owner clear its open-state as well as the sheet listeners when its panel is removed by navigation.
