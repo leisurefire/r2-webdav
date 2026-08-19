@@ -243,6 +243,11 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		...document.querySelectorAll<HTMLButtonElement>('#brand-menu-toggle, #mobile-account-toggle'),
 	];
 	const accountWrap = document.querySelector<HTMLElement>('.brand-menu-wrap');
+	const accountItems = () =>
+		[...(accountPopover?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].filter(
+			(item) => !item.disabled,
+		);
+	let activeAccountToggle: HTMLButtonElement | null = null;
 	const closeAccountMenu = () => {
 		if (accountPopover) accountPopover.hidden = true;
 		accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
@@ -253,12 +258,42 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			if (accountToggle.id === 'brand-menu-toggle' && matchMedia('(max-width: 760px)').matches) return;
 			event.stopPropagation();
 			const opening = accountPopover?.hidden ?? false;
+			if (opening) activeAccountToggle = accountToggle;
 			if (accountPopover) accountPopover.hidden = !opening;
 			accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', String(opening)));
 			accountWrap?.classList.toggle('open', opening);
+			if (opening && event.detail === 0) accountItems()[0]?.focus();
 			if (opening) window.setTimeout(() => document.addEventListener('click', closeAccountMenu, { once: true }), 0);
 		}),
 	);
+	accountToggles.forEach((accountToggle) =>
+		accountToggle.addEventListener('keydown', (event) => {
+			if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+			event.preventDefault();
+			if (accountPopover?.hidden) accountToggle.click();
+			const items = accountItems();
+			items[event.key === 'ArrowUp' ? items.length - 1 : 0]?.focus();
+		}),
+	);
+	accountPopover?.addEventListener('keydown', (event) => {
+		const items = accountItems();
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeAccountMenu();
+			activeAccountToggle?.focus();
+			return;
+		}
+		if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !items.length) return;
+		event.preventDefault();
+		const current = items.indexOf(document.activeElement as HTMLButtonElement);
+		const index =
+			event.key === 'Home'
+				? 0
+				: event.key === 'End'
+					? items.length - 1
+					: (Math.max(0, current) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+		items[index].focus();
+	});
 	document.querySelector('#account-logout')?.addEventListener('click', () => void confirmLogout());
 	document.querySelector('#sidebar-toggle')?.addEventListener('click', () => {
 		sidebarCollapsed = !sidebarCollapsed;
