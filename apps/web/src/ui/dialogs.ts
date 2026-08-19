@@ -14,6 +14,7 @@ export function createModalDialog(size: ModalSize, className = ''): HTMLDialogEl
 }
 
 export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOptions = {}): void {
+	const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	const dismissOnBackdrop = (event: MouseEvent) => {
 		if (options.dismissOnBackdrop && event.target === dialog) dialog.close('cancel');
 	};
@@ -23,7 +24,16 @@ export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOpt
 		() => {
 			dialog.removeEventListener('click', dismissOnBackdrop);
 			options.onClose?.();
+			const currentFocus = document.activeElement;
 			dialog.remove();
+			if (
+				returnFocus?.isConnected &&
+				!returnFocus.matches(':disabled') &&
+				!returnFocus.closest('[inert]') &&
+				(currentFocus === null || currentFocus === document.body || currentFocus === dialog || dialog.contains(currentFocus))
+			) {
+				returnFocus.focus({ preventScroll: true });
+			}
 		},
 		{ once: true },
 	);
