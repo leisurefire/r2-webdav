@@ -205,3 +205,55 @@ export interface BookmarkHub {
 	sha?: string;
 	nodes: BookmarkNode[];
 }
+
+export function normalizeBookmarkHub(value: unknown): BookmarkHub | null {
+	if (!isRecord(value) || typeof value.version !== 'string' || !Array.isArray(value.nodes)) return null;
+	let nodeCount = 0;
+	const normalizeNodes = (nodes: unknown[], depth: number): BookmarkNode[] | null => {
+		if (depth > 20) return null;
+		const normalized: BookmarkNode[] = [];
+		for (const candidate of nodes) {
+			nodeCount += 1;
+			if (
+				nodeCount > 5_000 ||
+				!isRecord(candidate) ||
+				typeof candidate.id !== 'string' ||
+				typeof candidate.title !== 'string' ||
+				typeof candidate.dateModified !== 'number' ||
+				!Number.isFinite(candidate.dateModified) ||
+				(candidate.url !== undefined && typeof candidate.url !== 'string') ||
+				(candidate.children !== undefined && !Array.isArray(candidate.children))
+			)
+				return null;
+			const children = candidate.children ? normalizeNodes(candidate.children, depth + 1) : undefined;
+			if (candidate.children && !children) return null;
+			normalized.push({
+				id: candidate.id.slice(0, 500),
+				title: candidate.title.slice(0, 2_000),
+				dateModified: candidate.dateModified,
+				...(typeof candidate.url === 'string' ? { url: candidate.url.slice(0, 8_192) } : {}),
+				...(children ? { children } : {}),
+			});
+		}
+		return normalized;
+	};
+	const nodes = normalizeNodes(value.nodes, 0);
+	if (!nodes) return null;
+	const clientInfo = isRecord(value.clientInfo)
+		? {
+				...(typeof value.clientInfo.lastSyncedBy === 'string'
+					? { lastSyncedBy: value.clientInfo.lastSyncedBy.slice(0, 200) }
+					: {}),
+				...(typeof value.clientInfo.syncedAt === 'number' && Number.isFinite(value.clientInfo.syncedAt)
+					? { syncedAt: value.clientInfo.syncedAt }
+					: {}),
+			}
+		: undefined;
+	return {
+		version: value.version.slice(0, 100),
+		uniqueId: typeof value.uniqueId === 'string' ? value.uniqueId.slice(0, 200) : '',
+		...(clientInfo && Object.keys(clientInfo).length ? { clientInfo } : {}),
+		...(typeof value.sha === 'string' ? { sha: value.sha.slice(0, 200) } : {}),
+		nodes,
+	};
+}

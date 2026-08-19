@@ -2,9 +2,9 @@ import {
 	isRecord,
 	isUuid,
 	mapConcurrent,
+	normalizeBookmarkHub,
 	readJsonBody,
 	type BookmarkHub,
-	type BookmarkNode,
 	type CalendarEvent,
 	type CalendarSummary,
 	type FileEntry,
@@ -173,34 +173,8 @@ async function getBookmarks(env: Env): Promise<Response> {
 	if (object.size > 5 * 1024 * 1024) return jsonError('PAYLOAD_TOO_LARGE', 'Bookmark backup is too large', 413);
 	try {
 		const value = JSON.parse(await object.text()) as unknown;
-		if (!isRecord(value) || typeof value.version !== 'string' || !Array.isArray(value.nodes)) {
-			return jsonError('BAD_REQUEST', 'Invalid bookmark backup format', 400);
-		}
-		let nodeCount = 0;
-		const validateNodes = (nodes: unknown[], depth: number): nodes is BookmarkNode[] => {
-			if (depth > 20) return false;
-			for (const node of nodes) {
-				nodeCount += 1;
-				if (
-					nodeCount > 5_000 ||
-					!isRecord(node) ||
-					typeof node.id !== 'string' ||
-					typeof node.title !== 'string' ||
-					typeof node.dateModified !== 'number' ||
-					(node.url !== undefined && typeof node.url !== 'string') ||
-					(node.children !== undefined && (!Array.isArray(node.children) || !validateNodes(node.children, depth + 1)))
-				)
-					return false;
-			}
-			return true;
-		};
-		if (!validateNodes(value.nodes, 0)) return jsonError('BAD_REQUEST', 'Invalid bookmark backup format', 400);
-		const bookmarkHub: BookmarkHub = {
-			version: value.version.slice(0, 100),
-			uniqueId: typeof value.uniqueId === 'string' ? value.uniqueId.slice(0, 200) : '',
-			nodes: value.nodes,
-			...(typeof value.sha === 'string' ? { sha: value.sha.slice(0, 200) } : {}),
-		};
+		const bookmarkHub: BookmarkHub | null = normalizeBookmarkHub(value);
+		if (!bookmarkHub) return jsonError('BAD_REQUEST', 'Invalid bookmark backup format', 400);
 		return jsonData(bookmarkHub);
 	} catch {
 		return jsonError('BAD_REQUEST', 'Bookmark backup is not valid JSON', 400);

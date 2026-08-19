@@ -22,6 +22,14 @@ export function buildBookmarkFolderTree(
 	hub: BookmarkHub | null,
 	labels: { all: string; untitled: string },
 ): BookmarkFolder {
+	const usedFolderKeys = new Set<string>();
+	const uniqueFolderKey = (preferred: string): string => {
+		let key = preferred || 'folder';
+		let suffix = 2;
+		while (usedFolderKeys.has(key)) key = `${preferred || 'folder'}#${suffix++}`;
+		usedFolderKeys.add(key);
+		return key;
+	};
 	const build = (nodes: BookmarkHub['nodes'], path: string[], pathKeys: string[], key = ''): BookmarkFolder => {
 		const links: BookmarkCard[] = [];
 		const folders: BookmarkFolder[] = [];
@@ -42,7 +50,7 @@ export function buildBookmarkFolderTree(
 			} else if (Array.isArray(node.children)) {
 				const name = node.title.trim() || labels.untitled;
 				const folderPath = [...path, name];
-				const folderKey = node.id || `${key}/${folders.length}`;
+				const folderKey = uniqueFolderKey(node.id || `${key}/${folders.length}`);
 				folders.push(build(node.children, folderPath, [...pathKeys, folderKey], folderKey));
 			}
 		}
