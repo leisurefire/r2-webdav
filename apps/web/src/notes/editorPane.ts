@@ -141,6 +141,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const moreLabel = locale === 'zh' ? '更多操作' : 'More actions';
 	const aiLabel = locale === 'zh' ? '询问 AI' : 'Ask AI';
 	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
+	const findLabel = locale === 'zh' ? '查找正文' : 'Find in content';
 	const fontLabel = locale === 'zh' ? '字型' : 'Font';
 	const serifLabel = locale === 'zh' ? '衬线' : 'Serif';
 	const sansLabel = locale === 'zh' ? '非衬线' : 'Sans serif';
@@ -194,6 +195,12 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 		className: 'row-action',
 		attributes: { 'data-note-pin': true, 'aria-pressed': selected.pinned },
 	});
+	const findButton = iconButtonMarkup({
+		icon: 'search',
+		label: findLabel,
+		className: 'row-action',
+		attributes: { 'data-note-find': true, 'data-command-id': 'notes.find' },
+	});
 	const assistantButton = assistantActionButtonMarkup({
 		label: aiLabel,
 		attributes: { 'data-note-ai-chat': true, 'aria-expanded': false },
@@ -218,7 +225,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 			${mobile ? '' : lastModifiedMarkup}
 		</div>
 		<div class="note-actions-tools">
-			${exportButton}${pinButton}${assistantButton}${moreMenu}${refreshButton}
+			${findButton}${exportButton}${pinButton}${assistantButton}${moreMenu}${refreshButton}
 		</div>
 	</div>`;
 }
@@ -463,6 +470,26 @@ export function bindNoteEditor(
 		: [...actionRoot.querySelectorAll<HTMLElement>('.notes-inner-toolbar [data-note-toolbar-id]')];
 	const actionButtons = (selector: string): HTMLElement[] =>
 		actionHosts.flatMap((host) => [...host.querySelectorAll<HTMLElement>(selector)]);
+	let openContentSearch: (() => void) | undefined;
+	let searchRequested = false;
+	const requestContentSearch = () => {
+		if (openContentSearch) openContentSearch();
+		else searchRequested = true;
+	};
+	actionButtons('[data-note-find]').forEach((button) => button.addEventListener('click', requestContentSearch));
+	root.addEventListener('keydown', (event) => {
+		if (
+			event.defaultPrevented ||
+			event.isComposing ||
+			event.altKey ||
+			event.shiftKey ||
+			(!event.ctrlKey && !event.metaKey) ||
+			event.key.toLocaleLowerCase() !== 'f'
+		)
+			return;
+		event.preventDefault();
+		requestContentSearch();
+	});
 	const pendingState = noteCommitStates.get(selected.id);
 	if (pendingState) paintNoteSaveStatus(selected.id, pendingState.status);
 	title.addEventListener('input', () => {
@@ -499,9 +526,10 @@ export function bindNoteEditor(
 	const outline = root.querySelector<HTMLElement>('[data-note-outline]');
 	let outlineController: NoteOutlineHandle | undefined;
 	void import('../editor/markdownLivePreview')
-		.then(({ createMarkdownLivePreview, scrollToMarkdownHeading, markdownHeadingPosition }) => {
+		.then(({ createMarkdownLivePreview, scrollToMarkdownHeading, markdownHeadingPosition, openMarkdownSearch }) => {
 			if (!source.isConnected) return;
 			const view = createMarkdownLivePreview(source, draftContent, {
+				locale,
 				onChange: (value, immediate) => {
 					draftContent = value.replaceAll('\r', '');
 					syncAiEmptyPrompt?.();
@@ -514,6 +542,11 @@ export function bindNoteEditor(
 					toast(locale === 'zh' ? '图片超过 256 KB，暂不允许粘贴' : 'Images over 256 KB cannot be pasted yet'),
 				onImageReadError: () => toast(locale === 'zh' ? '无法读取粘贴的图片' : 'Could not read the pasted image'),
 			});
+			openContentSearch = () => openMarkdownSearch(view);
+			if (searchRequested) {
+				searchRequested = false;
+				openContentSearch();
+			}
 			if (outline && compose) {
 				outlineController = mountNoteOutline({
 					outline,
@@ -660,3 +693,11 @@ export function bindNoteEditor(
 		setMobileNoteId(selected.id);
 	}
 }
+
+document.addEventListener('truespace:command:notes-find', () => {
+	const openMobileEditor = document.querySelector<HTMLElement>('dialog[open] [data-note-editor-id]');
+	const editor = openMobileEditor ?? document.querySelector<HTMLElement>('.note-editor-desktop[data-note-editor-id]');
+	const source = editor?.querySelector<HTMLElement>('[data-note-source]');
+	if (source?.getAttribute('aria-busy') === 'true') return;
+	editor?.querySelector<HTMLButtonElement>('[data-note-find]')?.click();
+});
