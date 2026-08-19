@@ -99,6 +99,9 @@ describe('authentication and file API', () => {
 		expect(await login()).toMatch(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]+$/);
 		expect(verifyCredentials('', '', { USERNAME: '', PASSWORD: '' } as Env)).toBe(false);
 		expect(verifyCredentials('test-user', 'test-password', { USERNAME: '', PASSWORD: '' } as Env)).toBe(false);
+		expect(verifyCredentials('test-user', 'test-password', env)).toBe(true);
+		expect(verifyCredentials('wrong-user', 'test-password', env)).toBe(false);
+		expect(verifyCredentials('test-user', 'wrong-password', env)).toBe(false);
 	});
 
 	it('rate-limits repeated login failures without storing the client address directly', async () => {

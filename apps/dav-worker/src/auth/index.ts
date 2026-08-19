@@ -369,8 +369,12 @@ export async function revokeSession(env: Env, id: string, userId = DEFAULT_USER)
 }
 
 export function verifyCredentials(username: string, password: string, env: Env): boolean {
-	if (!env.USERNAME || !env.PASSWORD || !username || !password) return false;
-	return timingSafeEqual(username, env.USERNAME) && timingSafeEqual(password, env.PASSWORD);
+	if (!env.USERNAME || !env.PASSWORD) return false;
+	// Evaluate both comparisons so a wrong username does not skip password
+	// work and create an avoidable credential-enumeration timing signal.
+	const usernameMatches = timingSafeEqual(username, env.USERNAME);
+	const passwordMatches = timingSafeEqual(password, env.PASSWORD);
+	return Boolean(username && password) && usernameMatches && passwordMatches;
 }
 
 export function verifyBasic(header: string | null, env: Env): boolean {
