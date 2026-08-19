@@ -1900,6 +1900,14 @@ details.markdown-callout > .markdown-callout-title::marker {
 }
 
 @media (max-width: 760px) {
+	.notes-mobile-sidebar {
+		display: flex;
+	}
+
+	.notes-mobile-sidebar .notes-search {
+		background: var(--panel-bg);
+	}
+
 	.note-folder-actions,
 	.notes-tree-children .note-card-actions {
 		opacity: 1;
@@ -1984,10 +1992,10 @@ details.markdown-callout > .markdown-callout-title::marker {
 	top: 0;
 	z-index: 3;
 	padding: 4px 6px 8px;
-	background: var(--panel-bg);
+	background: var(--sidebar-bg);
 }
 
 .notes-search .input {
 	width: 100%;
-	height: 34px;
+	height: var(--control-height);
 }

@@ -602,6 +602,10 @@ button {
 	margin-top: 2px;
 }
 
+.login-form .input {
+	height: 44px;
+}
+
 .login-footnote {
 	margin: 22px 0 0;
 	color: var(--quiet);
@@ -4441,9 +4445,15 @@ body:has(.app-shell) {
 	}
 
 	.settings-sidebar {
-		padding: 8px;
+		padding: 8px 48px 8px 8px;
 		border-right: 0;
 		border-bottom: 1px solid var(--line);
+	}
+
+	.settings-modal-close.row-action {
+		top: 9px;
+		right: 8px;
+		background: var(--sidebar-bg);
 	}
 
 	.settings-tabs {

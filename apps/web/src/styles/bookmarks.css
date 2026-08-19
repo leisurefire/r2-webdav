@@ -297,9 +297,11 @@
 	background: var(--hover-bg);
 }
 .bookmark-topbar {
+	min-height: var(--toolbar-height);
 	display: flex;
 	align-items: center;
 	gap: 12px;
+	padding-right: 12px;
 }
 
 .bookmark-topbar .bookmark-path {
@@ -314,12 +316,19 @@
 
 .bookmark-search .input {
 	width: 100%;
+	height: var(--control-height);
 }
 
 @media (max-width: 760px) {
 	.bookmark-topbar {
 		align-items: stretch;
 		flex-direction: column;
+		gap: 8px;
+		padding: 0 12px 8px;
+	}
+
+	.bookmark-topbar .bookmark-path {
+		padding-inline: 0;
 	}
 
 	.bookmark-search {

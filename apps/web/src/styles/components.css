@@ -40,6 +40,9 @@
 	--hover-bg: rgb(55 53 47 / 0.08);
 	--active-bg: rgb(55 53 47 / 0.12);
 	--control-border: #deddd9;
+	--search-bg: var(--surface);
+	--search-hover-bg: var(--surface-strong);
+	--search-focus-bg: var(--elevated-bg);
 	--login-intro-bg: #f7f7f5;
 	--control-radius: 6px;
 	--overlay-radius: 8px;
@@ -314,11 +317,14 @@ body {
 
 .input {
 	width: 100%;
-	padding: 9px 11px;
+	height: var(--control-height);
+	padding: 0 11px;
 }
 
 textarea.input {
+	height: auto;
 	min-height: 88px;
+	padding: 9px 11px;
 	resize: vertical;
 }
 
@@ -328,7 +334,10 @@ textarea.input {
 	gap: 8px;
 }
 
-:where(.input, .custom-select-trigger, .note-ai-mode, .note-ai-model) {
+.input,
+.custom-select-trigger,
+.note-ai-mode,
+.note-ai-model {
 	min-height: var(--control-height);
 	border: 1px solid var(--control-border);
 	border-radius: var(--control-radius);
@@ -341,12 +350,18 @@ textarea.input {
 		box-shadow var(--motion-fast);
 }
 
-:where(.input, .custom-select-trigger, .note-ai-mode, .note-ai-model):hover {
+.input:hover,
+.custom-select-trigger:hover,
+.note-ai-mode:hover,
+.note-ai-model:hover {
 	border-color: var(--line-strong);
 	background: var(--hover-bg);
 }
 
-:where(.input, .custom-select-trigger, .note-ai-mode, .note-ai-model):focus,
+.input:focus,
+.custom-select-trigger:focus,
+.note-ai-mode:focus,
+.note-ai-model:focus,
 .custom-select.open .custom-select-trigger {
 	border-color: var(--accent);
 	outline: 0;
@@ -356,6 +371,52 @@ textarea.input {
 .input::placeholder,
 textarea::placeholder {
 	color: var(--quiet);
+}
+
+input[type='search'] {
+	appearance: none;
+	height: var(--control-height);
+	min-height: var(--control-height);
+	padding: 0 11px;
+	border-color: var(--control-border);
+	border-radius: var(--control-radius);
+	outline: 0;
+	background: var(--search-bg);
+	color: var(--ink);
+	box-shadow: none;
+	transition:
+		border-color var(--motion-fast),
+		background-color var(--motion-fast),
+		box-shadow var(--motion-fast);
+}
+
+input[type='search']:hover {
+	border-color: var(--line-strong);
+	background: var(--search-hover-bg);
+}
+
+input[type='search']:focus {
+	border-color: var(--accent);
+	background: var(--search-focus-bg);
+	box-shadow: var(--focus-ring);
+}
+
+input[type='search']::-webkit-search-cancel-button {
+	opacity: 0.55;
+}
+
+input[type='checkbox'] {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	flex: none;
+}
+
+.input-row > .icon-button {
+	width: var(--control-height);
+	height: var(--control-height);
+	min-width: var(--control-height);
+	min-height: var(--control-height);
 }
 
 /* Exclusive choices */
@@ -418,7 +479,11 @@ textarea::placeholder {
 }
 
 /* Floating surfaces and menus */
-:where(.account-popover, .action-menu-popover, .ui-menu-popover, .ai-selection-menu, .ai-polish-menu) {
+.account-popover,
+.action-menu-popover,
+.ui-menu-popover,
+.ai-selection-menu,
+.ai-polish-menu {
 	border: 1px solid var(--line);
 	border-radius: var(--overlay-radius);
 	background: var(--elevated-bg);
@@ -426,11 +491,15 @@ textarea::placeholder {
 	box-shadow: var(--overlay-shadow);
 }
 
-:where(.action-menu-popover, .ui-menu-popover, .ai-polish-menu) {
+.action-menu-popover,
+.ui-menu-popover,
+.ai-polish-menu {
 	padding: 5px;
 }
 
-:where(.action-menu-popover, .ui-menu-popover, .ai-polish-menu) button {
+.action-menu-popover button,
+.ui-menu-popover button,
+.ai-polish-menu button {
 	min-height: var(--menu-row-height);
 	border: 0;
 	border-radius: var(--control-radius);
@@ -438,15 +507,22 @@ textarea::placeholder {
 	color: var(--muted);
 }
 
-:where(.action-menu-popover, .ui-menu-popover, .ai-polish-menu) button:hover,
-:where(.action-menu-popover, .ui-menu-popover, .ai-polish-menu) button:focus-visible,
-:where(.action-menu-popover, .ui-menu-popover) button.selected {
+.action-menu-popover button:hover,
+.ui-menu-popover button:hover,
+.ai-polish-menu button:hover,
+.action-menu-popover button:focus-visible,
+.ui-menu-popover button:focus-visible,
+.ai-polish-menu button:focus-visible,
+.action-menu-popover button.selected,
+.ui-menu-popover button.selected {
 	background: var(--hover-bg);
 	color: var(--ink);
 	box-shadow: none;
 }
 
-:where(.action-menu-popover, .ui-menu-popover, .ai-polish-menu) button.danger {
+.action-menu-popover button.danger,
+.ui-menu-popover button.danger,
+.ai-polish-menu button.danger {
 	color: var(--danger);
 }
 
