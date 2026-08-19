@@ -201,6 +201,11 @@ describe('authentication and file API', () => {
 		expect(response.headers.get('Content-Disposition')).toContain('attachment');
 		expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
 		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+		expect(response.headers.get('Last-Modified')).not.toBeNull();
+		const unchanged = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
+			headers: { ...authorization, 'If-None-Match': response.headers.get('ETag')! },
+		});
+		expect(unchanged.status).toBe(304);
 	});
 
 	it('reads bookmarkhub.json from the WebDAV root through the authenticated API', async () => {
@@ -549,6 +554,19 @@ describe('DAV protocols', () => {
 		});
 		expect(put.status).toBe(201);
 		expect(await env.bucket.get('fs/default/readme.txt').then((object) => object?.text())).toBe('webdav');
+		const get = await SELF.fetch('https://dav.example.com/readme.txt', { headers: { Authorization: basic } });
+		const etag = get.headers.get('ETag');
+		expect(etag).toMatch(/^".+"$/);
+		expect(get.headers.get('Last-Modified')).not.toBeNull();
+		const unchanged = await SELF.fetch('https://dav.example.com/readme.txt', {
+			headers: { Authorization: basic, 'If-None-Match': etag! },
+		});
+		expect(unchanged.status).toBe(304);
+		expect(await unchanged.text()).toBe('');
+		const failedWriteCondition = await SELF.fetch('https://dav.example.com/readme.txt', {
+			headers: { Authorization: basic, 'If-Match': '"different"' },
+		});
+		expect(failedWriteCondition.status).toBe(412);
 
 		const propfind = await SELF.fetch('https://dav.example.com/', {
 			method: 'PROPFIND',

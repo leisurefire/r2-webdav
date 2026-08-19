@@ -26,7 +26,7 @@ import {
 } from '../auth';
 import { handleWebDav } from '../webdav';
 import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../shared/ical';
-import { errorFromStatus, jsonData, jsonError, methodNotAllowed } from '../shared/http';
+import { errorFromStatus, failedReadIsNotModified, jsonData, jsonError, methodNotAllowed } from '../shared/http';
 import {
 	bumpCalendarCtag,
 	calendarKey,
@@ -135,7 +135,15 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 	if (!path) return jsonError('BAD_REQUEST', 'A file path is required');
 	const object = await env.bucket.get(fileKey(path), { range: request.headers, onlyIf: request.headers });
 	if (object === null) return jsonError('NOT_FOUND', 'File not found', 404);
-	if (!('body' in object)) return jsonError('PRECONDITION_FAILED', 'File precondition failed', 412);
+	if (!('body' in object)) {
+		if (failedReadIsNotModified(request)) {
+			return new Response(null, {
+				status: 304,
+				headers: { ETag: object.httpEtag, 'Last-Modified': object.uploaded.toUTCString() },
+			});
+		}
+		return jsonError('PRECONDITION_FAILED', 'File precondition failed', 412);
+	}
 	if (object.customMetadata?.resourcetype === '<collection />') return jsonError('BAD_REQUEST', 'Path is a directory');
 	if (url.searchParams.get('download') === '1') {
 		const rangeOffset = object.range && 'offset' in object.range ? (object.range.offset ?? 0) : 0;
@@ -147,6 +155,7 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 				'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
 				'Content-Length': String(rangeLength),
 				ETag: object.httpEtag,
+				'Last-Modified': object.uploaded.toUTCString(),
 				'Accept-Ranges': 'bytes',
 				...(object.range
 					? { 'Content-Range': `bytes ${rangeOffset}-${rangeOffset + rangeLength - 1}/${object.size}` }

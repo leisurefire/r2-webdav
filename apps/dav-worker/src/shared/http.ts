@@ -55,3 +55,13 @@ export function decodePathSegment(value: string): string | null {
 		return null;
 	}
 }
+
+/** R2 returns metadata without a body when an onlyIf condition fails. */
+export function failedReadIsNotModified(request: Request): boolean {
+	return (
+		(request.method === 'GET' || request.method === 'HEAD') &&
+		!request.headers.has('If-Match') &&
+		!request.headers.has('If-Unmodified-Since') &&
+		(request.headers.has('If-None-Match') || request.headers.has('If-Modified-Since'))
+	);
+}

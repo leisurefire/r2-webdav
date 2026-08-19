@@ -1,6 +1,7 @@
 import { readTextBody } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
 import { FILE_ROOT } from '../env';
+import { failedReadIsNotModified } from '../shared/http';
 
 const STORAGE_ROOT = FILE_ROOT;
 const MAX_XML_BODY_BYTES = 1024 * 1024;
@@ -841,7 +842,10 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 		if (object === null) {
 			return new Response('Not Found', { status: 404 });
 		} else if (!isR2ObjectBody(object)) {
-			return new Response('Precondition Failed', { status: 412 });
+			return new Response(failedReadIsNotModified(request) ? null : 'Precondition Failed', {
+				status: failedReadIsNotModified(request) ? 304 : 412,
+				headers: { ETag: object.httpEtag, 'Last-Modified': object.uploaded.toUTCString() },
+			});
 		} else {
 			const { rangeOffset, rangeEnd } = calcContentRange(object);
 			const contentLength = rangeEnd - rangeOffset + 1;
@@ -852,6 +856,8 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 					'Accept-Ranges': 'bytes',
 					'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
 					'Content-Length': contentLength.toString(),
+					ETag: object.httpEtag,
+					'Last-Modified': object.uploaded.toUTCString(),
 					...(rangeRequested ? { 'Content-Range': `bytes ${rangeOffset}-${rangeEnd}/${object.size}` } : {}),
 					...(object.httpMetadata?.contentDisposition
 						? {
