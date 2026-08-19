@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { calendarDateRangeLabel, chinaCalendarDay, isoWeekNumber, startOfCalendarWeek } from './calendarDates';
+import {
+	calendarDateRangeLabel,
+	calendarGridNavigationDate,
+	chinaCalendarDay,
+	isoWeekNumber,
+	startOfCalendarWeek,
+} from './calendarDates';
 
 describe('calendar date helpers', () => {
 	it('starts weeks on Monday by default or Sunday when configured', () => {
@@ -25,5 +31,14 @@ describe('calendar date helpers', () => {
 		expect(chinaCalendarDay(new Date(2026, 1, 15))).toMatchObject({ nameZh: '春节', kind: 'holiday' });
 		expect(chinaCalendarDay(new Date(2026, 1, 14))).toMatchObject({ nameZh: '调休上班', kind: 'workday' });
 		expect(chinaCalendarDay(new Date(2026, 1, 24))).toBeNull();
+	});
+
+	it('navigates calendar grids by day, week, row edge, and clamped month', () => {
+		const date = new Date(2026, 2, 31);
+		expect(calendarGridNavigationDate(date, 'ArrowDown', 2)).toEqual(new Date(2026, 3, 7));
+		expect(calendarGridNavigationDate(date, 'Home', 2)).toEqual(new Date(2026, 2, 29));
+		expect(calendarGridNavigationDate(date, 'End', 2)).toEqual(new Date(2026, 3, 4));
+		expect(calendarGridNavigationDate(date, 'PageDown', 2)).toEqual(new Date(2026, 3, 30));
+		expect(calendarGridNavigationDate(date, 'Enter', 2)).toBeNull();
 	});
 });

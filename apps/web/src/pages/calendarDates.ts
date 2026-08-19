@@ -73,6 +73,30 @@ export function startOfCalendarWeek(date: Date, weekStartsOn: CalendarWeekStart)
 	return result;
 }
 
+export function calendarGridNavigationDate(current: Date, key: string, column: number): Date | null {
+	const target = new Date(current);
+	const dayOffsets: Record<string, number> = {
+		ArrowLeft: -1,
+		ArrowRight: 1,
+		ArrowUp: -7,
+		ArrowDown: 7,
+		Home: -column,
+		End: 6 - column,
+	};
+	if (key in dayOffsets) {
+		target.setDate(target.getDate() + dayOffsets[key]);
+		return target;
+	}
+	if (key !== 'PageUp' && key !== 'PageDown') return null;
+	const day = target.getDate();
+	const month = target.getMonth() + (key === 'PageUp' ? -1 : 1);
+	target.setDate(1);
+	target.setMonth(month);
+	const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+	target.setDate(Math.min(day, lastDay));
+	return target;
+}
+
 /** ISO-8601 week number, used by Chinese calendar clients and independent of locale formatting support. */
 export function isoWeekNumber(date: Date): number {
 	const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));

@@ -19,6 +19,7 @@ import { trySetLocalStorage } from '../utils/storage';
 import { eventDayPosition, eventOccursOnDay, layoutTimedEvents } from './calendarLayout';
 import {
 	calendarDateRangeLabel,
+	calendarGridNavigationDate,
 	chinaCalendarDay,
 	isoWeekNumber,
 	lunarDate,
@@ -330,7 +331,7 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 			? ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 			: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 	const weekdays = Array.from({ length: 7 }, (_, offset) => weekdayNames[(weekStartsOn + offset) % 7]);
-	return `<div class="calendar month-view"><div class="weekday-row" role="row">${weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join('')}</div><div class="month-grid" id="month-grid" role="grid" aria-label="${locale === 'zh' ? '月历' : 'Month calendar'}">${Array.from(
+	return `<div class="calendar month-view"><div class="weekday-row" role="row">${weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join('')}</div><div class="month-grid" id="month-grid" role="grid" aria-label="${locale === 'zh' ? '月历' : 'Month calendar'}" aria-colcount="7" aria-rowcount="6">${Array.from(
 		{ length: 42 },
 		(_, offset) => {
 			const date = addDays(start, offset);
@@ -339,7 +340,23 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 			const holiday = showChinaHolidays ? chinaCalendarDay(date) : null;
 			const dayEvents = events.filter((event) => eventOccursOnDay(event, date));
 			const selected = key === localDateKey(calendarCursor);
-			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}"><div class="day-meta" title="${html(lunar.full)}"><span class="day-number">${date.getDate()}</span>${showLunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}<button type="button" class="day-quick-add" data-day-create="${key}" aria-label="${locale === 'zh' ? '在这一天新建日程' : 'Create an event on this day'}"><i data-lucide="plus"></i></button></div><div class="day-events">${holidayMarkup(date)}${dayEvents
+			const dateLabel = date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', {
+				year: 'numeric',
+				month: 'long',
+				day: 'numeric',
+				weekday: 'long',
+			});
+			const accessibleLabel = [
+				dateLabel,
+				showLunar ? lunar.full : '',
+				holiday ? (locale === 'zh' ? holiday.nameZh : holiday.nameEn) : '',
+				locale === 'zh'
+					? `${dayEvents.length} 项日程`
+					: `${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`,
+			]
+				.filter(Boolean)
+				.join(' · ');
+			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" aria-rowindex="${Math.floor(offset / 7) + 1}" aria-colindex="${(offset % 7) + 1}" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}" aria-label="${html(accessibleLabel)}"${key === today ? ' aria-current="date"' : ''}><div class="day-meta" title="${html(lunar.full)}"><span class="day-number">${date.getDate()}</span>${showLunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}<button type="button" class="day-quick-add" data-day-create="${key}" aria-label="${locale === 'zh' ? '在这一天新建日程' : 'Create an event on this day'}"><i data-lucide="plus"></i></button></div><div class="day-events">${holidayMarkup(date)}${dayEvents
 				.slice(0, 4)
 				.map((event) => eventButton(event, calendar, false, date))
 				.join(
@@ -472,6 +489,31 @@ function bindSurface(calendar: CalendarSummary): void {
 	);
 	surface.querySelectorAll<HTMLElement>('[data-day]').forEach((cell) =>
 		cell.addEventListener('keydown', (event) => {
+			const cells = [...surface.querySelectorAll<HTMLElement>('[data-day]')];
+			const cellIndex = cells.indexOf(cell);
+			const current = new Date(`${cell.dataset.day}T00:00:00`);
+			const navigationTarget = calendarGridNavigationDate(current, event.key, Math.max(0, cellIndex % 7));
+			if (navigationTarget) {
+				event.preventDefault();
+				calendarCursor = navigationTarget;
+				miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
+				const key = localDateKey(navigationTarget);
+				const target = cells.find((candidate) => candidate.dataset.day === key);
+				if (target) {
+					cells.forEach((day) => {
+						const selected = day === target;
+						day.classList.toggle('selected', selected);
+						day.tabIndex = selected ? 0 : -1;
+						day.setAttribute('aria-selected', String(selected));
+					});
+					target.focus();
+				} else {
+					void renderCalendar().then(() =>
+						document.querySelector<HTMLElement>(`#month-grid [data-day="${key}"]`)?.focus(),
+					);
+				}
+				return;
+			}
 			if (event.key !== 'Enter' && event.key !== ' ') return;
 			event.preventDefault();
 			calendarCursor = new Date(`${cell.dataset.day}T00:00:00`);
