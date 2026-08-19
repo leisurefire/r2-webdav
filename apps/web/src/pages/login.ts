@@ -4,6 +4,7 @@ import { locale, setLocale, t } from '../i18n';
 import { withControlsBusy } from '../ui/controls';
 import { buttonMarkup, errorBannerMarkup, formFieldMarkup } from '../ui/markup';
 import { TEST_ACCOUNT_PASSWORD, TEST_ACCOUNT_USERNAME } from '../api/localTestAccount';
+import { trySetLocalStorage } from '../utils/storage';
 
 export function renderLogin(): void {
 	app.innerHTML = `<main class="login-page">
@@ -15,7 +16,7 @@ export function renderLogin(): void {
 	refreshIcons();
 	document.querySelector('#language-toggle')?.addEventListener('click', () => {
 		setLocale(locale === 'en' ? 'zh' : 'en');
-		localStorage.setItem('r2_locale', locale);
+		trySetLocalStorage('r2_locale', locale);
 		document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 		renderLogin();
 	});

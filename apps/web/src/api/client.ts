@@ -18,7 +18,7 @@ import {
 	loginTestAccount,
 	logoutTestAccount,
 } from './localTestAccount';
-import { tryGetLocalStorage, tryRemoveLocalStorage } from '../utils/storage';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -31,6 +31,24 @@ export const API_BASE =
 	configuredApiBase && !configuredBasePointsToPages ? configuredApiBase : isLocalDevelopment ? '' : productionApiBase;
 const notesApiBase = ((import.meta.env.VITE_NOTES_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
 const TOKEN_KEY = BACKEND_SESSION_TOKEN_KEY;
+let transientSessionToken: string | null = null;
+
+function currentSessionToken(): string | null {
+	const stored = tryGetLocalStorage(TOKEN_KEY);
+	if (isSessionToken(stored)) return stored;
+	if (stored !== null) tryRemoveLocalStorage(TOKEN_KEY);
+	return transientSessionToken;
+}
+
+function rememberSessionToken(token: string): void {
+	transientSessionToken = token;
+	trySetLocalStorage(TOKEN_KEY, token);
+}
+
+function clearSessionToken(): void {
+	transientSessionToken = null;
+	tryRemoveLocalStorage(TOKEN_KEY);
+}
 
 export class ApiError extends Error {
 	constructor(
@@ -86,7 +104,7 @@ export function groupAiModelsByProvider(models: string[]): string[] {
 
 export function availableAiModels(): string[] {
 	try {
-		const raw = localStorage.getItem(AI_MODELS_KEY);
+		const raw = tryGetLocalStorage(AI_MODELS_KEY);
 		if (raw === null) return [...AI_MODEL_FALLBACK];
 		const stored = JSON.parse(raw) as unknown;
 		const models = Array.isArray(stored)
@@ -104,7 +122,7 @@ export function availableAiModels(): string[] {
 }
 
 export function saveAvailableAiModels(models: string[]): void {
-	localStorage.setItem(
+	trySetLocalStorage(
 		AI_MODELS_KEY,
 		JSON.stringify(
 			groupAiModelsByProvider(models)
@@ -115,14 +133,14 @@ export function saveAvailableAiModels(models: string[]): void {
 }
 
 export function aiModelForAction(action: AiAction): string {
-	const stored = localStorage.getItem(`${AI_MODEL_ACTION_PREFIX}${action}`)?.trim() ?? '';
+	const stored = tryGetLocalStorage(`${AI_MODEL_ACTION_PREFIX}${action}`)?.trim() ?? '';
 	return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(stored) ? stored : AI_MODEL_FALLBACK[0];
 }
 
 export function saveAiModelForAction(action: AiAction, model: string): void {
 	const value = model.trim();
 	if (/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(value)) {
-		localStorage.setItem(`${AI_MODEL_ACTION_PREFIX}${action}`, value);
+		trySetLocalStorage(`${AI_MODEL_ACTION_PREFIX}${action}`, value);
 	}
 }
 
@@ -132,11 +150,11 @@ const AI_CHAT_MODE_KEY = 'r2_ai_chat_mode';
 
 /** Persisted chat panel permission: edit may propose edits, ask is read-only. */
 export function aiChatMode(): AiChatMode {
-	return localStorage.getItem(AI_CHAT_MODE_KEY) === 'ask' ? 'ask' : 'edit';
+	return tryGetLocalStorage(AI_CHAT_MODE_KEY) === 'ask' ? 'ask' : 'edit';
 }
 
 export function saveAiChatMode(mode: AiChatMode): void {
-	localStorage.setItem(AI_CHAT_MODE_KEY, mode === 'ask' ? 'ask' : 'edit');
+	trySetLocalStorage(AI_CHAT_MODE_KEY, mode === 'ask' ? 'ask' : 'edit');
 }
 
 export interface AiRequest {
@@ -187,9 +205,8 @@ export interface NoteChatSession {
 function authHeaders(headers?: HeadersInit): Headers {
 	const result = new Headers(headers);
 	if (isTestSession()) return result;
-	const token = tryGetLocalStorage(TOKEN_KEY);
+	const token = currentSessionToken();
 	if (isSessionToken(token)) result.set('Authorization', `Bearer ${token}`);
-	else if (token !== null) tryRemoveLocalStorage(TOKEN_KEY);
 	return result;
 }
 
@@ -258,7 +275,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 			}
 			if (!response.ok || !payload.ok) {
 				const error = payload.ok ? null : payload.error;
-				if (response.status === 401) localStorage.removeItem(TOKEN_KEY);
+				if (response.status === 401) clearSessionToken();
 				throw new ApiError(error?.message ?? 'Request failed', response.status, error?.code);
 			}
 			return payload.data;
@@ -299,7 +316,10 @@ export function previewResponseExceedsLimit(headers: Headers, maxBytes: number):
 
 export const api = {
 	async login(username: string, password: string): Promise<void> {
-		if (loginTestAccount(username, password)) return;
+		if (loginTestAccount(username, password)) {
+			clearSessionToken();
+			return;
+		}
 		if (isTestAccountUsername(username)) throw new ApiError('Invalid test account credentials', 401, 'UNAUTHORIZED');
 		logoutTestAccount();
 		const result = await request<{ token: string; expiresAt: string }>('/auth/login', {
@@ -310,17 +330,18 @@ export const api = {
 		if (!isSessionToken(result.token) || !Number.isFinite(Date.parse(result.expiresAt))) {
 			throw new ApiError('The server returned an invalid session', 502);
 		}
-		localStorage.setItem(TOKEN_KEY, result.token);
+		rememberSessionToken(result.token);
 	},
 	async logout(): Promise<void> {
 		if (isTestSession()) {
 			logoutTestAccount();
+			clearSessionToken();
 			return;
 		}
 		try {
 			await request('/auth/logout', { method: 'POST' });
 		} finally {
-			localStorage.removeItem(TOKEN_KEY);
+			clearSessionToken();
 		}
 	},
 	listFiles(path: string): Promise<FileListing> {
@@ -405,7 +426,7 @@ export const api = {
 			xhr.withCredentials = true;
 			xhr.timeout = 120_000;
 			xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-			const token = tryGetLocalStorage(TOKEN_KEY);
+			const token = currentSessionToken();
 			if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 			xhr.upload.addEventListener('progress', (event) =>
 				onProgress(event.lengthComputable ? event.loaded / event.total : 0),
@@ -467,9 +488,13 @@ export const api = {
 		if (isTestSession()) return Promise.resolve([]);
 		return request('/auth/devices');
 	},
-	deleteDevice(id: string): Promise<{ deleted: boolean; current: boolean }> {
+	async deleteDevice(id: string): Promise<{ deleted: boolean; current: boolean }> {
 		if (isTestSession()) return Promise.resolve({ deleted: false, current: false });
-		return request(`/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+		const result = await request<{ deleted: boolean; current: boolean }>(`/auth/devices/${encodeURIComponent(id)}`, {
+			method: 'DELETE',
+		});
+		if (result.current) clearSessionToken();
+		return result;
 	},
 	notes(
 		page = 1,
@@ -568,7 +593,7 @@ export const api = {
 			} catch {
 				/* keep status text */
 			}
-			if (response.status === 401) localStorage.removeItem(TOKEN_KEY);
+			if (response.status === 401) clearSessionToken();
 			throw new ApiError(message, response.status);
 		}
 		const reader = response.body.getReader();
@@ -674,5 +699,5 @@ export const api = {
 };
 
 export function hasSession(): boolean {
-	return isTestSession() || isSessionToken(tryGetLocalStorage(TOKEN_KEY));
+	return isTestSession() || isSessionToken(currentSessionToken());
 }

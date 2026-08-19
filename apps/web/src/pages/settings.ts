@@ -14,6 +14,7 @@ import { locale, setLocale, t, type Locale, type MessageKey } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import { buttonMarkup, emptyStateMarkup, errorBannerMarkup, formFieldMarkup, iconButtonMarkup } from '../ui/markup';
+import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
 
 type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
@@ -69,9 +70,9 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	else currentDialog?.remove();
 	const davOrigin = API_BASE || location.origin;
 	let models = availableAiModels();
-	const calendarWeekStart = localStorage.getItem('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
-	const calendarLunar = localStorage.getItem('r2_calendar_lunar') !== '0';
-	const calendarChinaHolidays = localStorage.getItem('r2_calendar_china_holidays') !== '0';
+	const calendarWeekStart = tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
+	const calendarLunar = tryGetLocalStorage('r2_calendar_lunar') !== '0';
+	const calendarChinaHolidays = tryGetLocalStorage('r2_calendar_china_holidays') !== '0';
 	const dialog = createModalDialog('large', 'settings-dialog');
 	dialog.id = 'settings-dialog';
 	dialog.setAttribute('aria-labelledby', `settings-modal-title-${initialTab}`);
@@ -124,7 +125,6 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 					try {
 						const result = await api.deleteDevice(button.dataset.revoke!);
 						if (result.current) {
-							localStorage.removeItem('r2_session_token');
 							close();
 							navigate('/login');
 						} else await loadDevices(true);
@@ -186,7 +186,7 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	);
 	dialog.querySelector<HTMLSelectElement>('#language-select')?.addEventListener('change', (event) => {
 		setLocale((event.target as HTMLSelectElement).value as Locale);
-		localStorage.setItem('r2_locale', locale);
+		trySetLocalStorage('r2_locale', locale);
 		document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 		close();
 		void render().then(() => openSettingsModal('language'));
@@ -197,16 +197,16 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	if (calendarWeekStartSelect) {
 		enhanceSelect(calendarWeekStartSelect);
 		calendarWeekStartSelect.addEventListener('change', () => {
-			localStorage.setItem('r2_calendar_week_start', calendarWeekStartSelect.value);
+			trySetLocalStorage('r2_calendar_week_start', calendarWeekStartSelect.value);
 			document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
 		});
 	}
 	dialog.querySelector<HTMLInputElement>('#calendar-lunar-setting')?.addEventListener('change', (event) => {
-		localStorage.setItem('r2_calendar_lunar', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
+		trySetLocalStorage('r2_calendar_lunar', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
 		document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
 	});
 	dialog.querySelector<HTMLInputElement>('#calendar-china-holidays-setting')?.addEventListener('change', (event) => {
-		localStorage.setItem('r2_calendar_china_holidays', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
+		trySetLocalStorage('r2_calendar_china_holidays', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
 		document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
 	});
 	const modelDropdowns = new Map<HTMLSelectElement, CustomSelectHandle>();
