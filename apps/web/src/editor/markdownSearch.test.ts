@@ -33,7 +33,11 @@ describe('note content search', () => {
 		expect(input?.placeholder).toBe('查找正文…');
 		expect(document.activeElement).toBe(input);
 		expect(view.dom.querySelectorAll('.note-search-action svg')).toHaveLength(5);
-		expect(view.dom.querySelector<HTMLButtonElement>('.note-search-action')?.disabled).toBe(true);
+		const actions = view.dom.querySelectorAll<HTMLButtonElement>('.note-search-action');
+		expect(actions[0].disabled).toBe(true);
+		expect(actions[0].getAttribute('aria-keyshortcuts')).toBe('Shift+Enter');
+		expect(actions[1].getAttribute('aria-keyshortcuts')).toBe('Enter');
+		expect(actions[4].getAttribute('aria-keyshortcuts')).toBe('Escape');
 	});
 
 	it('selects a nearby match and reports the current result count', () => {

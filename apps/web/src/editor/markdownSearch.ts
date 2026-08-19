@@ -135,8 +135,10 @@ class NoteSearchPanel implements Panel {
 		this.count.setAttribute('aria-live', 'polite');
 
 		this.previousButton = searchButton(`${this.copy.previous} (Shift+Enter)`, ChevronUp);
+		this.previousButton.setAttribute('aria-keyshortcuts', 'Shift+Enter');
 		this.previousButton.addEventListener('click', () => findPrevious(this.view));
 		this.nextButton = searchButton(`${this.copy.next} (Enter)`, ChevronDown);
+		this.nextButton.setAttribute('aria-keyshortcuts', 'Enter');
 		this.nextButton.addEventListener('click', () => findNext(this.view));
 		this.caseButton = searchButton(this.copy.matchCase, CaseSensitive, 'note-search-toggle');
 		this.caseButton.addEventListener('click', () => {
@@ -149,6 +151,7 @@ class NoteSearchPanel implements Panel {
 			this.commit(true);
 		});
 		const close = searchButton(`${this.copy.close} (Esc)`, X, 'note-search-close');
+		close.setAttribute('aria-keyshortcuts', 'Escape');
 		close.addEventListener('click', () => closeSearchPanel(this.view));
 
 		const controls = document.createElement('div');
