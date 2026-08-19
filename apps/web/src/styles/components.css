@@ -940,3 +940,27 @@ dialog::backdrop {
 		animation: none;
 	}
 }
+
+@media (forced-colors: active) {
+	:where(button, input, textarea, select):focus-visible,
+	:where([tabindex]:not([tabindex='-1'])):focus-visible {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+		box-shadow: none;
+	}
+
+	:where(button, input, textarea, select):disabled {
+		opacity: 1;
+		color: GrayText;
+		border-color: GrayText;
+	}
+
+	:where(button.active, [aria-current='page'], [aria-selected='true'], [aria-pressed='true'], [aria-checked='true']) {
+		outline: 1px solid Highlight;
+		outline-offset: -1px;
+	}
+
+	:where(.status-dot, .progress-bar) {
+		background: CanvasText;
+	}
+}
