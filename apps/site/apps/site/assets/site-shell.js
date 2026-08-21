@@ -1,4 +1,5 @@
 const GITHUB_REPO = 'https://github.com/leisurefire/r2-webdav';
+const APP_URL = 'https://webdav-ui.127631.xyz/files';
 
 const githubIcon = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.28-5.27-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.75 0c2.2-1.49 3.16-1.18 3.16-1.18.62 1.59.23 2.77.11 3.06.74.81 1.18 1.84 1.18 3.1 0 4.42-2.71 5.39-5.29 5.68.42.36.79 1.06.79 2.13v3.28c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg>`;
 const appIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
@@ -52,18 +53,18 @@ class SiteNavbar extends HTMLElementBase {
 		const docsMode = this.hasAttribute('docs-mode');
 		const siteBase = resolveSiteBase(this.getAttribute('site-base'));
 		const docsBase = resolveDocsBase(this.getAttribute('docs-base'), siteBase);
-		const appBase = siteBase.endsWith('/about/') ? siteBase.slice(0, -'about/'.length) : '/';
 		const path = window.location.pathname.replace(/\/+$/, '/') || '/';
 		const items = [
-			['产品', siteBase],
-			['Quick Start', `${docsBase}quick-start`],
-			['Deploy', `${docsBase}deploy`],
-			['客户端', `${docsBase}clients`],
-			['API', `${docsBase}api/server`],
+			{ label: '介绍', href: siteBase, active: path === siteBase },
+			{ label: '文档', href: docsBase, active: path === docsBase },
+			{ label: 'Quick Start', href: `${docsBase}quick-start` },
+			{ label: 'Deploy', href: `${docsBase}deploy` },
+			{ label: '客户端', href: `${docsBase}clients` },
+			{ label: 'API', href: `${docsBase}api/server` },
 		];
 		const links = items
-			.map(([label, href], index) => {
-				const active = index === 0 ? path === href : path === href || path === `${href}/` || path === `${href}.html`;
+			.map(({ label, href, active: itemActive }) => {
+				const active = itemActive ?? (path === href || path === `${href}/` || path === `${href}.html`);
 				return `<a href="${href}"${active ? ' class="active" aria-current="page"' : ''}>${label}</a>`;
 			})
 			.join('');
@@ -77,7 +78,7 @@ class SiteNavbar extends HTMLElementBase {
               ${links}
               <div class="nav-social">
                 <a class="nav-icon-link" href="${GITHUB_REPO}" title="GitHub" aria-label="GitHub" target="_blank" rel="noopener">${githubIcon}</a>
-                <a class="nav-icon-link" href="${appBase}files" title="打开应用" aria-label="打开应用">${appIcon}</a>
+				<a class="nav-icon-link" href="${APP_URL}" title="打开应用" aria-label="打开应用">${appIcon}</a>
               </div>
             </nav>
           </div>

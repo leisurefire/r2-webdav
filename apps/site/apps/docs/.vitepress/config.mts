@@ -41,11 +41,11 @@ export default defineConfig({
 	},
 	head: [
 		['link', { rel: 'icon', type: 'image/png', href: `${siteBase || ''}/assets/images/logo.png` }],
-		[
-			'script',
-			{},
-			"try{var d=matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);d?document.documentElement.setAttribute('data-theme','dark'):document.documentElement.removeAttribute('data-theme')}catch(e){}",
-		],
+		['meta', { name: 'color-scheme', content: 'light dark' }],
+		['meta', { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' }],
+		['meta', { name: 'theme-color', content: '#191919', media: '(prefers-color-scheme: dark)' }],
+		['style', {}, 'html,body{background:#fff}@media(prefers-color-scheme:dark){html,body{background:#191919}}'],
+		['script', { src: `${siteBase || ''}/assets/theme-init.js` }],
 		['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
 		['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
 		[
