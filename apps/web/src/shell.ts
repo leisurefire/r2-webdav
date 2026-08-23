@@ -60,6 +60,7 @@ import {
 } from 'lucide';
 import { openConfirmDialog } from './ui/dialogs';
 import { api, ApiError } from './api/client';
+import { isTestSession } from './api/localTestAccount';
 import { locale, t } from './i18n';
 import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
@@ -386,7 +387,15 @@ export function confirmAction(
 }
 
 export async function confirmLogout(): Promise<void> {
-	if (!(await confirmAction(t('logout'), t('logoutConfirm'), t('logout')))) return;
+	const message = isTestSession()
+		? locale === 'zh'
+			? '退出后将永久删除此浏览器中的本地测试工作区数据。确定继续吗？'
+			: 'Logging out permanently deletes the local test workspace data in this browser. Continue?'
+		: t('logoutConfirm');
+	if (!(await confirmAction(t('logout'), message, t('logout')))) return;
+	const { flushAllNoteCommits, prepareNotesForSessionEnd } = await import('./notes/commits');
+	await flushAllNoteCommits();
+	prepareNotesForSessionEnd();
 	try {
 		await api.logout();
 	} catch {

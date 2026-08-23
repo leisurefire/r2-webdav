@@ -8,6 +8,7 @@ import {
 	api,
 	availableAiModels,
 	hasSession,
+	listenForSessionEnd,
 	saveAiChatMode,
 	saveAiModelForAction,
 	saveAvailableAiModels,
@@ -57,4 +58,25 @@ it('keeps a transient authenticated session and settings when storage is denied'
 	expect(requests.at(-1)?.headers.get('Authorization')).toBe(`Bearer ${token}`);
 	await api.logout();
 	expect(hasSession()).toBe(false);
+});
+
+it('notifies this tab when the session ends in another tab', () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	vi.stubGlobal('localStorage', {
+		getItem: () => null,
+		setItem: () => {},
+		removeItem: () => {},
+	});
+	const listener = vi.fn();
+	const stop = listenForSessionEnd(listener);
+	const event = new Event('storage');
+	Object.defineProperties(event, {
+		key: { value: 'r2_session_token' },
+		oldValue: { value: 'previous-token' },
+		newValue: { value: null },
+	});
+	window.dispatchEvent(event);
+
+	expect(listener).toHaveBeenCalledOnce();
+	stop();
 });

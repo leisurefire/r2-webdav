@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, hasSession } from './client';
-import { BACKEND_SESSION_TOKEN_KEY } from './localTestAccount';
+import { BACKEND_SESSION_TOKEN_KEY, TEST_DATA_KEY } from './localTestAccount';
 
 const values = new Map<string, string>();
 
@@ -60,8 +60,10 @@ describe('local test account', () => {
 
 	it('clears the local session without calling logout on the server', async () => {
 		await api.login('test', 'test');
+		expect(localStorage.getItem(TEST_DATA_KEY)).not.toBeNull();
 		await api.logout();
 		expect(hasSession()).toBe(false);
+		expect(localStorage.getItem(TEST_DATA_KEY)).toBeNull();
 		expect(fetch).not.toHaveBeenCalled();
 	});
 });

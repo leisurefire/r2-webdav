@@ -13,8 +13,8 @@ import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '.
 export const TEST_ACCOUNT_USERNAME = 'test';
 export const TEST_ACCOUNT_PASSWORD = 'test';
 export const BACKEND_SESSION_TOKEN_KEY = 'r2_session_token';
-const TEST_SESSION_KEY = 'r2_local_test_session';
-const TEST_DATA_KEY = 'r2_local_test_data_v1';
+export const TEST_SESSION_KEY = 'r2_local_test_session';
+export const TEST_DATA_KEY = 'r2_local_test_data_v1';
 
 interface LocalFile {
 	path: string;
@@ -69,7 +69,7 @@ function seedData(): LocalData {
 
 function load(): LocalData {
 	try {
-		const value = localStorage.getItem(TEST_DATA_KEY);
+		const value = tryGetLocalStorage(TEST_DATA_KEY);
 		if (value) return JSON.parse(value) as LocalData;
 	} catch {
 		// Reset malformed test data to the bundled local seed.
@@ -80,7 +80,7 @@ function load(): LocalData {
 }
 
 function save(data: LocalData): void {
-	localStorage.setItem(TEST_DATA_KEY, JSON.stringify(data));
+	trySetLocalStorage(TEST_DATA_KEY, JSON.stringify(data));
 }
 
 function etag(value: LocalFile): string {

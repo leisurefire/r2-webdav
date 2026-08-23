@@ -146,7 +146,11 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 		if (failedReadIsNotModified(request)) {
 			return new Response(null, {
 				status: 304,
-				headers: { ETag: object.httpEtag, 'Last-Modified': object.uploaded.toUTCString() },
+				headers: {
+					ETag: object.httpEtag,
+					'Last-Modified': object.uploaded.toUTCString(),
+					'Cache-Control': 'private, no-store',
+				},
 			});
 		}
 		return jsonError('PRECONDITION_FAILED', 'File precondition failed', 412);
@@ -166,6 +170,7 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 				...(object.range ? { 'Content-Range': `bytes ${rangeOffset}-${rangeEnd}/${object.size}` } : {}),
 				'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
 				'Content-Security-Policy': "sandbox; default-src 'none'",
+				'Cache-Control': 'private, no-store',
 			},
 		});
 	}
@@ -497,7 +502,10 @@ export async function handleApi(request: Request, env: Env, session: SessionCont
 	if (path === '/auth/logout') {
 		if (request.method !== 'POST') return methodNotAllowed(['POST']);
 		await revokeRequestSession(request, env);
-		return jsonData({ loggedOut: true }, { headers: { 'Set-Cookie': sessionCookie('', 0) } });
+		return jsonData(
+			{ loggedOut: true },
+			{ headers: { 'Set-Cookie': sessionCookie('', 0), 'Clear-Site-Data': '"cache"' } },
+		);
 	}
 	if (path === '/auth/devices') {
 		if (request.method !== 'GET') return methodNotAllowed(['GET']);

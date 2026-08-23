@@ -2,7 +2,7 @@ import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
 import { persistNotePages } from './cache';
-import { noteOutbox, persistNoteOutbox, type NoteChanges } from './outbox';
+import { discardNoteOutbox, noteOutbox, persistNoteOutbox, type NoteChanges } from './outbox';
 import { notesData } from './store';
 import { sortNotes } from './sorting';
 import { paintNoteSaveStatus, type NoteSaveState } from './status';
@@ -26,6 +26,7 @@ export const NOTE_AUTOSAVE_IDLE_DELAY = 2_500;
 export const NOTE_AUTOSAVE_INTERVAL = 8_000;
 export const NOTE_AUTOSAVE_RETRY_DELAY = 10_000;
 export const noteCommitStates = new Map<string, NoteCommitState>();
+let noteSessionEnding = false;
 
 export function noteCommitState(data: NotePage, note: Note): NoteCommitState {
 	let state = noteCommitStates.get(note.id);
@@ -52,6 +53,7 @@ export function noteCommitState(data: NotePage, note: Note): NoteCommitState {
 }
 
 export function restoreNoteOutbox(data: NotePage): void {
+	if (noteSessionEnding) return;
 	for (const mutation of noteOutbox.values()) {
 		const note = data.items.find((item) => item.id === mutation.id);
 		if (!note) continue;
@@ -113,6 +115,7 @@ export function protectedNoteFieldsSince(snapshot: NoteSyncSnapshot): ProtectedN
 
 let pendingNoteNetworkOps = 0;
 export function trackNoteNetworkOp<T>(work: Promise<T>): Promise<T> {
+	if (noteSessionEnding) return work;
 	pendingNoteNetworkOps += 1;
 	return work.finally(() => {
 		pendingNoteNetworkOps = Math.max(0, pendingNoteNetworkOps - 1);
@@ -120,6 +123,7 @@ export function trackNoteNetworkOp<T>(work: Promise<T>): Promise<T> {
 }
 
 export function hasUnsyncedNoteChanges(): boolean {
+	if (noteSessionEnding) return false;
 	if (pendingNoteNetworkOps > 0) return true;
 	for (const state of noteCommitStates.values()) {
 		if (
@@ -137,7 +141,7 @@ export function hasUnsyncedNoteChanges(): boolean {
 
 export function scheduleNoteCommit(state: NoteCommitState, delay = NOTE_AUTOSAVE_IDLE_DELAY): void {
 	window.clearTimeout(state.idleTimer);
-	if (!state.pending) return;
+	if (noteSessionEnding || !state.pending) return;
 	state.idleTimer = window.setTimeout(() => void savePendingNote(state), delay);
 	if (!state.intervalTimer && delay === NOTE_AUTOSAVE_IDLE_DELAY) {
 		state.intervalTimer = window.setTimeout(() => {
@@ -152,6 +156,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	window.clearTimeout(state.intervalTimer);
 	state.idleTimer = 0;
 	state.intervalTimer = 0;
+	if (noteSessionEnding) return false;
 	if (state.active) return state.active;
 	if (!state.pending) return true;
 	const changes = state.pending;
@@ -170,6 +175,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	state.active = (async () => {
 		try {
 			const updated = await api.updateNote(state.note.id, changes);
+			if (noteSessionEnding) return false;
 			const localUpdatedAt = state.note.updatedAt;
 			Object.assign(state.note, updated);
 			if (state.pending) {
@@ -205,6 +211,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			}
 			return true;
 		} catch (error) {
+			if (noteSessionEnding) return false;
 			state.pending = { ...changes, ...(state.pending ?? {}) };
 			// A 4xx (other than 408/429) is a permanent rejection: keep the edits dirty
 			// for a manual retry instead of looping requests that can never succeed.
@@ -233,7 +240,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 		} finally {
 			state.inflight = null;
 			state.active = null;
-			if (state.pending && !state.blocked) {
+			if (!noteSessionEnding && state.pending && !state.blocked) {
 				const nextAttemptAt = noteOutbox.get(state.note.id)?.nextAttemptAt ?? Date.now() + NOTE_AUTOSAVE_RETRY_DELAY;
 				scheduleNoteCommit(state, Math.max(0, nextAttemptAt - Date.now()));
 			}
@@ -243,6 +250,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 }
 
 export function queueNoteCommit(data: NotePage, note: Note, changes: NoteChanges): void {
+	if (noteSessionEnding) return;
 	recordNoteMutation(note.id, changes);
 	const state = noteCommitState(data, note);
 	state.blocked = false;
@@ -277,7 +285,21 @@ export async function flushNoteCommit(noteId: string): Promise<void> {
 }
 
 export async function flushAllNoteCommits(): Promise<void> {
+	if (noteSessionEnding) return;
 	await Promise.all(Array.from(noteCommitStates.keys(), (noteId) => flushNoteCommit(noteId)));
+}
+
+/** Stop every deferred writer before account storage is removed during logout. */
+export function prepareNotesForSessionEnd(): void {
+	noteSessionEnding = true;
+	for (const state of noteCommitStates.values()) {
+		window.clearTimeout(state.idleTimer);
+		window.clearTimeout(state.intervalTimer);
+		state.pending = null;
+		state.blocked = true;
+	}
+	noteCommitStates.clear();
+	discardNoteOutbox();
 }
 
 export function discardNoteCommit(noteId: string): void {

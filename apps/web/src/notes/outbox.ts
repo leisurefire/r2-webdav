@@ -74,3 +74,12 @@ export function persistNoteOutbox(immediate = false): void {
 	// Debounce the hot path (typing); transitions that add/remove entries flush immediately.
 	else outboxPersistTimer = window.setTimeout(write, 1_000);
 }
+
+export function discardNoteOutbox(): void {
+	if (outboxPersistTimer) {
+		window.clearTimeout(outboxPersistTimer);
+		outboxPersistTimer = 0;
+	}
+	noteOutbox.clear();
+	tryRemoveLocalStorage(NOTE_OUTBOX_KEY);
+}

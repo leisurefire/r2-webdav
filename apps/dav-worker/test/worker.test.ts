@@ -201,6 +201,7 @@ describe('authentication and file API', () => {
 		expect(response.headers.get('Content-Length')).toBe('8');
 		expect(response.headers.get('Content-Disposition')).toContain('attachment');
 		expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
+		expect(response.headers.get('Cache-Control')).toContain('no-store');
 		expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(response.headers.get('Last-Modified')).not.toBeNull();
 		const suffix = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=page.html&download=1', {
@@ -215,6 +216,22 @@ describe('authentication and file API', () => {
 			headers: { ...authorization, 'If-None-Match': response.headers.get('ETag')! },
 		});
 		expect(unchanged.status).toBe(304);
+		expect(unchanged.headers.get('Cache-Control')).toContain('no-store');
+	});
+
+	it('revokes logout sessions and asks the browser to clear the API cache', async () => {
+		const token = await login();
+		const headers = { Authorization: `Bearer ${token}` };
+		const response = await SELF.fetch('https://dav.example.com/api/v1/auth/logout', {
+			method: 'POST',
+			headers,
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get('Set-Cookie')).toContain('Max-Age=0');
+		expect(response.headers.get('Clear-Site-Data')).toBe('"cache"');
+		expect(await SELF.fetch('https://dav.example.com/api/v1/fs', { headers }).then((result) => result.status)).toBe(
+			401,
+		);
 	});
 
 	it('reads bookmarkhub.json from the WebDAV root through the authenticated API', async () => {

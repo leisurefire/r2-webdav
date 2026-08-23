@@ -17,8 +17,16 @@ import {
 	localTestApi,
 	loginTestAccount,
 	logoutTestAccount,
+	TEST_SESSION_KEY,
 } from './localTestAccount';
-import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
+import {
+	clearAccountLocalData,
+	FILE_PREVIEW_CACHE_NAME,
+	resumeAccountLocalDataWrites,
+	tryGetLocalStorage,
+	tryRemoveLocalStorage,
+	trySetLocalStorage,
+} from '../utils/storage';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -32,6 +40,8 @@ export const API_BASE =
 const notesApiBase = ((import.meta.env.VITE_NOTES_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
 const TOKEN_KEY = BACKEND_SESSION_TOKEN_KEY;
 let transientSessionToken: string | null = null;
+const SESSION_ENDED_EVENT = 'truespace:session-ended';
+const SESSION_CHANNEL_NAME = 'truespace-session-v1';
 
 function currentSessionToken(): string | null {
 	const stored = tryGetLocalStorage(TOKEN_KEY);
@@ -48,6 +58,57 @@ function rememberSessionToken(token: string): void {
 function clearSessionToken(): void {
 	transientSessionToken = null;
 	tryRemoveLocalStorage(TOKEN_KEY);
+}
+
+function broadcastSessionEnded(): void {
+	if (typeof window === 'undefined') return;
+	window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+	try {
+		if (typeof BroadcastChannel === 'undefined') return;
+		const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+		channel.postMessage({ type: 'logout' });
+		channel.close();
+	} catch {
+		// Other tabs will still observe localStorage credential removal when available.
+	}
+}
+
+export function listenForSessionEnd(listener: () => void): () => void {
+	if (typeof window === 'undefined') return () => {};
+	const onLocalEnd = () => listener();
+	const onStorage = (event: StorageEvent) => {
+		if (
+			(event.key === TOKEN_KEY || event.key === TEST_SESSION_KEY) &&
+			event.oldValue !== null &&
+			event.newValue === null
+		)
+			listener();
+	};
+	let channel: BroadcastChannel | null = null;
+	try {
+		if (typeof BroadcastChannel !== 'undefined') {
+			channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+			channel.addEventListener('message', (event) => {
+				if ((event.data as { type?: unknown } | null)?.type === 'logout') listener();
+			});
+		}
+	} catch {
+		channel = null;
+	}
+	window.addEventListener(SESSION_ENDED_EVENT, onLocalEnd);
+	window.addEventListener('storage', onStorage);
+	return () => {
+		window.removeEventListener(SESSION_ENDED_EVENT, onLocalEnd);
+		window.removeEventListener('storage', onStorage);
+		channel?.close();
+	};
+}
+
+async function endLocalSession(): Promise<void> {
+	logoutTestAccount();
+	clearSessionToken();
+	await clearAccountLocalData();
+	broadcastSessionEnded();
 }
 
 export class ApiError extends Error {
@@ -275,7 +336,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 			}
 			if (!response.ok || !payload.ok) {
 				const error = payload.ok ? null : payload.error;
-				if (response.status === 401) clearSessionToken();
+				if (response.status === 401 && path !== '/auth/login') await endLocalSession();
 				throw new ApiError(error?.message ?? 'Request failed', response.status, error?.code);
 			}
 			return payload.data;
@@ -316,6 +377,7 @@ export function previewResponseExceedsLimit(headers: Headers, maxBytes: number):
 
 export const api = {
 	async login(username: string, password: string): Promise<void> {
+		resumeAccountLocalDataWrites();
 		if (loginTestAccount(username, password)) {
 			clearSessionToken();
 			return;
@@ -333,15 +395,11 @@ export const api = {
 		rememberSessionToken(result.token);
 	},
 	async logout(): Promise<void> {
-		if (isTestSession()) {
-			logoutTestAccount();
-			clearSessionToken();
-			return;
-		}
+		const localOnly = isTestSession();
 		try {
-			await request('/auth/logout', { method: 'POST' });
+			if (!localOnly) await request('/auth/logout', { method: 'POST' });
 		} finally {
-			clearSessionToken();
+			await endLocalSession();
 		}
 	},
 	listFiles(path: string): Promise<FileListing> {
@@ -356,7 +414,7 @@ export const api = {
 		if (isTestSession()) return localTestApi.previewFile(path);
 		const previewLimit = Number.isFinite(maxBytes) ? Math.max(1, Math.floor(maxBytes)) : 100 * 1024;
 		const shouldCache = previewLimit <= 2 * 1024 * 1024;
-		const cache = shouldCache ? await caches.open('r2-file-previews-v1') : null;
+		const cache = shouldCache ? await caches.open(FILE_PREVIEW_CACHE_NAME) : null;
 		const cacheKey = new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`);
 		const cached = await cache?.match(cacheKey);
 		if (cached && (!etag || cached.headers.get('X-R2-ETag') === etag)) return cached.blob();
@@ -380,7 +438,7 @@ export const api = {
 	},
 	async clearFilePreview(path: string): Promise<void> {
 		if (isTestSession()) return;
-		const cache = await caches.open('r2-file-previews-v1');
+		const cache = await caches.open(FILE_PREVIEW_CACHE_NAME);
 		await cache.delete(new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`));
 	},
 	async saveTextFile(path: string, content: string, contentType: string, etag?: string): Promise<void> {

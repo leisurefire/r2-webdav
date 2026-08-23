@@ -17,6 +17,7 @@ import { noteFolderPath } from './folderTree';
 import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './controller';
 import { mountNoteOutline, type NoteOutlineHandle } from './outline';
 import { noteSaveCopy, paintNoteSaveStatus } from './status';
+import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import {
 	noteExpandedFolders,
 	noteFolders,
@@ -74,7 +75,7 @@ export const NOTE_VIEW_PREFERENCES_KEY = 'r2_note_view_preferences';
 
 export function noteViewPreferences(noteId: string): NoteViewPreferences {
 	try {
-		const stored = JSON.parse(localStorage.getItem(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<
+		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<
 			string,
 			Partial<NoteViewPreferences>
 		>;
@@ -91,11 +92,11 @@ export function noteViewPreferences(noteId: string): NoteViewPreferences {
 export function saveNoteViewPreferences(noteId: string, changes: Partial<NoteViewPreferences>): NoteViewPreferences {
 	const next = { ...noteViewPreferences(noteId), ...changes };
 	try {
-		const stored = JSON.parse(localStorage.getItem(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
+		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
 		stored[noteId] = next;
 		const keys = Object.keys(stored);
 		for (const staleId of keys.slice(0, Math.max(0, keys.length - 100))) delete stored[staleId];
-		localStorage.setItem(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
+		trySetLocalStorage(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
 	} catch {
 		// A blocked or malformed local store should not prevent editing the note.
 	}
@@ -104,9 +105,9 @@ export function saveNoteViewPreferences(noteId: string, changes: Partial<NoteVie
 
 export function deleteNoteViewPreferences(noteId: string): void {
 	try {
-		const stored = JSON.parse(localStorage.getItem(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
+		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
 		delete stored[noteId];
-		localStorage.setItem(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
+		trySetLocalStorage(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
 	} catch {
 		// Preference cleanup is best effort.
 	}
