@@ -33,6 +33,7 @@ import {
 	Maximize2,
 	Music,
 	MoreHorizontal,
+	PanelLeft,
 	PanelLeftClose,
 	PanelLeftOpen,
 	Pencil,
@@ -62,6 +63,7 @@ import { api, ApiError } from './api/client';
 import { locale, t } from './i18n';
 import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
+import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from './utils/storage';
 
 export { html } from './ui/markup';
@@ -107,6 +109,7 @@ export function refreshIcons(): void {
 			Maximize2,
 			Music,
 			MoreHorizontal,
+			PanelLeft,
 			PanelLeftClose,
 			PanelLeftOpen,
 			Pencil,
@@ -255,7 +258,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	};
 	accountToggles.forEach((accountToggle) =>
 		accountToggle.addEventListener('click', (event) => {
-			if (accountToggle.id === 'brand-menu-toggle' && matchMedia('(max-width: 760px)').matches) return;
+			if (accountToggle.id === 'brand-menu-toggle' && matchMedia(MOBILE_VIEWPORT_QUERY).matches) return;
 			event.stopPropagation();
 			const opening = accountPopover?.hidden ?? false;
 			if (opening) activeAccountToggle = accountToggle;

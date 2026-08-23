@@ -332,7 +332,7 @@
 	color: var(--muted);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.ai-empty-prompt .ai-empty-shortcut {
 		display: none;
 	}
@@ -348,7 +348,7 @@
 	display: none;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
 	.bottom-sheet-backdrop {
 		display: block;
 		position: fixed;
@@ -537,7 +537,7 @@
 	box-shadow: none;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
 	.note-ai-chat-head {
 		gap: 6px;
 	}
@@ -555,7 +555,7 @@
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.note-editor .note-ai-chat-panel.workspace-rail.bottom-sheet {
 		bottom: var(--bottom-sheet-keyboard-offset, 0px);
 		height: min(78dvh, 680px, calc(var(--bottom-sheet-viewport-height, 100dvh) - 12px));
@@ -1079,7 +1079,7 @@
 	line-height: 1.45;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
 	.note-ai-chat-panel {
 		--note-ai-panel-width: 100%;
 		top: auto;
@@ -1368,7 +1368,7 @@
 	background: color-mix(in srgb, var(--ink) 84%, var(--panel-bg));
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
 	.note-ai-chat-panel.workspace-rail {
 		animation-name: note-ai-sheet-in;
 	}
@@ -1420,5 +1420,53 @@
 	.note-ai-quick-actions button:hover,
 	.note-ai-quick-actions button:focus-visible {
 		transform: none;
+	}
+}
+
+/* Mobile browser chrome, keyboard, and cutout integration. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.bottom-sheet-backdrop {
+		background: rgb(0 0 0 / 0.38);
+		backdrop-filter: blur(2px);
+		-webkit-backdrop-filter: blur(2px);
+	}
+
+	.note-editor .note-ai-chat-panel.workspace-rail.bottom-sheet,
+	.calendar-ai-panel.note-ai-chat-panel.workspace-rail.bottom-sheet,
+	.sidebar-context.calendar-sidebar-sheet.bottom-sheet {
+		left: env(safe-area-inset-left, 0px);
+		right: env(safe-area-inset-right, 0px);
+		bottom: var(--bottom-sheet-keyboard-offset, 0px);
+		width: auto;
+		height: min(82dvh, 720px, calc(var(--bottom-sheet-viewport-height, 100dvh) - 12px));
+		max-height: calc(var(--bottom-sheet-viewport-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px)));
+		border-radius: 18px 18px 0 0;
+	}
+
+	.note-ai-chat-panel.bottom-sheet .note-ai-chat-composer {
+		margin-right: max(10px, env(safe-area-inset-right, 0px));
+		margin-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+		margin-left: max(10px, env(safe-area-inset-left, 0px));
+	}
+
+	.ai-instruction,
+	.note-ai-chat-input-row textarea {
+		font-size: 16px;
+	}
+
+	.ai-send,
+	.note-ai-chat-footer .ai-send,
+	.note-ai-chat-footer .row-action {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.ai-panel,
+	.ai-selection-menu {
+		left: max(8px, env(safe-area-inset-left, 0px)) !important;
+		right: max(8px, env(safe-area-inset-right, 0px));
+		bottom: max(10px, env(safe-area-inset-bottom, 0px));
 	}
 }

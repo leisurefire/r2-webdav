@@ -118,7 +118,7 @@ kbd {
 	text-align: center;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.command-dialog {
 		margin-top: 10vh;
 		align-self: start;

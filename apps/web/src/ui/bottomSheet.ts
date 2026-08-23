@@ -1,4 +1,5 @@
 import { onDisconnect } from './lifecycle';
+import { MOBILE_VIEWPORT_QUERY } from './viewport';
 
 export interface BottomSheetHandle {
 	requestClose: () => void;
@@ -17,7 +18,7 @@ export function mountBottomSheet(
 	onClose: () => void,
 	options: BottomSheetOptions = {},
 ): BottomSheetHandle {
-	const mobile = matchMedia('(max-width: 760px)').matches;
+	const mobile = matchMedia(MOBILE_VIEWPORT_QUERY).matches;
 	const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	const previousRole = panel.getAttribute('role');
 	const previousAriaModal = panel.getAttribute('aria-modal');

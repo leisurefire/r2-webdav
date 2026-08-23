@@ -95,13 +95,29 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	const place = () => {
 		const anchor = options.getAnchor?.() ?? button;
 		const rect = anchor.getBoundingClientRect();
-		const width = Math.max(rect.width, options.menuMinWidth ?? 180);
-		menu.style.width = `${Math.min(width, window.innerWidth - 16)}px`;
-		menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+		const viewport = window.visualViewport;
+		const rootStyle = getComputedStyle(document.documentElement);
+		const inset = (property: string) => Number.parseFloat(rootStyle.getPropertyValue(property)) || 0;
+		const viewportLeft = viewport?.offsetLeft ?? 0;
+		const viewportTop = viewport?.offsetTop ?? 0;
+		const viewportWidth = viewport?.width ?? window.innerWidth;
+		const viewportHeight = viewport?.height ?? window.innerHeight;
+		const leftEdge = viewportLeft + inset('--safe-area-left') + 8;
+		const rightEdge = viewportLeft + viewportWidth - inset('--safe-area-right') - 8;
+		const topEdge = viewportTop + inset('--safe-area-top') + 8;
+		const bottomEdge = viewportTop + viewportHeight - inset('--safe-area-bottom') - 8;
+		const availableWidth = Math.max(0, rightEdge - leftEdge);
+		const width = Math.min(Math.max(rect.width, options.menuMinWidth ?? 180), availableWidth);
+		menu.style.width = `${width}px`;
+		menu.style.left = `${Math.max(leftEdge, Math.min(rect.left, rightEdge - width))}px`;
 		const menuHeight = Math.min(menu.scrollHeight || 280, 320);
-		const below = window.innerHeight - rect.bottom - 8;
-		menu.style.top = below >= Math.min(menuHeight, 180) ? `${rect.bottom + 5}px` : 'auto';
-		menu.style.bottom = below >= Math.min(menuHeight, 180) ? 'auto' : `${window.innerHeight - rect.top + 5}px`;
+		const availableHeight = Math.max(0, bottomEdge - topEdge);
+		const renderedHeight = Math.min(menuHeight, availableHeight);
+		const below = bottomEdge - rect.bottom;
+		const preferredTop = below >= Math.min(renderedHeight, 180) ? rect.bottom + 5 : rect.top - renderedHeight - 5;
+		menu.style.maxHeight = `${availableHeight}px`;
+		menu.style.top = `${Math.max(topEdge, Math.min(preferredTop, bottomEdge - renderedHeight))}px`;
+		menu.style.bottom = 'auto';
 	};
 	const close = () => {
 		if (!open) return;
@@ -332,6 +348,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	document.addEventListener('pointerdown', onDocumentPointer, true);
 	window.addEventListener('resize', onViewportChange);
 	window.addEventListener('scroll', onViewportChange, true);
+	window.visualViewport?.addEventListener('resize', onViewportChange);
+	window.visualViewport?.addEventListener('scroll', onViewportChange);
 	let unregisterDisconnect = () => {};
 
 	const handle: CustomSelectHandle = {
@@ -343,6 +361,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			document.removeEventListener('pointerdown', onDocumentPointer, true);
 			window.removeEventListener('resize', onViewportChange);
 			window.removeEventListener('scroll', onViewportChange, true);
+			window.visualViewport?.removeEventListener('resize', onViewportChange);
+			window.visualViewport?.removeEventListener('scroll', onViewportChange);
 			window.clearTimeout(typeaheadTimer);
 			menu.remove();
 			delete (select as HTMLSelectElement & { __customSelect?: CustomSelectHandle }).__customSelect;

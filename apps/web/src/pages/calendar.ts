@@ -15,6 +15,7 @@ import {
 } from '../ui/helpers';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
+import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { eventDayPosition, eventOccursOnDay, layoutTimedEvents } from './calendarLayout';
 import {
@@ -715,7 +716,7 @@ function runAfterCalendarSidebar(action: () => void): void {
 
 function openCalendarSidebar(): void {
 	const context = sidebarContext();
-	if (!context || !matchMedia('(max-width: 760px)').matches) return;
+	if (!context || !matchMedia(MOBILE_VIEWPORT_QUERY).matches) return;
 	calendarSidebarSheet?.destroy();
 	const close = () => {
 		calendarSidebarSheet?.destroy();

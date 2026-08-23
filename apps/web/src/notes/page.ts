@@ -15,6 +15,7 @@ import {
 import { t } from '../i18n';
 import { withControlsBusy } from '../ui/controls';
 import { emptyStateMarkup, errorBannerMarkup } from '../ui/markup';
+import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { cacheNotes, cachedNotes, invalidateNoteCaches, noteCacheKey } from './cache';
 import { discardNoteCommit, flushAllNoteCommits, noteCommitStates, trackNoteNetworkOp } from './commits';
 import {
@@ -186,7 +187,7 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 	}
 	const selectedData = archivedSelected ? archivedNotesData! : data;
 	const folderSidebar = notesFolderSidebarMarkup(data, selected);
-	const mobileViewport = matchMedia('(max-width: 760px)').matches;
+	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY).matches;
 	const showMobileEditor = Boolean(selected && openMobile && mobileViewport);
 	const context = sidebarContext();
 	if (context) context.innerHTML = folderSidebar;

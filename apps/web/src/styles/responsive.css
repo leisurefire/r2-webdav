@@ -3,6 +3,12 @@
 }
 
 @media (min-width: 761px) {
+	.sidebar {
+		padding-top: max(10px, var(--safe-area-top));
+		padding-bottom: max(8px, var(--safe-area-bottom));
+		padding-left: max(8px, var(--safe-area-left));
+	}
+
 	.workspace .workspace-top-row {
 		min-height: var(--workspace-top-row-height);
 	}
@@ -10,53 +16,377 @@
 	.content:has(#calendar-view) {
 		padding-top: 0;
 	}
-}
 
-@media (max-width: 760px) {
-	.app-shell,
-	.app-shell.sidebar-collapsed {
-		padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+	.content:not(:has(.calendar-app, .file-layout, .links-layout)) {
+		padding-top: max(var(--page-gutter-y), var(--safe-area-top));
+		padding-right: max(var(--page-gutter-x), var(--safe-area-right));
+		padding-bottom: max(var(--page-gutter-y), var(--safe-area-bottom));
+		padding-left: max(var(--page-gutter-x), var(--safe-area-left));
 	}
 
+	.content:has(.calendar-app) {
+		padding-right: var(--safe-area-right);
+		padding-left: var(--safe-area-left);
+	}
+
+	.calendar-app .calendar-toolbar {
+		min-height: calc(74px + var(--safe-area-top));
+		padding-top: max(10px, var(--safe-area-top));
+	}
+
+	.file-layout > .toolbar,
+	.file-browser-body > .file-grid {
+		padding-right: max(12px, var(--safe-area-right));
+		padding-left: max(12px, var(--safe-area-left));
+	}
+}
+
+/*
+ * Phone application frame
+ *
+ * Browser chrome is handled by dvh, display cutouts by safe-area env values,
+ * and keyboard-only visual viewport changes by the variables from viewport.ts.
+ */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	:root {
+		--mobile-header-height: 56px;
+		--mobile-tabbar-height: 66px;
+		--page-gutter-x: 14px;
+		--page-gutter-y: 12px;
+		--toolbar-height: 46px;
+		--toolbar-spacing: 10px;
+		--control-height: 44px;
+		--compact-control-height: 40px;
+		--icon-control-size: 44px;
+		--compact-icon-control-size: 40px;
+		--menu-row-height: 44px;
+	}
+
+	html,
+	body,
+	#app {
+		width: 100%;
+		min-width: 320px;
+		min-height: 100%;
+	}
+
+	body:has(.app-shell) {
+		position: relative;
+		overflow: hidden;
+	}
+
+	body:has(.login-page) {
+		overflow-x: hidden;
+		overflow-y: auto;
+	}
+
+	.login-page {
+		min-height: var(--app-viewport-height);
+		padding-right: var(--safe-area-right);
+		padding-bottom: var(--safe-area-bottom);
+		padding-left: var(--safe-area-left);
+	}
+
+	.login-intro {
+		min-height: max(210px, calc(210px + var(--safe-area-top)));
+		padding: calc(24px + var(--safe-area-top)) 24px 24px;
+	}
+
+	.login-panel {
+		padding: 42px 24px max(52px, calc(28px + var(--safe-area-bottom)));
+	}
+
+	.login-language {
+		top: max(12px, calc(var(--safe-area-top) + 8px));
+		right: max(12px, calc(var(--safe-area-right) + 8px));
+	}
+
+	.test-account-card {
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.test-account-card code {
+		padding: 4px 7px;
+		border-radius: 5px;
+		background: var(--surface-strong);
+	}
+
+	.app-shell,
+	.app-shell.sidebar-collapsed {
+		width: 100%;
+		height: var(--app-viewport-height);
+		min-height: 100svh;
+		display: block;
+		padding: calc(var(--mobile-header-height) + var(--safe-area-top)) 0
+			calc(var(--mobile-tabbar-height) + var(--safe-area-bottom));
+		overflow: hidden;
+	}
+
+	.sidebar,
+	.sidebar-collapsed .sidebar {
+		position: fixed;
+		z-index: 40;
+		top: 0;
+		left: 0;
+		bottom: auto;
+		width: 100%;
+		height: calc(var(--mobile-header-height) + var(--safe-area-top));
+		padding: calc(var(--safe-area-top) + 6px) max(10px, var(--safe-area-right)) 6px max(10px, var(--safe-area-left));
+		border: 0;
+		border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+		background: color-mix(in srgb, var(--sidebar-bg) 92%, transparent);
+		box-shadow: 0 1px 0 rgb(0 0 0 / 0.02);
+		overflow: visible;
+	}
+
+	.sidebar-head,
+	.sidebar-collapsed .sidebar-head {
+		height: 44px;
+		padding: 0 0 0 4px;
+	}
+
+	.sidebar-head .brand,
+	.sidebar-collapsed .sidebar-head .brand {
+		max-width: min(62vw, 220px);
+		display: flex;
+		opacity: 1;
+		transform: none;
+	}
+
+	.brand-full {
+		max-width: min(48vw, 180px);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.brand-menu-button {
+		min-height: 44px;
+		pointer-events: none;
+	}
+
+	.brand-menu-button .brand-chevron,
 	.sidebar-toggle {
 		display: none;
 	}
 
-	.workspace,
-	.sidebar-collapsed + .workspace {
-		height: calc(100dvh - 122px - env(safe-area-inset-bottom, 0px));
+	.mobile-account-toggle {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		min-height: 44px;
+		display: grid;
+		margin-left: auto;
+	}
+
+	.brand-menu-wrap .account-popover {
+		position: fixed;
+		top: calc(var(--safe-area-top) + var(--mobile-header-height) - 2px);
+		left: auto;
+		right: max(10px, var(--safe-area-right));
+		bottom: auto;
+		width: min(240px, calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 20px));
 	}
 
 	.sidebar-context {
 		display: none;
 	}
 
-	.sidebar .nav {
-		height: calc(64px + env(safe-area-inset-bottom, 0px));
-		margin: 0;
-		padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-		border-top: 1px solid var(--line);
-		border-bottom: 0;
+	.sidebar .nav,
+	.sidebar-collapsed .sidebar .nav {
+		position: fixed;
+		z-index: 40;
+		left: 0;
+		bottom: 0;
+		width: 100%;
+		height: calc(var(--mobile-tabbar-height) + var(--safe-area-bottom));
+		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 3px;
+		margin: 0;
+		padding: 6px max(8px, var(--safe-area-right)) calc(6px + var(--safe-area-bottom)) max(8px, var(--safe-area-left));
+		border: 0;
+		border-top: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+		background: color-mix(in srgb, var(--sidebar-bg) 92%, transparent);
+		box-shadow: 0 -6px 24px rgb(15 15 15 / 0.04);
+		transform: translateY(0);
+		transition: transform var(--motion-base);
+		backdrop-filter: blur(18px) saturate(1.25);
+		-webkit-backdrop-filter: blur(18px) saturate(1.25);
 	}
 
 	.sidebar .nav-button,
+	.sidebar .nav-button.active,
 	.sidebar-collapsed .nav-button {
-		min-height: 50px;
+		width: 100%;
+		min-width: 0;
+		max-width: none;
+		min-height: 54px;
+		flex-direction: column;
+		justify-content: center;
+		gap: 3px;
+		padding: 4px 2px;
+		border-radius: 12px;
+		color: var(--muted);
+		font-size: 10px;
+		font-weight: 550;
+		line-height: 1;
 	}
 
-	.sidebar-collapsed .sidebar {
-		padding: 8px 12px;
-		background: var(--sidebar-bg);
+	.sidebar .nav-button svg {
+		width: 20px;
+		height: 20px;
+		stroke-width: 1.9;
 	}
 
-	.sidebar-collapsed .sidebar-head .brand {
+	.sidebar .nav-button span,
+	.sidebar .nav-button.active span,
+	.sidebar-collapsed .nav-button span {
+		max-width: 100%;
+		display: inline;
+		opacity: 1;
+		transform: none;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.sidebar .nav-button.active {
+		color: var(--accent-text);
+		font-weight: 650;
+	}
+
+	.sidebar .nav-button::before {
+		border-radius: 12px;
+		transform: scale(0.78);
+		transform-origin: center;
+	}
+
+	.sidebar .nav-button.active::before {
+		background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+		transform: scale(1);
+	}
+
+	.workspace,
+	.sidebar-collapsed + .workspace {
+		width: 100%;
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.content {
+		padding: var(--page-gutter-y) max(var(--page-gutter-x), var(--safe-area-right)) max(16px, var(--safe-area-bottom))
+			max(var(--page-gutter-x), var(--safe-area-left));
+		overflow-x: hidden;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		-webkit-overflow-scrolling: touch;
+		scroll-padding: 12px 0 max(24px, var(--safe-area-bottom));
+	}
+
+	.content:has(.calendar-app) {
+		padding: 0 var(--safe-area-right) 0 var(--safe-area-left);
+	}
+
+	.file-layout > .toolbar,
+	.file-browser-body > .file-grid {
+		padding-right: max(12px, var(--safe-area-right));
+		padding-left: max(12px, var(--safe-area-left));
+	}
+
+	.has-virtual-keyboard .app-shell,
+	.has-virtual-keyboard .app-shell.sidebar-collapsed {
+		padding-bottom: 0;
+	}
+
+	.has-virtual-keyboard .sidebar .nav {
+		pointer-events: none;
+		transform: translateY(110%);
+	}
+
+	:where(input:not([type='checkbox']):not([type='radio']), textarea, select) {
+		font-size: 16px;
+	}
+
+	input[type='checkbox'],
+	input[type='radio'] {
+		width: 20px;
+		height: 20px;
+	}
+
+	:where(.button, .row-action, .icon-button, .mobile-account-toggle) {
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	:where(.action-menu-popover, .ui-menu-popover, .ai-selection-menu, .ai-polish-menu) {
+		max-width: calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 16px);
+	}
+
+	:where(.action-menu-popover, .ui-menu-popover, .account-popover) button {
+		min-height: 44px;
+	}
+
+	.custom-select-menu {
+		max-height: min(360px, calc(var(--visual-viewport-height, 100dvh) - 24px));
+	}
+
+	.bottom-sheet-backdrop {
+		position: fixed;
+		z-index: 88;
+		inset: 0;
+		width: 100%;
+		display: block;
+		padding: 0;
+		border: 0;
+		background: rgb(0 0 0 / 0.38);
+		cursor: default;
+		touch-action: none;
+		backdrop-filter: blur(2px);
+		-webkit-backdrop-filter: blur(2px);
+	}
+
+	.sidebar-context.calendar-sidebar-sheet.bottom-sheet,
+	.calendar-ai-panel.note-ai-chat-panel.workspace-rail.bottom-sheet {
+		left: var(--safe-area-left);
+		right: var(--safe-area-right);
+		bottom: var(--bottom-sheet-keyboard-offset, 0px);
+		width: auto;
+		height: min(82dvh, 720px, calc(var(--bottom-sheet-viewport-height, 100dvh) - 12px));
+		max-height: calc(var(--bottom-sheet-viewport-height, 100dvh) - max(8px, var(--safe-area-top)));
+		border-radius: 18px 18px 0 0;
+	}
+
+	.calendar-sidebar-sheet > .workspace-context-panel {
+		padding-right: max(12px, var(--safe-area-right));
+		padding-bottom: max(12px, var(--safe-area-bottom));
+		padding-left: max(12px, var(--safe-area-left));
+	}
+
+	.toolbar,
+	.calendar-toolbar {
+		flex-wrap: wrap;
+	}
+
+	.toolbar,
+	.calendar-toolbar,
+	.notes-inner-toolbar {
+		margin-bottom: var(--toolbar-spacing);
+	}
+
+	.mobile-only-tools {
 		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: auto;
 	}
 
-	.sidebar-collapsed .sidebar .nav {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+	.desktop-only-toolbar,
+	.desktop-only-action,
+	.notes-layout > .notes-inner-toolbar.desktop-only-toolbar {
+		display: none !important;
 	}
 
 	.notes-mobile-sidebar {
@@ -78,24 +408,107 @@
 		display: none;
 	}
 
-	.mobile-only-tools {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-	}
-
 	.links-layout .notes-inner-toolbar.mobile-only-tools {
-		margin-bottom: 10px;
+		width: 100%;
+		min-height: 56px;
+		margin: 0;
+		padding: 6px max(12px, var(--safe-area-right)) 6px max(12px, var(--safe-area-left));
 	}
 
-	.settings-dialog,
-	.note-dialog[open] {
-		width: 100vw;
-		height: 100dvh;
+	.links-layout .bookmark-folder-select-wrap {
+		width: 100%;
+		flex: 1;
+	}
+
+	/* Full-screen work surfaces track Safari's visual viewport while typing. */
+	.settings-dialog[open],
+	dialog.note-dialog[open],
+	dialog.event-dialog[open],
+	dialog.file-preview-dialog[open] {
+		position: fixed;
+		top: var(--visual-viewport-offset-top, 0px);
+		left: var(--visual-viewport-offset-left, 0px);
+		width: var(--visual-viewport-width, 100dvw);
+		height: var(--visual-viewport-height, var(--app-viewport-height));
 		max-width: none;
 		max-height: none;
+		margin: 0;
 		border-width: 0;
 		border-radius: 0;
+	}
+
+	.ui-modal--small,
+	.ui-modal--medium {
+		max-height: calc(var(--visual-viewport-height, 100dvh) - var(--safe-area-top) - var(--safe-area-bottom) - 16px);
+	}
+
+	.settings-sidebar {
+		padding-left: max(8px, var(--safe-area-left));
+		padding-right: max(48px, calc(var(--safe-area-right) + 44px));
+	}
+
+	.settings-modal-close.row-action {
+		top: max(8px, var(--safe-area-top));
+		right: max(8px, var(--safe-area-right));
+	}
+
+	.settings-panels {
+		padding-right: max(14px, var(--safe-area-right));
+		padding-bottom: max(24px, var(--safe-area-bottom));
+		padding-left: max(14px, var(--safe-area-left));
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.note-editor-mobile .note-editor-head {
+		min-height: calc(56px + var(--safe-area-top));
+		padding: calc(6px + var(--safe-area-top)) max(8px, var(--safe-area-right)) 6px max(8px, var(--safe-area-left));
+	}
+
+	.note-editor-mobile .note-editor-head > input {
+		min-width: 0;
+		font-size: 18px;
+	}
+
+	.note-editor-mobile .note-actions {
+		gap: 1px;
+	}
+
+	.note-compose textarea {
+		padding-right: max(18px, var(--safe-area-right));
+		padding-left: max(18px, var(--safe-area-left));
+	}
+
+	.event-dialog .dialog-body {
+		height: 100%;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.event-dialog .dialog-body h2 {
+		padding-top: calc(18px + var(--safe-area-top));
+		padding-right: max(24px, var(--safe-area-right));
+		padding-left: max(24px, var(--safe-area-left));
+	}
+
+	.event-dialog .dialog-actions {
+		padding-right: max(24px, var(--safe-area-right));
+		padding-bottom: max(20px, var(--safe-area-bottom));
+		padding-left: max(24px, var(--safe-area-left));
+	}
+
+	.file-preview-head,
+	.file-preview-actions {
+		padding-right: max(14px, var(--safe-area-right));
+		padding-left: max(14px, var(--safe-area-left));
+	}
+
+	.file-preview-head {
+		padding-top: var(--safe-area-top);
+	}
+
+	.file-preview-actions {
+		padding-bottom: max(10px, var(--safe-area-bottom));
 	}
 
 	.settings-tabs {
@@ -106,8 +519,17 @@
 		display: none;
 	}
 
+	.file-grid {
+		grid-template-columns: 1fr;
+		gap: 10px;
+	}
+
+	.file-card {
+		min-height: 92px;
+	}
+
 	.file-card-open {
-		padding-right: 48px;
+		padding: 14px 54px 14px 14px;
 	}
 
 	.file-card-copy small {
@@ -115,7 +537,26 @@
 	}
 
 	.calendar-toolbar {
-		gap: 4px;
+		gap: 6px;
+	}
+
+	.calendar-app .calendar-toolbar {
+		min-height: 110px;
+		grid-template-rows: 44px 46px;
+		padding-right: 10px;
+		padding-left: 10px;
+	}
+
+	.calendar-view-switch {
+		height: 46px;
+		padding: 1px;
+	}
+
+	.calendar-view-switch button {
+		height: 44px;
+		min-height: 44px;
+		padding-inline: 4px;
+		white-space: nowrap;
 	}
 
 	.calendar-toolbar h2 {
@@ -125,8 +566,8 @@
 	}
 
 	.calendar-toolbar .button {
-		min-width: 32px;
-		padding-inline: 9px;
+		min-width: 40px;
+		padding-inline: 10px;
 	}
 
 	.weekday {
@@ -148,24 +589,169 @@
 	}
 
 	.event-chip {
-		height: 20px;
+		height: 24px;
+		min-height: 24px;
 		padding-inline: 4px;
 		font-size: 10px;
-		line-height: 20px;
+		line-height: 24px;
 	}
 
-	.desktop-only-toolbar,
-	.desktop-only-action {
-		display: none !important;
+	.agenda-add {
+		min-height: 44px;
+	}
+
+	.toast {
+		right: max(12px, var(--safe-area-right));
+		bottom: calc(var(--mobile-tabbar-height) + var(--safe-area-bottom) + 12px);
+		left: max(12px, var(--safe-area-left));
+		max-width: none;
+		text-align: center;
+	}
+
+	.has-virtual-keyboard .toast,
+	body:has(dialog[open]) .toast {
+		bottom: max(12px, var(--safe-area-bottom));
+	}
+}
+
+/* Phones in landscape often exceed the width breakpoint; keep cutouts clear. */
+@media (min-width: 761px) and (min-height: 501px) and (orientation: landscape) and (pointer: coarse) {
+	:root {
+		--control-height: 44px;
+		--compact-control-height: 40px;
+		--icon-control-size: 44px;
+		--compact-icon-control-size: 40px;
+		--menu-row-height: 44px;
+	}
+
+	.app-shell {
+		grid-template-columns: calc(var(--sidebar-width) + var(--safe-area-left)) minmax(0, 1fr);
+	}
+
+	.app-shell.sidebar-collapsed {
+		grid-template-columns: calc(var(--sidebar-collapsed-width) + var(--safe-area-left)) minmax(0, 1fr);
+	}
+
+	.sidebar {
+		padding-left: max(8px, var(--safe-area-left));
+		padding-bottom: max(8px, var(--safe-area-bottom));
+	}
+
+	.sidebar .nav-button {
+		width: 44px;
+		min-width: 44px;
+		min-height: 44px;
+		flex-basis: 44px;
+	}
+
+	.sidebar .nav-button.active {
+		width: auto;
+		min-width: 78px;
+		max-width: 108px;
+		flex: 1 1 auto;
+	}
+
+	.sidebar-head,
+	.sidebar-toggle {
+		min-height: 44px;
+	}
+
+	:where(.button, .row-action, .icon-button, .mobile-account-toggle) {
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.content {
+		padding-right: max(var(--page-gutter-x), var(--safe-area-right));
+		padding-left: max(var(--page-gutter-x), var(--safe-area-left));
+	}
+}
+
+@media (hover: none), (pointer: coarse) {
+	button,
+	[role='button'],
+	a {
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.file-card:hover,
+	.bookmark-card:hover {
+		transform: none;
+	}
+
+	:where(.button, .nav-button, .row-action, .file-card-open, .bookmark-card-open):active {
+		filter: brightness(0.96);
+	}
+}
+
+@media (max-height: 500px) and (pointer: coarse) {
+	:root {
+		--mobile-header-height: 52px;
+		--mobile-tabbar-height: 58px;
+	}
+
+	.sidebar-head,
+	.sidebar-collapsed .sidebar-head {
+		height: 40px;
+	}
+
+	.sidebar .nav-button,
+	.sidebar .nav-button.active,
+	.sidebar-collapsed .nav-button {
+		min-height: 46px;
+		flex-direction: row;
+		gap: 8px;
+		padding: 2px 10px;
+		font-size: 11px;
+	}
+
+	.calendar-app .calendar-toolbar {
+		min-height: 58px;
+		display: grid;
+		grid-template-columns: 44px minmax(120px, 1fr) auto;
+		grid-template-rows: 46px;
+		gap: 4px 8px;
+		padding-block: 6px;
+	}
+
+	.calendar-heading {
+		grid-column: 2;
+		grid-row: 1;
+	}
+
+	.calendar-toolbar-actions {
+		width: auto;
+		grid-column: 3;
+		grid-row: 1;
+		gap: 4px;
+	}
+
+	.calendar-view-switch {
+		width: 220px;
+		flex: none;
+	}
+}
+
+@media (max-width: 700px) and (max-height: 500px) and (pointer: coarse) {
+	.calendar-app .calendar-toolbar {
+		grid-template-columns: 44px minmax(90px, 1fr) auto;
+	}
+
+	.calendar-view-switch {
+		width: 184px;
+	}
+
+	.calendar-toolbar #cal-today {
+		display: none;
 	}
 }
 
 @media (max-width: 420px) {
 	:root {
-		--page-gutter-x: 8px;
+		--page-gutter-x: 10px;
 	}
 
-	.nav-button,
+	.sidebar .nav-button,
 	.sidebar-collapsed .nav-button {
 		font-size: 9px;
 	}
@@ -175,19 +761,19 @@
 	}
 
 	.calendar-toolbar #cal-today {
-		padding-inline: 7px;
+		padding-inline: 8px;
 	}
 
 	.day-number {
-		width: 21px;
-		height: 21px;
+		width: 22px;
+		height: 22px;
 		font-size: 10px;
 	}
 
 	.event-chip {
-		height: 18px;
+		height: 24px;
 		font-size: 9px;
-		line-height: 18px;
+		line-height: 24px;
 	}
 
 	.note-ai-chat-panel {

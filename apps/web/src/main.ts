@@ -6,6 +6,7 @@ import './styles/commands.css';
 import { hasSession } from './api/client';
 import { pageFromPath, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
+import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { flushAllNoteCommits, hasUnsyncedNoteChanges } from './notes/commits';
 import {
 	flushMobileNote,
@@ -51,10 +52,11 @@ async function render(): Promise<void> {
 }
 
 registerRender(render);
+installViewportSync();
 installCommandSystem();
 document.addEventListener('truespace:open-settings', () => void openSettings());
 
-const mobileNoteViewport = matchMedia('(max-width: 760px)');
+const mobileNoteViewport = matchMedia(MOBILE_VIEWPORT_QUERY);
 let mobileNoteViewportExitPending = false;
 
 // A modal dialog stays in the browser's top layer even after desktop CSS hides it.

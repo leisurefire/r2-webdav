@@ -23,7 +23,7 @@
 body {
 	margin: 0;
 	min-width: 320px;
-	min-height: 100vh;
+	min-height: var(--app-viewport-height, 100vh);
 	background: var(--app-bg);
 }
 
@@ -50,7 +50,7 @@ button {
 }
 
 .app-shell {
-	min-height: 100vh;
+	min-height: var(--app-viewport-height, 100vh);
 	display: grid;
 	grid-template-columns: var(--sidebar-width, 260px) minmax(0, 1fr);
 	grid-template-rows: 76px minmax(0, 1fr);
@@ -491,7 +491,7 @@ button {
 }
 
 .login-page {
-	min-height: 100vh;
+	min-height: var(--app-viewport-height, 100vh);
 	display: grid;
 	grid-template-columns: minmax(420px, 1.08fr) minmax(420px, 0.92fr);
 	background: var(--app-bg);
@@ -499,7 +499,7 @@ button {
 
 .login-intro {
 	position: relative;
-	min-height: 100vh;
+	min-height: var(--app-viewport-height, 100vh);
 	overflow: hidden;
 	background: var(--login-intro-bg);
 	color: var(--ink);
@@ -1034,8 +1034,8 @@ button {
 
 .login-language {
 	position: fixed;
-	top: 22px;
-	right: 22px;
+	top: max(22px, calc(var(--safe-area-top, 0px) + 10px));
+	right: max(22px, calc(var(--safe-area-right, 0px) + 10px));
 	z-index: 5;
 }
 
@@ -1057,7 +1057,7 @@ button {
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.event-dialog-options,
 	.event-time-grid {
 		grid-template-columns: 1fr;
@@ -2608,7 +2608,7 @@ button {
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.content:has(.calendar-app) {
 		padding: 0;
 	}
@@ -3393,8 +3393,8 @@ button {
 }
 
 .file-preview-dialog {
-	width: min(920px, calc(100vw - 32px));
-	height: min(720px, calc(100dvh - 32px));
+	width: min(920px, calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 32px));
+	height: min(720px, calc(var(--app-viewport-height) - var(--safe-area-top) - var(--safe-area-bottom) - 32px));
 	max-width: none;
 	max-height: none;
 	padding: 0;
@@ -3583,7 +3583,7 @@ button {
 	border: 0;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.file-preview-dialog {
 		width: calc(100vw - 16px);
 		height: calc(100dvh - 16px);
@@ -3625,7 +3625,7 @@ button {
 	align-items: center;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.notes-inner-toolbar {
 		padding-bottom: 8px;
 	}
@@ -3659,7 +3659,7 @@ body:has(.app-shell) {
 }
 
 .app-shell {
-	height: 100dvh;
+	height: var(--app-viewport-height);
 	min-height: 0;
 	grid-template-columns: var(--sidebar-width, 260px) minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
@@ -3674,7 +3674,7 @@ body:has(.app-shell) {
 .sidebar {
 	position: relative;
 	top: 0;
-	height: 100dvh;
+	height: var(--app-viewport-height);
 	min-height: 0;
 	padding: 10px 8px 8px;
 	border-right: 1px solid var(--line);
@@ -3920,7 +3920,7 @@ body:has(.app-shell) {
 .workspace {
 	position: relative;
 	isolation: isolate;
-	height: 100dvh;
+	height: var(--app-viewport-height);
 	min-height: 0;
 	background: var(--app-bg);
 	overflow: hidden;
@@ -4488,7 +4488,7 @@ body:has(.app-shell) {
 	}
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	:root {
 		--page-gutter-x: 12px;
 		--page-gutter-y: 12px;
@@ -4769,7 +4769,7 @@ body:has(.app-shell) {
 	white-space: nowrap;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.sidebar .nav {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 2px;

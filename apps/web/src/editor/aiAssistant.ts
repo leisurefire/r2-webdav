@@ -11,6 +11,7 @@ import { normalizeAiMarkdown, splitAiTitle, splitRewriteSummary } from './aiPars
 import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
 import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
+import { COMPACT_MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 
 export {
 	applyChatEditPatches,
@@ -182,7 +183,7 @@ export function bindMarkdownAiAssistant(
 		paintIcons(panel);
 		const placePanel = () => {
 			if (!panel) return;
-			const mobile = window.matchMedia('(max-width: 720px)').matches;
+			const mobile = window.matchMedia(COMPACT_MOBILE_VIEWPORT_QUERY).matches;
 			const hostRect = host.getBoundingClientRect();
 			const cursorCoords = view.coordsAtPos(range.from);
 			const shellWidth = Math.min(640, Math.max(280, hostRect.width - 24));
@@ -680,7 +681,7 @@ export function bindMarkdownAiAssistant(
 				button.classList.toggle('active', active);
 				button.setAttribute('aria-pressed', String(active));
 			});
-			if (coords && !window.matchMedia('(max-width: 720px)').matches) {
+			if (coords && !window.matchMedia(COMPACT_MOBILE_VIEWPORT_QUERY).matches) {
 				existing.style.left = `${Math.max(8, Math.min(coords.left, innerWidth - 340))}px`;
 				existing.style.top = `${Math.max(8, coords.top - 48)}px`;
 			}

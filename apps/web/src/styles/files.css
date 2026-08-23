@@ -25,7 +25,7 @@
 	white-space: nowrap;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.file-upload-progress {
 		margin-inline: 10px;
 	}

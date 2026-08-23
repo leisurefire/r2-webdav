@@ -1595,7 +1595,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 	display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.note-source {
 		--note-content-inset: 0px;
 		--note-gutter-width: 32px;
@@ -1705,13 +1705,14 @@ details.markdown-callout > .markdown-callout-title::marker {
 	display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.note-mobile-edit-tools {
-		min-height: 52px;
+		min-height: calc(56px + env(safe-area-inset-bottom, 0px));
 		display: flex;
 		align-items: center;
 		gap: 2px;
-		padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+		padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px))
+			max(8px, env(safe-area-inset-left, 0px));
 		border-top: 1px solid var(--line);
 		background: var(--panel-bg);
 		overflow-x: auto;
@@ -1723,8 +1724,8 @@ details.markdown-callout > .markdown-callout-title::marker {
 	}
 
 	.note-mobile-edit-tools button {
-		min-width: 36px;
-		height: 36px;
+		min-width: 44px;
+		height: 44px;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -2113,7 +2114,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 		1px 100%;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.notes-mobile-sidebar {
 		display: flex;
 	}
@@ -2160,7 +2161,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 }
 
 /* Desktop note path/actions live in the content toolbar; hide on phone. */
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.notes-layout > .notes-inner-toolbar.desktop-only-toolbar {
 		display: none !important;
 	}
