@@ -3,12 +3,13 @@ import './styles/components.css';
 import './styles/tree.css';
 import './styles/responsive.css';
 import './styles/commands.css';
-import { hasSession, listenForSessionEnd } from './api/client';
+import { hasSession, listenForSessionLifecycle } from './api/client';
 import { pageFromPath, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
 import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { flushAllNoteCommits, hasUnsyncedNoteChanges, prepareNotesForSessionEnd } from './notes/commits';
 import { clearAccountLocalData } from './utils/storage';
+import { installSessionEndHandling } from './sessionLifecycle';
 import {
 	flushMobileNote,
 	mobileNoteDialogOpen,
@@ -57,12 +58,11 @@ installViewportSync();
 installCommandSystem();
 document.addEventListener('truespace:open-settings', () => void openSettings());
 
-let sessionEndHandled = false;
-listenForSessionEnd(() => {
-	if (sessionEndHandled) return;
-	sessionEndHandled = true;
-	prepareNotesForSessionEnd();
-	void clearAccountLocalData().finally(() => location.replace('/login'));
+installSessionEndHandling({
+	listen: listenForSessionLifecycle,
+	prepare: prepareNotesForSessionEnd,
+	clear: clearAccountLocalData,
+	redirect: () => location.replace('/login'),
 });
 
 const mobileNoteViewport = matchMedia(MOBILE_VIEWPORT_QUERY);

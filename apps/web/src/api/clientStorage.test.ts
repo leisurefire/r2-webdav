@@ -9,6 +9,7 @@ import {
 	availableAiModels,
 	hasSession,
 	listenForSessionEnd,
+	listenForSessionLifecycle,
 	saveAiChatMode,
 	saveAiModelForAction,
 	saveAvailableAiModels,
@@ -78,5 +79,21 @@ it('notifies this tab when the session ends in another tab', () => {
 	window.dispatchEvent(event);
 
 	expect(listener).toHaveBeenCalledOnce();
+	stop();
+});
+
+it('reports a new cross-tab session when a credential is stored', () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	const started = vi.fn();
+	const stop = listenForSessionLifecycle({ started });
+	const event = new Event('storage');
+	Object.defineProperties(event, {
+		key: { value: 'r2_session_token' },
+		oldValue: { value: null },
+		newValue: { value: 'new-token' },
+	});
+	window.dispatchEvent(event);
+
+	expect(started).toHaveBeenCalledOnce();
 	stop();
 });

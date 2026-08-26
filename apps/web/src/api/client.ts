@@ -40,6 +40,7 @@ export const API_BASE =
 const notesApiBase = ((import.meta.env.VITE_NOTES_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
 const TOKEN_KEY = BACKEND_SESSION_TOKEN_KEY;
 let transientSessionToken: string | null = null;
+const SESSION_STARTED_EVENT = 'truespace:session-started';
 const SESSION_ENDED_EVENT = 'truespace:session-ended';
 const SESSION_CHANNEL_NAME = 'truespace-session-v1';
 
@@ -60,55 +61,68 @@ function clearSessionToken(): void {
 	tryRemoveLocalStorage(TOKEN_KEY);
 }
 
-function broadcastSessionEnded(): void {
+type SessionLifecycleType = 'login' | 'logout';
+
+function broadcastSessionLifecycle(type: SessionLifecycleType): void {
 	if (typeof window === 'undefined') return;
-	window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+	window.dispatchEvent(new Event(type === 'login' ? SESSION_STARTED_EVENT : SESSION_ENDED_EVENT));
 	try {
 		if (typeof BroadcastChannel === 'undefined') return;
 		const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
-		channel.postMessage({ type: 'logout' });
+		channel.postMessage({ type });
 		channel.close();
 	} catch {
-		// Other tabs will still observe localStorage credential removal when available.
+		// Other tabs will still observe localStorage credential changes when available.
 	}
 }
 
-export function listenForSessionEnd(listener: () => void): () => void {
+export interface SessionLifecycleListener {
+	started?: () => void;
+	ended?: () => void;
+}
+
+export function listenForSessionLifecycle(listener: SessionLifecycleListener): () => void {
 	if (typeof window === 'undefined') return () => {};
-	const onLocalEnd = () => listener();
+	const onLocalStart = () => listener.started?.();
+	const onLocalEnd = () => listener.ended?.();
 	const onStorage = (event: StorageEvent) => {
-		if (
-			(event.key === TOKEN_KEY || event.key === TEST_SESSION_KEY) &&
-			event.oldValue !== null &&
-			event.newValue === null
-		)
-			listener();
+		if (event.key !== TOKEN_KEY && event.key !== TEST_SESSION_KEY) return;
+		if (event.newValue === null && event.oldValue !== null) listener.ended?.();
+		else if (event.newValue !== null && event.newValue !== event.oldValue) listener.started?.();
 	};
 	let channel: BroadcastChannel | null = null;
 	try {
 		if (typeof BroadcastChannel !== 'undefined') {
 			channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
 			channel.addEventListener('message', (event) => {
-				if ((event.data as { type?: unknown } | null)?.type === 'logout') listener();
+				const type = (event.data as { type?: unknown } | null)?.type;
+				if (type === 'login') listener.started?.();
+				else if (type === 'logout') listener.ended?.();
 			});
 		}
 	} catch {
 		channel = null;
 	}
+	window.addEventListener(SESSION_STARTED_EVENT, onLocalStart);
 	window.addEventListener(SESSION_ENDED_EVENT, onLocalEnd);
 	window.addEventListener('storage', onStorage);
 	return () => {
+		window.removeEventListener(SESSION_STARTED_EVENT, onLocalStart);
 		window.removeEventListener(SESSION_ENDED_EVENT, onLocalEnd);
 		window.removeEventListener('storage', onStorage);
 		channel?.close();
 	};
 }
 
+export function listenForSessionEnd(listener: () => void): () => void {
+	return listenForSessionLifecycle({ ended: listener });
+}
+
 async function endLocalSession(): Promise<void> {
 	logoutTestAccount();
 	clearSessionToken();
 	await clearAccountLocalData();
-	broadcastSessionEnded();
+	broadcastSessionLifecycle('logout');
 }
 
 export class ApiError extends Error {
@@ -380,6 +394,7 @@ export const api = {
 		resumeAccountLocalDataWrites();
 		if (loginTestAccount(username, password)) {
 			clearSessionToken();
+			broadcastSessionLifecycle('login');
 			return;
 		}
 		if (isTestAccountUsername(username)) throw new ApiError('Invalid test account credentials', 401, 'UNAUTHORIZED');
@@ -393,6 +408,7 @@ export const api = {
 			throw new ApiError('The server returned an invalid session', 502);
 		}
 		rememberSessionToken(result.token);
+		broadcastSessionLifecycle('login');
 	},
 	async logout(): Promise<void> {
 		const localOnly = isTestSession();
