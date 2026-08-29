@@ -134,15 +134,18 @@ it('does not reopen account-storage writes after invalid credentials', async () 
 it('treats preview caching as best effort when cache open or put fails', async () => {
 	const fetchPreview = vi.fn(async () => new Response('safe', { headers: { 'Content-Type': 'text/plain' } }));
 	vi.stubGlobal('fetch', fetchPreview);
-	vi.stubGlobal('caches', { open: vi.fn().mockRejectedValue(new Error('cache disabled')), delete: vi.fn() });
-	expect(await (await api.previewFile('safe.txt', undefined, 10)).text()).toBe('safe');
-
 	const put = vi.fn().mockRejectedValue(new Error('quota'));
+	const open = vi
+		.fn()
+		.mockRejectedValueOnce(new Error('cache disabled'))
+		.mockResolvedValue({ match: vi.fn().mockResolvedValue(undefined), put, delete: vi.fn() });
 	vi.stubGlobal('caches', {
-		open: vi.fn().mockResolvedValue({ match: vi.fn().mockResolvedValue(undefined), put, delete: vi.fn() }),
+		open,
 		delete: vi.fn(),
 	});
 	expect(await (await api.previewFile('safe.txt', undefined, 10)).text()).toBe('safe');
+	expect(await (await api.previewFile('safe.txt', undefined, 10)).text()).toBe('safe');
+	expect(open).toHaveBeenCalledTimes(2);
 	expect(put).toHaveBeenCalledOnce();
 });
 

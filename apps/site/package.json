@@ -13,7 +13,7 @@
 		"build": "node scripts/build-root.mjs",
 		"build:embed": "node scripts/build-embed.mjs",
 		"build:gh": "node scripts/build-gh.mjs",
-		"test": "node --test --test-isolation=none test/*.test.mjs",
+		"test": "node --test test/*.test.mjs",
 		"typecheck": "vue-tsc -p tsconfig.json --noEmit"
 	},
 	"engines": {
