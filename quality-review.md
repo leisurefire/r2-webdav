@@ -43,7 +43,7 @@ The review used these sources as comparison points, not as requirements to copy 
 
 ## Automated release gate
 
-Run from the repository root on Node.js 22 or newer:
+Run from the repository root on Node.js 22.22.2+ within the 22.x line, Node.js 24.15.0+ within the 24.x line, or Node.js 26+:
 
 ```bash
 npm ci
@@ -53,11 +53,11 @@ npm run verify
 `npm run verify` runs, in order:
 
 1. Prettier format checking.
-2. TypeScript checking for every workspace.
-3. Worker, Pages Function, shared-contract, and web unit/integration tests.
-4. Production builds for the embedded product site and browser SPA.
+2. TypeScript checking for every workspace, including the VitePress Vue SFCs.
+3. Worker, shared-contract, site, and web unit/integration tests; Pages Function code is TypeScript-checked.
+4. Production builds for the standalone root site, GitHub Pages subpath site, embedded product site, and browser SPA.
 
-The editor performance benchmark is intentionally opt-in (`MODE=benchmark`). WebDAV Litmus suites require the CI service environment and are not represented by the local Vitest total.
+GitHub Actions runs the same gate after a locked `npm ci` install and also fails on high-severity npm advisories. The editor performance benchmark is intentionally opt-in (`MODE=benchmark`). WebDAV Litmus suites require a deployed staging endpoint and are not represented by the local Vitest total or the current GitHub Actions workflow.
 
 ## Manual release checklist
 

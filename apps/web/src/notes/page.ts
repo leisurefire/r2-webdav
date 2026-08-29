@@ -17,7 +17,14 @@ import { withControlsBusy } from '../ui/controls';
 import { emptyStateMarkup, errorBannerMarkup } from '../ui/markup';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { cacheNotes, cachedNotes, invalidateNoteCaches, noteCacheKey } from './cache';
-import { discardNoteCommit, flushAllNoteCommits, noteCommitStates, trackNoteNetworkOp } from './commits';
+import {
+	discardNoteCommit,
+	flushAllNoteCommits,
+	noteCommitStates,
+	pauseNoteCommitForDelete,
+	resumePausedNoteCommit,
+	trackNoteNetworkOp,
+} from './commits';
 import {
 	bindNoteEditor,
 	deleteNoteViewPreferences,
@@ -32,6 +39,7 @@ import {
 	ensureNoteContent,
 	emptyNotePage,
 	hydrateExpandedNoteScopes,
+	invalidateRetainedNoteBudget,
 	loadArchivedNotes,
 	loadNoteFolders,
 	mergeNotesIntoPage,
@@ -90,13 +98,24 @@ export function currentSelectedNoteId(): string | undefined {
 	return document.querySelector<HTMLElement>('.note-editor-desktop[data-note-editor-id]')?.dataset.noteEditorId;
 }
 
+const noteDeletesInFlight = new Set<string>();
+
 export async function deleteNote(selected: Note): Promise<void> {
+	if (noteDeletesInFlight.has(selected.id)) return;
+	noteDeletesInFlight.add(selected.id);
+	try {
+		await performNoteDelete(selected);
+	} finally {
+		noteDeletesInFlight.delete(selected.id);
+	}
+}
+
+async function performNoteDelete(selected: Note): Promise<void> {
 	if (!(await confirmAction(`${t('delete')}?`, selected.title, t('delete')))) return;
 	const deleted = { ...selected };
 	const source = selected.archived ? archivedNotesData : notesData;
 	const snapshot = source ? { ...source, items: [...source.items] } : null;
-	discardNoteCommit(selected.id);
-	deleteNoteViewPreferences(selected.id);
+	const pausedCommit = await pauseNoteCommitForDelete(selected);
 	if (source) {
 		source.items = source.items.filter((item) => item.id !== selected.id);
 		source.total = Math.max(0, source.total - 1);
@@ -110,22 +129,25 @@ export async function deleteNote(selected: Note): Promise<void> {
 	if (archivedNotesData) cacheNotes(archivedNotesData, true, undefined);
 	if (mobileNoteDialogOpen) history.back();
 	if (notesData) paintNotes(notesData, currentSelectedNoteId() === selected.id ? undefined : currentSelectedNoteId());
-	void trackNoteNetworkOp(
-		api.deleteNote(deleted.id).catch((error) => {
-			if (snapshot && source) {
-				source.items = snapshot.items;
-				source.total = snapshot.total;
-				if (!deleted.archived && deleted.folderId) {
-					const folder = noteFolders.find((item) => item.id === deleted.folderId);
-					if (folder) folder.noteCount += 1;
-				}
-				if (notesData) cacheNotes(notesData, false);
-				if (archivedNotesData) cacheNotes(archivedNotesData, true, undefined);
-				paintNotes(notesData ?? source, deleted.id);
+	try {
+		await trackNoteNetworkOp(api.deleteNote(deleted.id, pausedCommit.expectedUpdatedAt));
+		discardNoteCommit(selected.id);
+		deleteNoteViewPreferences(selected.id);
+	} catch (error) {
+		resumePausedNoteCommit(pausedCommit);
+		if (snapshot && source) {
+			source.items = snapshot.items;
+			source.total = snapshot.total;
+			if (!deleted.archived && deleted.folderId) {
+				const folder = noteFolders.find((item) => item.id === deleted.folderId);
+				if (folder) folder.noteCount += 1;
 			}
-			toast(errorMessage(error));
-		}),
-	);
+			if (notesData) cacheNotes(notesData, false);
+			if (archivedNotesData) cacheNotes(archivedNotesData, true, undefined);
+			paintNotes(notesData ?? source, deleted.id);
+		}
+		toast(errorMessage(error));
+	}
 }
 
 export function replaceNotesSidebar(data: NotePage, selectedId?: string): void {
@@ -166,6 +188,7 @@ async function refreshNotesView(selectedId: string | undefined, roots: ParentNod
 }
 
 export function paintNotes(data: NotePage, selectedId?: string, openMobile = false): void {
+	if (pageFromPath() !== 'notes') return;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content) return;
 	rememberNotesTreeScroll();
@@ -262,6 +285,7 @@ export async function loadMoreNotes(selectedId?: string, scrollTop = 0): Promise
 }
 
 export async function renderNotes(selectedId?: string, forceSync = false, openMobile = false): Promise<void> {
+	if (pageFromPath() !== 'notes') return;
 	selectedId ??= noteIdFromPath();
 	if (!document.querySelector('.notes-layout')) shell('notes');
 	await loadNoteFolders(forceSync);
@@ -289,6 +313,7 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 	const cached = forceSync ? null : cachedNotes(false);
 	if (cached) {
 		mergePendingNoteStates(cached, false, undefined);
+		invalidateRetainedNoteBudget();
 		setNotesData(cached);
 		// Cached pages are treated as a partial index until scopes revalidate.
 		paintNotes(cached, selectedId, openMobile);
@@ -298,6 +323,7 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 	}
 	const cacheKey = noteCacheKey(false);
 	if (!forceSync && validatedNotePages.has(cacheKey) && cached && noteScopesLoaded.has('root')) {
+		invalidateRetainedNoteBudget();
 		setNotesData(cached);
 		await hydrateExpandedNoteScopes(false);
 		if (selectedId) {
@@ -344,6 +370,7 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 		if (pageFromPath() === 'notes') paintNotes(notesData!, selectedId, openMobile);
 		if (archiveExpanded) await loadArchivedNotes(forceSync);
 	} catch (error) {
+		if (pageFromPath() !== 'notes') return;
 		validatedNotePages.delete(cacheKey);
 		if (!cached && !notesData?.items.length)
 			document.querySelector('#page-content')!.innerHTML = errorBannerMarkup(errorMessage(error));

@@ -48,7 +48,7 @@ r2-webdav-x/
 ├── packages/
 │ └── shared-types/ # API 类型、错误码（前后端共用）
 ├── wrangler.toml # Worker 配置（根目录供 Cloudflare Builds 使用）
-├── package.json # pnpm workspace
+├── package.json # npm workspaces
 └── README.md
 Fork 起点：把现有 src/index.ts 整文件迁入 apps/dav-worker/src/webdav/，再抽公共层 。
 
@@ -56,7 +56,7 @@ Fork 起点：把现有 src/index.ts 整文件迁入 apps/dav-worker/src/webdav/
 域名 / 路径 目标 说明
 dav.example.com/_ Worker 全部 DAV 方法 + CalDAV
 dav.example.com/api/v1/_ Worker 文件、日历与会话 JSON API
-app.example.com/api/v1/notes/_ Pages Functions 便签 CRUD
+app.example.com/api/v1/notes/\_ Pages Functions 便签 CRUD
 app.example.com/\* Pages SPA
 可选：app → dav 反代 /api Pages \_redirects 或 Worker 路由 同源免 CORS（见下）
 推荐双域名（职责最清晰）：
@@ -227,7 +227,9 @@ wrangler / 部署
 Worker
 
 bash
+
 # 在仓库根目录执行
+
 npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
 npm run deploy:worker
@@ -238,8 +240,8 @@ Pages
 
 bash
 cd apps/web
-pnpm build
-pnpm wrangler pages deploy dist --project-name r2-webdav-ui
+npm run build
+npx wrangler pages deploy dist --project-name r2-webdav-ui
 
 # 自定义域 app.example.com
 

@@ -12,7 +12,7 @@ vi.stubGlobal('document', {
 	querySelector: () => null,
 	addEventListener: () => undefined,
 });
-const { parseCalendarAiPlan } = await import('./calendarAi');
+const { calendarAiContext, parseCalendarAiPlan } = await import('./calendarAi');
 
 const event: CalendarEvent = {
 	uid: 'existing-1',
@@ -24,6 +24,26 @@ const event: CalendarEvent = {
 };
 
 describe('parseCalendarAiPlan', () => {
+	it('bounds long event descriptions within the AI context limit', () => {
+		const context = calendarAiContext(
+			Array.from({ length: 120 }, (_, index) => ({
+				...event,
+				uid: `event-${index}`,
+				title: `Event ${index}${'t'.repeat(2_000)}`,
+				description: 'd'.repeat(20_000),
+				location: 'l'.repeat(5_000),
+			})),
+			{ id: 'default', displayName: 'Calendar', color: '#000', ctag: '1' },
+		);
+		expect(context.length).toBeLessThanOrEqual(100_000);
+		const json = context.slice(context.indexOf('[', context.indexOf('Existing events JSON:')));
+		const rows = JSON.parse(json) as Array<{ title: string; description: string; location: string }>;
+		expect(rows.length).toBeGreaterThan(0);
+		expect(rows.length).toBeLessThan(120);
+		expect(rows[0]?.title.length).toBe(1_000);
+		expect(rows[0]?.description.length).toBe(4_000);
+		expect(rows[0]?.location.length).toBe(1_000);
+	});
 	it('normalizes a fenced create/update/delete plan', () => {
 		const plan = parseCalendarAiPlan(
 			'```json\n' +
@@ -97,6 +117,51 @@ describe('parseCalendarAiPlan', () => {
 				'default',
 			),
 		).toThrow(/at most 20/);
+	});
+
+	it('matches opaque UIDs exactly and rejects cross-resource ambiguity', () => {
+		const opaque = { ...event, uid: ' 第三方 UID ', resourceName: 'first.ics' };
+		expect(
+			parseCalendarAiPlan(JSON.stringify({ operations: [{ action: 'delete', uid: opaque.uid }] }), [opaque], 'default')
+				.operations[0],
+		).toMatchObject({ action: 'delete', uid: opaque.uid });
+		expect(() =>
+			parseCalendarAiPlan(
+				JSON.stringify({ operations: [{ action: 'delete', uid: opaque.uid }] }),
+				[opaque, { ...opaque, resourceName: 'second.ics' }],
+				'default',
+			),
+		).toThrow(/ambiguous/);
+	});
+
+	it('rejects event fields that the calendar API would reject', () => {
+		expect(() =>
+			parseCalendarAiPlan(
+				JSON.stringify({
+					operations: [
+						{
+							action: 'create',
+							event: {
+								title: 'x'.repeat(201),
+								start: '2026-08-10T10:00:00Z',
+								end: '2026-08-10T11:00:00Z',
+							},
+						},
+					],
+				}),
+				[event],
+				'default',
+			),
+		).toThrow(/valid title/);
+		expect(() =>
+			parseCalendarAiPlan(
+				JSON.stringify({
+					operations: [{ action: 'update', uid: event.uid, changes: { location: 'x'.repeat(501) } }],
+				}),
+				[event],
+				'default',
+			),
+		).toThrow(/location cannot exceed 500/);
 	});
 
 	it('updates the series start without stretching a recurring occurrence', () => {

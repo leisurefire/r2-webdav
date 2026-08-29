@@ -18,7 +18,10 @@ export function eventOccursOnDay(event: CalendarEvent, date: Date): boolean {
 	const start = startOfLocalDay(date).getTime();
 	const end = new Date(start);
 	end.setDate(end.getDate() + 1);
-	return Date.parse(event.start) < end.getTime() && Date.parse(event.end) > start;
+	const eventStart = Date.parse(event.start);
+	const eventEnd = Date.parse(event.end);
+	if (eventEnd === eventStart) return eventStart >= start && eventStart < end.getTime();
+	return eventStart < end.getTime() && eventEnd > start;
 }
 
 export function eventDayPosition(
@@ -54,7 +57,7 @@ export function layoutTimedEvents(events: CalendarEvent[], date: Date): TimedEve
 		.map((event) => ({
 			event,
 			start: Math.max(dayStart, Date.parse(event.start)),
-			end: Math.min(dayEnd, Date.parse(event.end)),
+			end: Math.min(dayEnd, Math.max(Date.parse(event.start) + 1, Date.parse(event.end))),
 		}))
 		.filter((entry) => entry.end > entry.start)
 		.sort((left, right) => left.start - right.start || right.end - left.end);
@@ -63,14 +66,51 @@ export function layoutTimedEvents(events: CalendarEvent[], date: Date): TimedEve
 	let groupEnd = 0;
 	const flush = () => {
 		if (!group.length) return;
-		const laneEnds: number[] = [];
+		type ActiveLane = { end: number; lane: number };
+		const active: ActiveLane[] = [];
+		const available: number[] = [];
+		const pushHeap = <T>(heap: T[], value: T, compare: (left: T, right: T) => number) => {
+			heap.push(value);
+			let index = heap.length - 1;
+			while (index > 0) {
+				const parent = (index - 1) >>> 1;
+				if (compare(heap[parent], value) <= 0) break;
+				heap[index] = heap[parent];
+				index = parent;
+			}
+			heap[index] = value;
+		};
+		const popHeap = <T>(heap: T[], compare: (left: T, right: T) => number): T | undefined => {
+			const first = heap[0];
+			const tail = heap.pop();
+			if (heap.length && tail !== undefined) {
+				let index = 0;
+				while (true) {
+					const left = index * 2 + 1;
+					if (left >= heap.length) break;
+					const right = left + 1;
+					const child = right < heap.length && compare(heap[right], heap[left]) < 0 ? right : left;
+					if (compare(heap[child], tail) >= 0) break;
+					heap[index] = heap[child];
+					index = child;
+				}
+				heap[index] = tail;
+			}
+			return first;
+		};
+		const byEnd = (left: ActiveLane, right: ActiveLane) => left.end - right.end || left.lane - right.lane;
+		const byLane = (left: number, right: number) => left - right;
+		let laneCount = 0;
 		const placed = group.map((entry) => {
-			let lane = laneEnds.findIndex((end) => end <= entry.start);
-			if (lane < 0) lane = laneEnds.length;
-			laneEnds[lane] = entry.end;
+			while (active[0]?.end <= entry.start) {
+				const released = popHeap(active, byEnd)!;
+				pushHeap(available, released.lane, byLane);
+			}
+			const lane = popHeap(available, byLane) ?? laneCount++;
+			pushHeap(active, { end: entry.end, lane }, byEnd);
 			return { entry, lane };
 		});
-		const columns = Math.max(1, laneEnds.length);
+		const columns = Math.max(1, laneCount);
 		for (const { entry, lane } of placed) {
 			const top = (entry.start - dayStart) / 60_000;
 			result.push({

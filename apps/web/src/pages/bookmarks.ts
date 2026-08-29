@@ -235,6 +235,7 @@ export function paintBookmarkView(): void {
 }
 
 export async function renderLinks(forceSync = false): Promise<void> {
+	if (pageFromPath() !== 'links') return;
 	const requestId = ++linksRenderRequest;
 	if (!document.querySelector('.links-layout')) shell('links');
 	if (forceSync || !bookmarkHub) await pullBookmarks(true);

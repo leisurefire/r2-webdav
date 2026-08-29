@@ -54,13 +54,15 @@ npx wrangler secret put PASSWORD
 npm run db:migrate -w @r2-webdav/dav-worker
 ```
 
+该命令会按文件名顺序应用全部待处理 migration；当前基线为 `0001`–`0008`。其中后续迁移除会话、便签、目录和 AI 对话 schema 外，还包含目录表重建与同级名称约束、登录限流、稳定排序索引、并发 lease、AI 限流、安全索引，以及目录父级、循环和 100 层总深度校验 trigger。不要只挑选早期文件执行。
+
 检查远端状态：
 
 ```bash
 npx wrangler d1 migrations list notes --remote --config wrangler.toml
 ```
 
-升级顺序应为：先迁移 D1，再部署 Worker，最后部署 Pages。
+升级已有部署前先创建可恢复的 D1 备份或导出；`0005` 会重建目录表，`0008` 会增加 trigger。升级顺序应为：应用全部待处理 migration，再次检查远端列表已清空，然后部署 Worker，最后部署 Pages。运行时幂等初始化和 Pages Functions 都不能替代这一步。
 
 ## Pages 配置
 
@@ -94,6 +96,14 @@ npm run deploy:web -- --project-name my-r2-webdav-ui
 在仓库根目录直接运行 `wrangler pages deploy apps/web/dist` 可能遗漏 Pages Functions，导致笔记 API 不存在。
 :::
 
+## AI 数据出站
+
+Notes 与 Calendar AI 是可选功能；启用时需在 Pages 项目中将 `API_KEY` 配置为加密 Secret。Pages Function 当前固定请求第三方上游 `https://newapi.127631.xyz/v1`。生成请求会向该服务发送用户选区、指令、相关笔记上下文（可能包括编辑上下文和近期对话）或日历请求及事件上下文，并以 Bearer 方式携带 `API_KEY`。
+
+::: warning 启用前完成隐私与密钥评估
+部署者应评估第三方的数据保留、隐私、合规和可用性边界，向用户披露数据出站行为，并使用可撤销、权限受限且不与其他系统共用的密钥。不要向 AI 功能提交密码、访问令牌等秘密。未配置 `API_KEY` 时 AI 接口保持禁用。
+:::
+
 ## 自定义域名
 
 推荐域名分配：
@@ -119,10 +129,12 @@ R2 Bucket
 └── caldav/default/calendars/{calendarId}/   # 元数据与 .ics
 
 D1
-├── sessions
-├── notes
-├── note_folders
-└── note_ai_chats
+├── r2_webdav_sessions
+├── r2_webdav_notes                    # 包含 ai_chats 字段
+├── r2_webdav_note_folders
+├── r2_webdav_login_attempts
+├── r2_webdav_metadata_leases
+└── r2_webdav_ai_rate_limits
 ```
 
 Worker 会在第一次认证请求时懒创建文件根集合与默认日历。

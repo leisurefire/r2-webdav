@@ -9,7 +9,10 @@ const LOGIN_ATTEMPT_TABLE = 'r2_webdav_login_attempts';
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_BLOCK_MS = 15 * 60_000;
 const MAX_LOGIN_FAILURES = 5;
-let schemaInitialized = false;
+const MAX_SESSIONS_PER_USER = 100;
+const MAX_NOTE_FOLDER_DEPTH = 100;
+const databaseInitializations = new WeakMap<D1Database, Promise<void>>();
+const loginCleanupTimes = new WeakMap<D1Database, number>();
 
 export class DatabaseSetupError extends Error {}
 
@@ -56,7 +59,17 @@ async function hashToken(token: string): Promise<string> {
 
 export async function ensureDatabase(env: Env): Promise<void> {
 	if (!env.NOTES_DB) throw new DatabaseSetupError('D1 binding NOTES_DB is missing');
-	if (schemaInitialized) return;
+	const existing = databaseInitializations.get(env.NOTES_DB);
+	if (existing) return existing;
+	const initialization = initializeDatabase(env).catch((error) => {
+		databaseInitializations.delete(env.NOTES_DB);
+		throw error;
+	});
+	databaseInitializations.set(env.NOTES_DB, initialization);
+	return initialization;
+}
+
+async function initializeDatabase(env: Env): Promise<void> {
 	try {
 		await env.NOTES_DB.batch([
 			env.NOTES_DB.prepare(`CREATE TABLE IF NOT EXISTS ${SESSION_TABLE} (
@@ -83,6 +96,18 @@ export async function ensureDatabase(env: Env): Promise<void> {
 				blocked_until TEXT,
 				updated_at TEXT NOT NULL
 			)`),
+			env.NOTES_DB.prepare(
+				`CREATE INDEX IF NOT EXISTS r2_webdav_login_attempts_updated ON ${LOGIN_ATTEMPT_TABLE}(updated_at)`,
+			),
+			env.NOTES_DB.prepare(`CREATE TABLE IF NOT EXISTS r2_webdav_ai_rate_limits (
+				key_hash TEXT PRIMARY KEY,
+				window_started_at INTEGER NOT NULL,
+				requests INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL
+			)`),
+			env.NOTES_DB.prepare(
+				'CREATE INDEX IF NOT EXISTS r2_webdav_ai_rate_limits_updated ON r2_webdav_ai_rate_limits(updated_at)',
+			),
 			env.NOTES_DB.prepare(`CREATE TABLE IF NOT EXISTS r2_webdav_notes (
 				id TEXT PRIMARY KEY,
 				user_id TEXT NOT NULL,
@@ -130,12 +155,72 @@ export async function ensureDatabase(env: Env): Promise<void> {
 			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_folder_order ON r2_webdav_notes(user_id, folder_id, is_archived, is_pinned DESC, updated_at DESC)',
 		).run();
 		await env.NOTES_DB.prepare(
+			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_user_order_stable ON r2_webdav_notes(user_id, is_archived, is_pinned DESC, updated_at DESC, id DESC)',
+		).run();
+		await env.NOTES_DB.prepare(
+			'CREATE INDEX IF NOT EXISTS r2_webdav_notes_folder_order_stable ON r2_webdav_notes(user_id, folder_id, is_archived, is_pinned DESC, updated_at DESC, id DESC)',
+		).run();
+		await env.NOTES_DB.prepare(
 			'CREATE INDEX IF NOT EXISTS r2_webdav_note_folders_parent ON r2_webdav_note_folders(user_id, parent_id, name COLLATE NOCASE)',
 		).run();
 		await env.NOTES_DB.prepare(
 			"CREATE UNIQUE INDEX IF NOT EXISTS r2_webdav_note_folders_sibling_name ON r2_webdav_note_folders(user_id, COALESCE(parent_id, ''), name COLLATE NOCASE)",
 		).run();
-		schemaInitialized = true;
+		await env.NOTES_DB.batch([
+			env.NOTES_DB.prepare(`CREATE TRIGGER IF NOT EXISTS r2_webdav_folder_parent_insert
+				BEFORE INSERT ON r2_webdav_note_folders BEGIN
+					SELECT RAISE(ABORT, 'invalid folder parent') WHERE NEW.parent_id IS NOT NULL AND NOT EXISTS (
+						SELECT 1 FROM r2_webdav_note_folders WHERE id = NEW.parent_id AND user_id = NEW.user_id
+					);
+					SELECT RAISE(ABORT, 'folder depth limit') WHERE (
+						WITH RECURSIVE ancestors(id, parent_id, depth) AS (
+							SELECT id, parent_id, 1 FROM r2_webdav_note_folders
+							WHERE id = NEW.parent_id AND user_id = NEW.user_id
+							UNION ALL
+							SELECT folder.id, folder.parent_id, ancestors.depth + 1
+							FROM r2_webdav_note_folders folder JOIN ancestors ON folder.id = ancestors.parent_id
+							WHERE folder.user_id = NEW.user_id AND ancestors.depth <= ${MAX_NOTE_FOLDER_DEPTH}
+						)
+						SELECT COALESCE(MAX(depth), 0) + 1 FROM ancestors
+					) > ${MAX_NOTE_FOLDER_DEPTH};
+				END`),
+			env.NOTES_DB.prepare(`CREATE TRIGGER IF NOT EXISTS r2_webdav_folder_parent_update
+				BEFORE UPDATE OF parent_id, user_id ON r2_webdav_note_folders BEGIN
+					SELECT RAISE(ABORT, 'invalid folder parent') WHERE NEW.parent_id IS NOT NULL AND NOT EXISTS (
+						SELECT 1 FROM r2_webdav_note_folders WHERE id = NEW.parent_id AND user_id = NEW.user_id
+					);
+					SELECT RAISE(ABORT, 'folder cycle') WHERE NEW.parent_id IS NOT NULL AND EXISTS (
+						WITH RECURSIVE ancestors(id, parent_id) AS (
+							SELECT id, parent_id FROM r2_webdav_note_folders
+							WHERE id = NEW.parent_id AND user_id = NEW.user_id
+							UNION
+							SELECT folder.id, folder.parent_id FROM r2_webdav_note_folders folder
+							JOIN ancestors ON folder.id = ancestors.parent_id WHERE folder.user_id = NEW.user_id
+						)
+						SELECT 1 FROM ancestors WHERE id = NEW.id
+					);
+					SELECT RAISE(ABORT, 'folder depth limit') WHERE (
+						WITH RECURSIVE
+						ancestors(id, parent_id, depth) AS (
+							SELECT id, parent_id, 1 FROM r2_webdav_note_folders
+							WHERE id = NEW.parent_id AND user_id = NEW.user_id
+							UNION ALL
+							SELECT folder.id, folder.parent_id, ancestors.depth + 1
+							FROM r2_webdav_note_folders folder JOIN ancestors ON folder.id = ancestors.parent_id
+							WHERE folder.user_id = NEW.user_id AND ancestors.depth <= ${MAX_NOTE_FOLDER_DEPTH}
+						),
+						descendants(id, depth) AS (
+							SELECT NEW.id, 1
+							UNION ALL
+							SELECT folder.id, descendants.depth + 1
+							FROM r2_webdav_note_folders folder JOIN descendants ON folder.parent_id = descendants.id
+							WHERE folder.user_id = NEW.user_id AND descendants.depth <= ${MAX_NOTE_FOLDER_DEPTH}
+						)
+						SELECT COALESCE((SELECT MAX(depth) FROM ancestors), 0) +
+						       COALESCE((SELECT MAX(depth) FROM descendants), 1)
+					) > ${MAX_NOTE_FOLDER_DEPTH};
+				END`),
+		]);
 	} catch (error) {
 		throw new DatabaseSetupError(error instanceof Error ? error.message : 'D1 schema initialization failed');
 	}
@@ -146,23 +231,55 @@ async function loginAttemptKey(request: Request): Promise<string> {
 	return hashToken(`login:${address.slice(0, 100)}`);
 }
 
-export async function loginRetryAfter(request: Request, env: Env): Promise<number> {
+async function maybePruneLoginAttempts(env: Env): Promise<void> {
+	const now = Date.now();
+	if (now - (loginCleanupTimes.get(env.NOTES_DB) ?? 0) < 5 * 60_000) return;
+	loginCleanupTimes.set(env.NOTES_DB, now);
+	const cutoff = new Date(now - 24 * 60 * 60_000).toISOString();
+	try {
+		await env.NOTES_DB.prepare(
+			`DELETE FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash IN (
+				SELECT key_hash FROM ${LOGIN_ATTEMPT_TABLE} WHERE updated_at <= ? ORDER BY updated_at LIMIT 100
+			)`,
+		)
+			.bind(cutoff)
+			.run();
+	} catch (error) {
+		// Cleanup is opportunistic and must not disable authentication.
+		console.error('Login-attempt cleanup failed', error);
+	}
+}
+
+interface LoginAttemptState {
+	retryAfter: number;
+	hasFailures: boolean;
+}
+
+async function loginAttemptState(request: Request, env: Env): Promise<LoginAttemptState> {
 	await ensureDatabase(env);
+	await maybePruneLoginAttempts(env);
 	const key = await loginAttemptKey(request);
 	const row = await env.NOTES_DB.prepare(
 		`SELECT window_started_at, blocked_until FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`,
 	)
 		.bind(key)
 		.first<{ window_started_at: string; blocked_until: string | null }>();
-	if (!row) return 0;
+	if (!row) return { retryAfter: 0, hasFailures: false };
 	const now = Date.now();
 	const blockedUntil = row.blocked_until ? Date.parse(row.blocked_until) : Number.NaN;
-	if (Number.isFinite(blockedUntil) && blockedUntil > now) return Math.max(1, Math.ceil((blockedUntil - now) / 1_000));
+	if (Number.isFinite(blockedUntil) && blockedUntil > now) {
+		return { retryAfter: Math.max(1, Math.ceil((blockedUntil - now) / 1_000)), hasFailures: true };
+	}
 	const windowStarted = Date.parse(row.window_started_at);
 	if (!Number.isFinite(windowStarted) || now - windowStarted >= LOGIN_WINDOW_MS) {
 		await env.NOTES_DB.prepare(`DELETE FROM ${LOGIN_ATTEMPT_TABLE} WHERE key_hash = ?`).bind(key).run();
+		return { retryAfter: 0, hasFailures: false };
 	}
-	return 0;
+	return { retryAfter: 0, hasFailures: true };
+}
+
+export async function loginRetryAfter(request: Request, env: Env): Promise<number> {
+	return (await loginAttemptState(request, env)).retryAfter;
 }
 
 export async function recordLoginFailure(request: Request, env: Env): Promise<number> {
@@ -206,8 +323,8 @@ export async function clearLoginFailures(request: Request, env: Env): Promise<vo
 function deviceDetails(
 	request: Request,
 ): Omit<DeviceSession, 'id' | 'createdAt' | 'lastSeenAt' | 'expiresAt' | 'current'> {
-	const userAgent = request.headers.get('User-Agent') ?? '';
-	const platformHeader = request.headers.get('Sec-CH-UA-Platform')?.replaceAll('"', '');
+	const userAgent = (request.headers.get('User-Agent') ?? '').slice(0, 512);
+	const platformHeader = request.headers.get('Sec-CH-UA-Platform')?.replaceAll('"', '').trim().slice(0, 100);
 	const platform =
 		platformHeader ||
 		(/Windows/i.test(userAgent)
@@ -238,11 +355,11 @@ function deviceDetails(
 				? 'desktop'
 				: 'unknown';
 	return {
-		name: `${browser} on ${platform}`,
+		name: `${browser} on ${platform}`.slice(0, 220),
 		browser,
 		platform,
 		type,
-		ip: request.headers.get('CF-Connecting-IP') ?? undefined,
+		ip: request.headers.get('CF-Connecting-IP')?.slice(0, 100) || undefined,
 	};
 }
 
@@ -259,26 +376,36 @@ export async function createSession(request: Request, env: Env): Promise<Session
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000).toISOString();
 	const device = deviceDetails(request);
-	await env.NOTES_DB.prepare(
+	const insert = env.NOTES_DB.prepare(
 		`INSERT INTO ${SESSION_TABLE}
 			(id, user_id, token_hash, device_name, browser, platform, device_type, ip, user_agent, created_at, last_seen_at, expires_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-	)
-		.bind(
-			id,
-			DEFAULT_USER,
-			await hashToken(token),
-			device.name,
-			device.browser,
-			device.platform,
-			device.type,
-			device.ip ?? null,
-			request.headers.get('User-Agent')?.slice(0, 512) ?? null,
-			now.toISOString(),
-			now.toISOString(),
-			expiresAt,
-		)
-		.run();
+	).bind(
+		id,
+		DEFAULT_USER,
+		await hashToken(token),
+		device.name,
+		device.browser,
+		device.platform,
+		device.type,
+		device.ip ?? null,
+		request.headers.get('User-Agent')?.slice(0, 512) ?? null,
+		now.toISOString(),
+		now.toISOString(),
+		expiresAt,
+	);
+	// Prune after insertion so concurrent logins converge on the bound and the
+	// newly-created session is always retained. D1 batch executes transactionally.
+	const prune = env.NOTES_DB.prepare(
+		`DELETE FROM ${SESSION_TABLE}
+		 WHERE user_id = ? AND id != ? AND (
+			expires_at <= ? OR id NOT IN (
+			SELECT id FROM ${SESSION_TABLE} WHERE user_id = ? AND id != ? AND expires_at > ?
+			ORDER BY last_seen_at DESC, created_at DESC, id DESC LIMIT ?
+			)
+		 )`,
+	).bind(DEFAULT_USER, id, now.toISOString(), DEFAULT_USER, id, now.toISOString(), MAX_SESSIONS_PER_USER - 1);
+	await env.NOTES_DB.batch([insert, prune]);
 	return { id, token, userId: DEFAULT_USER, expiresAt, refreshed: true };
 }
 
@@ -322,7 +449,7 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 		await env.NOTES_DB.prepare(
 			`UPDATE ${SESSION_TABLE} SET last_seen_at = ?, expires_at = ?, ip = COALESCE(?, ip) WHERE id = ?`,
 		)
-			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP'), row.id)
+			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP')?.slice(0, 100) ?? null, row.id)
 			.run();
 	}
 	return { id: row.id, token, userId: row.user_id, expiresAt, refreshed };
@@ -342,9 +469,9 @@ export async function listSessions(env: Env, currentId: string, userId = DEFAULT
 	await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE expires_at <= ?`).bind(new Date().toISOString()).run();
 	const result = await env.NOTES_DB.prepare(
 		`SELECT id, user_id, device_name, browser, platform, device_type, ip, created_at, last_seen_at, expires_at
-			FROM ${SESSION_TABLE} WHERE user_id = ? ORDER BY last_seen_at DESC`,
+			FROM ${SESSION_TABLE} WHERE user_id = ? ORDER BY last_seen_at DESC LIMIT ?`,
 	)
-		.bind(userId)
+		.bind(userId, MAX_SESSIONS_PER_USER)
 		.all<SessionRow>();
 	return result.results.map((row) => ({
 		id: row.id,
@@ -378,7 +505,7 @@ export function verifyCredentials(username: string, password: string, env: Env):
 }
 
 export function verifyBasic(header: string | null, env: Env): boolean {
-	if (!header?.startsWith('Basic ')) return false;
+	if (!header?.startsWith('Basic ') || header.length > 4_096) return false;
 	try {
 		const decoded = atob(header.slice(6));
 		const split = decoded.indexOf(':');
@@ -388,6 +515,26 @@ export function verifyBasic(header: string | null, env: Env): boolean {
 	}
 }
 
-export async function isDavAuthorized(request: Request, env: Env): Promise<boolean> {
-	return verifyBasic(request.headers.get('Authorization'), env) || (await authorizeSession(request, env)) !== null;
+export interface DavAuthorization {
+	authorized: boolean;
+	retryAfter: number;
+}
+
+export async function authorizeDav(request: Request, env: Env): Promise<DavAuthorization> {
+	const authorization = request.headers.get('Authorization');
+	if (authorization?.startsWith('Basic ')) {
+		// Check the IP-level block before credentials. Otherwise an attacker that
+		// guesses correctly on the threshold request bypasses the enforced delay.
+		const attempt = await loginAttemptState(request, env);
+		if (attempt.retryAfter > 0) return { authorized: false, retryAfter: attempt.retryAfter };
+		if (verifyBasic(authorization, env)) {
+			if (attempt.hasFailures) await clearLoginFailures(request, env);
+			return { authorized: true, retryAfter: 0 };
+		}
+		return { authorized: false, retryAfter: await recordLoginFailure(request, env) };
+	}
+	if ((await authorizeSession(request, env)) !== null) return { authorized: true, retryAfter: 0 };
+	// Anonymous probes and malformed Bearer tokens must not consume the Basic
+	// credential budget. Record only an actual failed Basic authentication.
+	return { authorized: false, retryAfter: 0 };
 }

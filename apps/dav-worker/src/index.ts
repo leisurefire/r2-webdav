@@ -1,8 +1,8 @@
 import type { Env } from './env';
 import { handleApi } from './api';
-import { authorizeSession, isDavAuthorized, sessionCookie, type SessionContext } from './auth';
+import { authorizeDav, authorizeSession, sessionCookie, type SessionContext } from './auth';
 import { handleCalDav } from './caldav';
-import { jsonError } from './shared/http';
+import { cancelBody, jsonError } from './shared/http';
 import { ensureStorage } from './shared/storage';
 import { handleWebDav } from './webdav';
 
@@ -25,26 +25,67 @@ const METHODS = [
 	'UNLOCK',
 ];
 
+let cachedCorsValue: string | undefined;
+let cachedCorsOrigins = new Set<string>();
+
+function configuredCorsOrigins(env: Env): ReadonlySet<string> {
+	const configured = env.CORS_ORIGIN ?? '';
+	if (configured === cachedCorsValue) return cachedCorsOrigins;
+	const origins = new Set<string>();
+	for (const rawValue of configured.split(',')) {
+		const value = rawValue.trim();
+		if (!value || value === '*' || value === 'null') continue;
+		try {
+			const url = new URL(value);
+			const localHttp =
+				url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
+			if (
+				(url.protocol !== 'https:' && !localHttp) ||
+				url.username ||
+				url.password ||
+				url.pathname !== '/' ||
+				url.search ||
+				url.hash
+			)
+				continue;
+			origins.add(url.origin);
+		} catch {
+			// Ignore unsafe or malformed deployment configuration entries.
+		}
+	}
+	cachedCorsValue = configured;
+	cachedCorsOrigins = origins;
+	return origins;
+}
+
+function requestOrigin(request: Request): string | null {
+	const value = request.headers.get('Origin');
+	if (!value || value === 'null') return null;
+	try {
+		const url = new URL(value);
+		return url.origin === value ? url.origin : null;
+	} catch {
+		return null;
+	}
+}
+
 function applyCors(request: Request, response: Response, env: Env): Response {
 	const headers = new Headers(response.headers);
-	const origin = request.headers.get('Origin');
-	const allowed = (env.CORS_ORIGIN ?? '')
-		.split(',')
-		.map((value) => value.trim())
-		.filter(Boolean);
-	if (origin) headers.append('Vary', 'Origin');
-	if (origin && allowed.includes(origin)) {
+	const rawOrigin = request.headers.get('Origin');
+	const origin = requestOrigin(request);
+	if (rawOrigin) headers.append('Vary', 'Origin');
+	if (origin && configuredCorsOrigins(env).has(origin)) {
 		headers.set('Access-Control-Allow-Origin', origin);
 		headers.set('Access-Control-Allow-Credentials', 'true');
 	}
 	headers.set('Access-Control-Allow-Methods', METHODS.join(', '));
 	headers.set(
 		'Access-Control-Allow-Headers',
-		'Authorization, Content-Type, Depth, Overwrite, Destination, Range, If, Lock-Token, Timeout, If-Match, If-None-Match',
+		'Authorization, Content-Type, Depth, Overwrite, Destination, Range, If, Lock-Token, Timeout, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since',
 	);
 	headers.set(
 		'Access-Control-Expose-Headers',
-		'Content-Type, Content-Length, DAV, ETag, Last-Modified, Location, Content-Range, Lock-Token, Allow',
+		'Content-Type, Content-Length, DAV, ETag, Last-Modified, Location, Content-Range, Lock-Token, Allow, Retry-After',
 	);
 	// Keep preflight caching short enough that newly added API methods roll out promptly.
 	headers.set('Access-Control-Max-Age', '600');
@@ -62,22 +103,22 @@ function isCookieMutationAllowed(request: Request, env: Env): boolean {
 	)
 		return true;
 	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
-	const origin = request.headers.get('Origin');
+	const origin = requestOrigin(request);
 	if (!origin) return false;
-	const allowed = new Set([
-		new URL(request.url).origin,
-		...(env.CORS_ORIGIN ?? '')
-			.split(',')
-			.map((value) => value.trim())
-			.filter(Boolean),
-	]);
+	const allowed = new Set([new URL(request.url).origin, ...configuredCorsOrigins(env)]);
 	return allowed.has(origin);
 }
 
-function unauthorized(api: boolean): Response {
+function unauthorized(api: boolean, retryAfter = 0): Response {
 	return api
 		? jsonError('UNAUTHORIZED', 'Authentication required', 401)
-		: new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Basic realm="r2-webdav"' } });
+		: new Response(retryAfter > 0 ? 'Too Many Authentication Attempts' : 'Unauthorized', {
+				status: retryAfter > 0 ? 429 : 401,
+				headers: {
+					'WWW-Authenticate': 'Basic realm="r2-webdav"',
+					...(retryAfter > 0 ? { 'Retry-After': String(retryAfter) } : {}),
+				},
+			});
 }
 
 export default {
@@ -88,15 +129,19 @@ export default {
 		const isHealth = url.pathname === '/api/v1/health';
 
 		if (request.method === 'OPTIONS') {
-			if (isApi) return applyCors(request, new Response(null, { status: 204 }), env);
+			if (isApi) {
+				await cancelBody(request.body);
+				return applyCors(request, new Response(null, { status: 204 }), env);
+			}
 			if (url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav') {
 				return applyCors(request, await handleCalDav(request, env), env);
 			}
-			return applyCors(request, await handleWebDav(request, env.bucket), env);
+			return applyCors(request, await handleWebDav(request, env.bucket, env.NOTES_DB), env);
 		}
 
 		if (isApi) {
 			if (!isCookieMutationAllowed(request, env)) {
+				await cancelBody(request.body);
 				return applyCors(request, jsonError('FORBIDDEN', 'Request origin is not allowed', 403), env);
 			}
 			let session: SessionContext | null = null;
@@ -105,6 +150,7 @@ export default {
 					session = await authorizeSession(request, env);
 				} catch (error) {
 					console.error('Session validation failed', error);
+					await cancelBody(request.body);
 					return applyCors(
 						request,
 						jsonError('INTERNAL_ERROR', 'Session validation failed. Please sign in again.', 500),
@@ -113,6 +159,7 @@ export default {
 				}
 			}
 			if (!isLogin && !isHealth && url.pathname !== '/api/v1/auth/logout' && !session) {
+				await cancelBody(request.body);
 				return applyCors(request, unauthorized(true), env);
 			}
 			if (!isLogin && !isHealth) await ensureStorage(env.bucket);
@@ -129,12 +176,23 @@ export default {
 			return applyCors(request, response, env);
 		}
 
-		if (!(await isDavAuthorized(request, env))) return applyCors(request, unauthorized(false), env);
+		let davAuthorization;
+		try {
+			davAuthorization = await authorizeDav(request, env);
+		} catch (error) {
+			console.error('DAV authentication failed', error);
+			await cancelBody(request.body);
+			return applyCors(request, new Response('Authentication service unavailable', { status: 503 }), env);
+		}
+		if (!davAuthorization.authorized) {
+			await cancelBody(request.body);
+			return applyCors(request, unauthorized(false, davAuthorization.retryAfter), env);
+		}
 		await ensureStorage(env.bucket);
 		const response =
 			url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav'
 				? await handleCalDav(request, env)
-				: await handleWebDav(request, env.bucket);
+				: await handleWebDav(request, env.bucket, env.NOTES_DB);
 		return applyCors(request, response, env);
 	},
 };

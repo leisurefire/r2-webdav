@@ -9,7 +9,7 @@ import type {
 	NoteFolder,
 	NotePage,
 } from '@r2-webdav/shared-types';
-import { isSessionToken } from '@r2-webdav/shared-types';
+import { isSessionToken, readJsonBody } from '@r2-webdav/shared-types';
 import {
 	BACKEND_SESSION_TOKEN_KEY,
 	isTestAccountUsername,
@@ -17,6 +17,7 @@ import {
 	localTestApi,
 	loginTestAccount,
 	logoutTestAccount,
+	TEST_ACCOUNT_PASSWORD,
 	TEST_SESSION_KEY,
 } from './localTestAccount';
 import {
@@ -27,6 +28,7 @@ import {
 	tryRemoveLocalStorage,
 	trySetLocalStorage,
 } from '../utils/storage';
+import { noteMutationRequestFits, type NoteMutationRequest } from '../notes/validation';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -43,6 +45,32 @@ let transientSessionToken: string | null = null;
 const SESSION_STARTED_EVENT = 'truespace:session-started';
 const SESSION_ENDED_EVENT = 'truespace:session-ended';
 const SESSION_CHANNEL_NAME = 'truespace-session-v1';
+const SESSION_SOURCE_ID = crypto.randomUUID();
+let accountSessionGeneration = 0;
+const accountSessionRequestControllers = new Set<AbortController>();
+
+function advanceSessionGeneration(): void {
+	accountSessionGeneration += 1;
+	for (const controller of accountSessionRequestControllers) controller.abort();
+	accountSessionRequestControllers.clear();
+}
+
+function sessionRequestController(external: AbortSignal | undefined, timeoutMs: number) {
+	const controller = new AbortController();
+	accountSessionRequestControllers.add(controller);
+	const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+	const abort = () => controller.abort();
+	if (external?.aborted) controller.abort();
+	else external?.addEventListener('abort', abort, { once: true });
+	return {
+		signal: controller.signal,
+		cleanup: () => {
+			window.clearTimeout(timeout);
+			external?.removeEventListener('abort', abort);
+			accountSessionRequestControllers.delete(controller);
+		},
+	};
+}
 
 function currentSessionToken(): string | null {
 	const stored = tryGetLocalStorage(TOKEN_KEY);
@@ -69,7 +97,7 @@ function broadcastSessionLifecycle(type: SessionLifecycleType): void {
 	try {
 		if (typeof BroadcastChannel === 'undefined') return;
 		const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
-		channel.postMessage({ type });
+		channel.postMessage({ type, sourceId: SESSION_SOURCE_ID });
 		channel.close();
 	} catch {
 		// Other tabs will still observe localStorage credential changes when available.
@@ -85,19 +113,31 @@ export function listenForSessionLifecycle(listener: SessionLifecycleListener): (
 	if (typeof window === 'undefined') return () => {};
 	const onLocalStart = () => listener.started?.();
 	const onLocalEnd = () => listener.ended?.();
+	let lastRemoteLifecycle: { type: SessionLifecycleType; at: number } | null = null;
+	const deliverRemoteLifecycle = (type: SessionLifecycleType) => {
+		const timestamp = Date.now();
+		// One remote credential change can surface as two storage keys plus a
+		// BroadcastChannel message. They describe the same final session state.
+		if (lastRemoteLifecycle?.type === type && timestamp - lastRemoteLifecycle.at < 250) return;
+		lastRemoteLifecycle = { type, at: timestamp };
+		advanceSessionGeneration();
+		if (type === 'login') listener.started?.();
+		else listener.ended?.();
+	};
 	const onStorage = (event: StorageEvent) => {
 		if (event.key !== TOKEN_KEY && event.key !== TEST_SESSION_KEY) return;
-		if (event.newValue === null && event.oldValue !== null) listener.ended?.();
-		else if (event.newValue !== null && event.newValue !== event.oldValue) listener.started?.();
+		if (event.newValue === null && event.oldValue !== null) deliverRemoteLifecycle('logout');
+		else if (event.newValue !== null && event.newValue !== event.oldValue) deliverRemoteLifecycle('login');
 	};
 	let channel: BroadcastChannel | null = null;
 	try {
 		if (typeof BroadcastChannel !== 'undefined') {
 			channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
 			channel.addEventListener('message', (event) => {
-				const type = (event.data as { type?: unknown } | null)?.type;
-				if (type === 'login') listener.started?.();
-				else if (type === 'logout') listener.ended?.();
+				const message = event.data as { type?: unknown; sourceId?: unknown } | null;
+				if (message?.sourceId === SESSION_SOURCE_ID) return;
+				const type = message?.type;
+				if (type === 'login' || type === 'logout') deliverRemoteLifecycle(type);
 			});
 		}
 	} catch {
@@ -118,11 +158,17 @@ export function listenForSessionEnd(listener: () => void): () => void {
 	return listenForSessionLifecycle({ ended: listener });
 }
 
-async function endLocalSession(): Promise<void> {
+async function endLocalSession(expectedGeneration?: number): Promise<void> {
+	if (expectedGeneration !== undefined && expectedGeneration !== accountSessionGeneration) return;
+	advanceSessionGeneration();
 	logoutTestAccount();
 	clearSessionToken();
 	await clearAccountLocalData();
 	broadcastSessionLifecycle('logout');
+}
+
+async function handleUnauthorizedResponse(response: Response, requestGeneration: number): Promise<void> {
+	if (response.status === 401) await endLocalSession(requestGeneration);
 }
 
 export class ApiError extends Error {
@@ -135,12 +181,36 @@ export class ApiError extends Error {
 	}
 }
 
+function assertCurrentSession(generation: number): void {
+	if (generation !== accountSessionGeneration)
+		throw new ApiError('Request was cancelled because the session changed', 0, 'NETWORK_ERROR');
+}
+
+export const MAX_API_JSON_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+export async function readBoundedJsonResponse<T>(
+	response: Response,
+	maxBytes = MAX_API_JSON_RESPONSE_BYTES,
+): Promise<T> {
+	const result = await readJsonBody(response, maxBytes);
+	if (!result.ok) {
+		throw new ApiError(
+			result.tooLarge ? 'The server response exceeds the browser safety limit' : 'The server returned invalid JSON',
+			502,
+			'INTERNAL_ERROR',
+		);
+	}
+	return result.value as T;
+}
+
 export type AiModel = 'deepseek-v4-flash' | 'deepseek-v4-pro' | 'kimi-k3';
 export type AiAction = 'generate' | 'summarize' | 'polish' | 'rewrite' | 'chat' | 'calendar';
 
 export const AI_MODEL_FALLBACK: AiModel[] = ['deepseek-v4-flash', 'deepseek-v4-pro', 'kimi-k3'];
 const AI_MODELS_KEY = 'r2_ai_models';
 const AI_MODEL_ACTION_PREFIX = 'r2_ai_model_';
+export const MAX_STORED_AI_MODELS = 500;
+export const MAX_AI_MODELS_STORAGE_CHARACTERS = 128 * 1024;
 
 export function aiModelProvider(model: string): string {
 	const value = model.trim().toLowerCase();
@@ -181,30 +251,38 @@ export function availableAiModels(): string[] {
 	try {
 		const raw = tryGetLocalStorage(AI_MODELS_KEY);
 		if (raw === null) return [...AI_MODEL_FALLBACK];
+		if (raw.length > MAX_AI_MODELS_STORAGE_CHARACTERS) {
+			tryRemoveLocalStorage(AI_MODELS_KEY);
+			return [...AI_MODEL_FALLBACK];
+		}
 		const stored = JSON.parse(raw) as unknown;
+		if (!Array.isArray(stored) || stored.length > MAX_STORED_AI_MODELS) {
+			tryRemoveLocalStorage(AI_MODELS_KEY);
+			return [...AI_MODEL_FALLBACK];
+		}
 		const models = Array.isArray(stored)
 			? stored
-					.slice(0, 500)
+					.slice(0, MAX_STORED_AI_MODELS)
 					.filter(
 						(item): item is string =>
 							typeof item === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(item.trim()),
 					)
 			: [];
-		return groupAiModelsByProvider(Array.isArray(stored) ? models : [...AI_MODEL_FALLBACK]);
+		return groupAiModelsByProvider(models);
 	} catch {
+		tryRemoveLocalStorage(AI_MODELS_KEY);
 		return [...AI_MODEL_FALLBACK];
 	}
 }
 
 export function saveAvailableAiModels(models: string[]): void {
-	trySetLocalStorage(
-		AI_MODELS_KEY,
-		JSON.stringify(
-			groupAiModelsByProvider(models)
-				.filter((model) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model))
-				.slice(0, 500),
-		),
+	const serialized = JSON.stringify(
+		groupAiModelsByProvider(models)
+			.filter((model) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model))
+			.slice(0, MAX_STORED_AI_MODELS),
 	);
+	if (serialized.length <= MAX_AI_MODELS_STORAGE_CHARACTERS) trySetLocalStorage(AI_MODELS_KEY, serialized);
+	else tryRemoveLocalStorage(AI_MODELS_KEY);
 }
 
 export function aiModelForAction(action: AiAction): string {
@@ -247,6 +325,24 @@ export interface AiRequest {
 	contextKey?: string;
 	contextLabel?: string;
 	thinking?: string;
+}
+
+export const MAX_AI_TEXT_CHARACTERS = 120_000;
+export const MAX_AI_CONTEXT_CHARACTERS = 100_000;
+export const MAX_AI_REQUEST_BYTES = 384 * 1024;
+
+export function serializeAiRequest(request: AiRequest): string {
+	if (request.text.length > MAX_AI_TEXT_CHARACTERS)
+		throw new ApiError(`AI input exceeds the ${MAX_AI_TEXT_CHARACTERS}-character limit`, 413, 'PAYLOAD_TOO_LARGE');
+	if (
+		(request.context?.length ?? 0) > MAX_AI_CONTEXT_CHARACTERS ||
+		(request.editableContext?.length ?? 0) > MAX_AI_CONTEXT_CHARACTERS
+	)
+		throw new ApiError(`AI context exceeds the ${MAX_AI_CONTEXT_CHARACTERS}-character limit`, 413, 'PAYLOAD_TOO_LARGE');
+	const serialized = JSON.stringify(request);
+	if (new TextEncoder().encode(serialized).byteLength > MAX_AI_REQUEST_BYTES)
+		throw new ApiError('AI request exceeds the safe request-size limit', 413, 'PAYLOAD_TOO_LARGE');
+	return serialized;
 }
 
 export interface NoteChatMessage {
@@ -308,55 +404,57 @@ export function responseRetryDelay(headers: Headers, fallbackMs: number, now = D
 	return Math.max(0, Math.min(10_000, Math.round(delay)));
 }
 
+function abortableDelay(delayMs: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) return Promise.reject(new ApiError('Request was cancelled', 0, 'NETWORK_ERROR'));
+	return new Promise((resolve, reject) => {
+		const done = () => {
+			signal?.removeEventListener('abort', abort);
+			resolve();
+		};
+		const timeout = window.setTimeout(done, delayMs);
+		const abort = () => {
+			window.clearTimeout(timeout);
+			signal?.removeEventListener('abort', abort);
+			reject(new ApiError('Request was cancelled', 0, 'NETWORK_ERROR'));
+		};
+		signal?.addEventListener('abort', abort, { once: true });
+	});
+}
+
 async function requestFrom<T>(base: string, path: string, init: RequestInit = {}): Promise<T> {
 	if (isTestSession()) throw new ApiError('The local test account cannot access the backend server.', 403, 'FORBIDDEN');
 	const method = (init.method ?? 'GET').toUpperCase();
 	const retryable = method === 'GET' || method === 'HEAD';
 	const attempts = retryable ? 3 : 1;
+	const requestGeneration = accountSessionGeneration;
+	const requestHeaders = authHeaders(init.headers);
 	let lastError: unknown;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
+		assertCurrentSession(requestGeneration);
 		let retryDelay = 350 * (attempt + 1);
+		const request = sessionRequestController(init.signal ?? undefined, 25_000);
 		try {
-			const controller = new AbortController();
-			const timeout = window.setTimeout(() => controller.abort(), 25_000);
-			const onExternalAbort = () => controller.abort();
-			if (init.signal) {
-				if (init.signal.aborted) controller.abort();
-				else init.signal.addEventListener('abort', onExternalAbort, { once: true });
-			}
-			let response: Response;
-			try {
-				response = await fetch(`${base}/api/v1${path}`, {
-					...init,
-					headers: authHeaders(init.headers),
-					credentials: 'include',
-					signal: controller.signal,
-				});
-			} finally {
-				window.clearTimeout(timeout);
-				init.signal?.removeEventListener('abort', onExternalAbort);
-			}
+			const response = await fetch(`${base}/api/v1${path}`, {
+				...init,
+				headers: requestHeaders,
+				credentials: 'include',
+				signal: request.signal,
+			});
+			assertCurrentSession(requestGeneration);
 			retryDelay = responseRetryDelay(response.headers, retryDelay);
-			let payload: ApiResponse<T> | null = null;
-			try {
-				payload = (await response.json()) as ApiResponse<T>;
-			} catch {
-				throw new ApiError(
-					response.status >= 500
-						? `TrueSpace is temporarily unavailable (${response.status}). Please try again shortly.`
-						: response.statusText || 'Request failed',
-					response.status,
-				);
-			}
+			const payload = await readBoundedJsonResponse<ApiResponse<T>>(response);
+			assertCurrentSession(requestGeneration);
 			if (!response.ok || !payload.ok) {
 				const error = payload.ok ? null : payload.error;
-				if (response.status === 401 && path !== '/auth/login') await endLocalSession();
+				if (response.status === 401 && path !== '/auth/login') await endLocalSession(requestGeneration);
 				throw new ApiError(error?.message ?? 'Request failed', response.status, error?.code);
 			}
 			return payload.data;
 		} catch (error) {
 			lastError = error;
+			assertCurrentSession(requestGeneration);
 			if (init.signal?.aborted) throw new ApiError('Request was cancelled', 0, 'NETWORK_ERROR');
+			if (request.signal.aborted) throw new ApiError('Request timed out', 0, 'NETWORK_ERROR');
 			const aborted = error instanceof DOMException && error.name === 'AbortError';
 			const network =
 				aborted ||
@@ -367,7 +465,9 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 				if (error instanceof ApiError) throw error;
 				throw new ApiError(networkErrorMessage(error), 0, 'NETWORK_ERROR');
 			}
-			await new Promise((resolve) => window.setTimeout(resolve, retryDelay));
+			await abortableDelay(retryDelay, init.signal ?? undefined);
+		} finally {
+			request.cleanup();
 		}
 	}
 	throw lastError instanceof ApiError ? lastError : new ApiError(networkErrorMessage(lastError), 0, 'NETWORK_ERROR');
@@ -389,15 +489,100 @@ export function previewResponseExceedsLimit(headers: Headers, maxBytes: number):
 	return Number.isFinite(total) && total > maxBytes;
 }
 
+export const MAX_BUFFERED_DOWNLOAD_BYTES = 256 * 1024 * 1024;
+
+/** Consume a response incrementally so a missing/false Content-Length cannot force an unbounded Blob allocation. */
+export async function readBoundedResponseBlob(
+	response: Response,
+	maxBytes: number,
+	tooLargeMessage = 'This file is too large to buffer in this browser',
+): Promise<Blob> {
+	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new TypeError('maxBytes must be a positive safe integer');
+	const contentLength = Number(response.headers.get('Content-Length') ?? 0);
+	if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+		try {
+			await response.body?.cancel();
+		} catch {
+			// Reject by the declared size even if the underlying stream cannot be cancelled.
+		}
+		throw new ApiError(tooLargeMessage, 413);
+	}
+	if (!response.body) {
+		const blob = await response.blob();
+		if (blob.size > maxBytes) throw new ApiError(tooLargeMessage, 413);
+		return blob;
+	}
+	const reader = response.body.getReader();
+	const chunks: ArrayBuffer[] = [];
+	let size = 0;
+	try {
+		while (true) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			size += chunk.value.byteLength;
+			if (size > maxBytes) {
+				try {
+					await reader.cancel();
+				} catch {
+					// Preserve the stable payload-too-large error classification.
+				}
+				throw new ApiError(tooLargeMessage, 413);
+			}
+			const copy = new Uint8Array(chunk.value.byteLength);
+			copy.set(chunk.value);
+			chunks.push(copy.buffer);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	return new Blob(chunks, { type: response.headers.get('Content-Type') ?? '' });
+}
+
+export const MAX_AI_STREAM_BUFFER_CHARACTERS = 256 * 1024;
+export const MAX_AI_STREAM_OUTPUT_CHARACTERS = 2 * 1024 * 1024;
+
+export function extractSseFrames(buffer: string, flush = false): { frames: string[]; remainder: string } {
+	const frames: string[] = [];
+	const separator = /\r\n\r\n|\n\n|\r\r/g;
+	let start = 0;
+	for (let match = separator.exec(buffer); match; match = separator.exec(buffer)) {
+		frames.push(buffer.slice(start, match.index));
+		start = match.index + match[0].length;
+	}
+	let remainder = buffer.slice(start);
+	if (flush && remainder.trim()) {
+		frames.push(remainder);
+		remainder = '';
+	}
+	return { frames, remainder };
+}
+
+export function sseFrameData(frame: string): string | null {
+	const data: string[] = [];
+	for (const line of frame.split(/\r\n|\r|\n/)) {
+		if (line === 'data') data.push('');
+		else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+	}
+	return data.length ? data.join('\n') : null;
+}
+
+function localResult<T>(operation: () => T | PromiseLike<T>): Promise<T> {
+	return Promise.resolve().then(operation);
+}
+
 export const api = {
 	async login(username: string, password: string): Promise<void> {
-		resumeAccountLocalDataWrites();
-		if (loginTestAccount(username, password)) {
+		if (isTestAccountUsername(username)) {
+			if (password !== TEST_ACCOUNT_PASSWORD)
+				throw new ApiError('Invalid test account credentials', 401, 'UNAUTHORIZED');
+			resumeAccountLocalDataWrites();
+			if (!loginTestAccount(username, password))
+				throw new ApiError('Unable to initialize the local test account', 500, 'INTERNAL_ERROR');
+			advanceSessionGeneration();
 			clearSessionToken();
 			broadcastSessionLifecycle('login');
 			return;
 		}
-		if (isTestAccountUsername(username)) throw new ApiError('Invalid test account credentials', 401, 'UNAUTHORIZED');
 		logoutTestAccount();
 		const result = await request<{ token: string; expiresAt: string }>('/auth/login', {
 			method: 'POST',
@@ -407,6 +592,8 @@ export const api = {
 		if (!isSessionToken(result.token) || !Number.isFinite(Date.parse(result.expiresAt))) {
 			throw new ApiError('The server returned an invalid session', 502);
 		}
+		resumeAccountLocalDataWrites();
+		advanceSessionGeneration();
 		rememberSessionToken(result.token);
 		broadcastSessionLifecycle('login');
 	},
@@ -419,143 +606,331 @@ export const api = {
 		}
 	},
 	listFiles(path: string): Promise<FileListing> {
-		if (isTestSession()) return Promise.resolve(localTestApi.listFiles(path));
+		if (isTestSession()) return localResult(() => localTestApi.listFiles(path));
 		return request(`/fs?path=${encodeURIComponent(path)}`);
 	},
 	fileInfo(path: string): Promise<{ downloadUrl: string; contentType: string; size: number; etag: string }> {
-		if (isTestSession()) return Promise.resolve(localTestApi.fileInfo(path));
+		if (isTestSession()) return localResult(() => localTestApi.fileInfo(path));
 		return request(`/fs/content?path=${encodeURIComponent(path)}`);
 	},
-	async previewFile(path: string, etag?: string, maxBytes = 100 * 1024): Promise<Blob> {
+	async previewFile(path: string, etag?: string, maxBytes = 100 * 1024, signal?: AbortSignal): Promise<Blob> {
+		if (signal?.aborted) throw new ApiError('Request was cancelled', 0, 'NETWORK_ERROR');
 		if (isTestSession()) return localTestApi.previewFile(path);
 		const previewLimit = Number.isFinite(maxBytes) ? Math.max(1, Math.floor(maxBytes)) : 100 * 1024;
 		const shouldCache = previewLimit <= 2 * 1024 * 1024;
-		const cache = shouldCache ? await caches.open(FILE_PREVIEW_CACHE_NAME) : null;
-		const cacheKey = new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`);
-		const cached = await cache?.match(cacheKey);
-		if (cached && (!etag || cached.headers.get('X-R2-ETag') === etag)) return cached.blob();
-		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
-			// Request one byte beyond the preview budget so an absent total in
-			// Content-Range still lets the client detect a truncated preview.
-			headers: authHeaders({ Range: `bytes=0-${previewLimit}` }),
-			credentials: 'include',
-		});
-		if (!response.ok) throw new ApiError('Preview failed', response.status);
-		if (previewResponseExceedsLimit(response.headers, previewLimit)) {
-			await response.body?.cancel();
-			throw new ApiError('This file is too large to preview', 413);
+		const generation = accountSessionGeneration;
+		let cache: Cache | null = null;
+		if (shouldCache && typeof caches !== 'undefined') {
+			try {
+				cache = await caches.open(FILE_PREVIEW_CACHE_NAME);
+			} catch {
+				// Preview caching is an optional optimization.
+			}
 		}
-		const blob = await response.blob();
-		if (blob.size > previewLimit) throw new ApiError('This file is too large to preview', 413);
-		const headers = new Headers(response.headers);
-		if (etag) headers.set('X-R2-ETag', etag);
-		if (cache) await cache.put(cacheKey, new Response(blob, { headers }));
-		return blob;
+		assertCurrentSession(generation);
+		const cacheKey = new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`);
+		let cached: Response | undefined;
+		try {
+			cached = await cache?.match(cacheKey);
+		} catch {
+			// Continue with the network when browser cache storage is unavailable.
+		}
+		if (cached && (!etag || cached.headers.get('X-R2-ETag') === etag)) {
+			let blob: Blob;
+			try {
+				blob = await readBoundedResponseBlob(cached, previewLimit, 'This cached file is too large to preview');
+			} catch (error) {
+				try {
+					await cache?.delete(cacheKey);
+				} catch {
+					// Cache removal remains best effort.
+				}
+				throw error;
+			}
+			if (signal?.aborted) throw new ApiError('Request was cancelled', 0, 'NETWORK_ERROR');
+			if (generation !== accountSessionGeneration)
+				throw new ApiError('Request was cancelled because the session changed', 0, 'NETWORK_ERROR');
+			return blob;
+		}
+		const request = sessionRequestController(signal, 30_000);
+		try {
+			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
+				// Request one byte beyond the preview budget so an absent total in
+				// Content-Range still lets the client detect a truncated preview.
+				headers: authHeaders({ Range: `bytes=0-${previewLimit}` }),
+				credentials: 'include',
+				signal: request.signal,
+			});
+			if (!response.ok) {
+				await handleUnauthorizedResponse(response, generation);
+				try {
+					await response.body?.cancel();
+				} catch {
+					// Error bodies are diagnostic only and must not keep the request alive.
+				}
+				throw new ApiError('Preview failed', response.status);
+			}
+			if (previewResponseExceedsLimit(response.headers, previewLimit)) {
+				await response.body?.cancel();
+				throw new ApiError('This file is too large to preview', 413);
+			}
+			const blob = await readBoundedResponseBlob(response, previewLimit, 'This file is too large to preview');
+			assertCurrentSession(generation);
+			const headers = new Headers(response.headers);
+			if (etag) headers.set('X-R2-ETag', etag);
+			if (cache && !request.signal.aborted) {
+				try {
+					await cache.put(cacheKey, new Response(blob, { headers }));
+				} catch {
+					// A quota or policy failure must not turn a successful preview into an error.
+				}
+			}
+			return blob;
+		} catch (error) {
+			if (request.signal.aborted) throw new ApiError('Preview was cancelled or timed out', 0, 'NETWORK_ERROR');
+			throw error;
+		} finally {
+			request.cleanup();
+		}
 	},
 	async clearFilePreview(path: string): Promise<void> {
 		if (isTestSession()) return;
-		const cache = await caches.open(FILE_PREVIEW_CACHE_NAME);
-		await cache.delete(new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`));
-	},
-	async saveTextFile(path: string, content: string, contentType: string, etag?: string): Promise<void> {
-		if (isTestSession()) {
-			localTestApi.saveTextFile(path, content, contentType);
-			return;
+		try {
+			const cache = await caches.open(FILE_PREVIEW_CACHE_NAME);
+			await cache.delete(new Request(`${location.origin}/__r2_preview__/${encodeURIComponent(path)}`));
+		} catch {
+			// Saving succeeded; cache invalidation remains best effort.
 		}
+	},
+	async saveTextFile(path: string, content: string, contentType: string, etag?: string): Promise<string> {
+		if (isTestSession()) {
+			try {
+				return localTestApi.saveTextFile(path, content, contentType, etag);
+			} catch (error) {
+				if (error instanceof Error && error.message === 'File changed in another session')
+					throw new ApiError(error.message, 412, 'CONFLICT');
+				throw error;
+			}
+		}
+		const generation = accountSessionGeneration;
+		const request = sessionRequestController(undefined, 30_000);
 		const headers = new Headers({ 'Content-Type': contentType || 'text/plain; charset=utf-8' });
-		if (etag) headers.set('If-Match', etag);
-		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`, {
-			method: 'PUT',
-			headers: authHeaders(headers),
-			credentials: 'include',
-			body: content,
-		});
-		if (!response.ok) throw new ApiError('Save failed', response.status);
-		await this.clearFilePreview(path);
+		headers.set(etag ? 'If-Match' : 'If-None-Match', etag ?? '*');
+		try {
+			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`, {
+				method: 'PUT',
+				headers: authHeaders(headers),
+				credentials: 'include',
+				body: content,
+				signal: request.signal,
+			});
+			if (!response.ok) {
+				await handleUnauthorizedResponse(response, generation);
+				try {
+					await response.body?.cancel();
+				} catch {
+					// Preserve the HTTP failure classification.
+				}
+				throw new ApiError('Save failed', response.status);
+			}
+			assertCurrentSession(generation);
+			let committedEtag = response.headers.get('ETag');
+			const payload = await readBoundedJsonResponse<ApiResponse<{ etag?: string }>>(response);
+			if (payload.ok && typeof payload.data.etag === 'string') committedEtag = payload.data.etag;
+			if (!committedEtag) throw new ApiError('The server did not return the saved file version', 502);
+			await this.clearFilePreview(path);
+			return committedEtag;
+		} catch (error) {
+			if (request.signal.aborted) throw new ApiError('Save was cancelled or timed out', 0, 'NETWORK_ERROR');
+			throw error;
+		} finally {
+			request.cleanup();
+		}
 	},
 	async download(path: string): Promise<void> {
 		if (isTestSession()) {
 			localTestApi.download(path);
 			return;
 		}
-		const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
-			headers: authHeaders(),
-			credentials: 'include',
-		});
-		if (!response.ok) throw new ApiError('Download failed', response.status);
-		const objectUrl = URL.createObjectURL(await response.blob());
+		const generation = accountSessionGeneration;
+		const request = sessionRequestController(undefined, 120_000);
+		let blob: Blob;
+		try {
+			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
+				headers: authHeaders(),
+				credentials: 'include',
+				signal: request.signal,
+			});
+			if (!response.ok) {
+				await handleUnauthorizedResponse(response, generation);
+				try {
+					await response.body?.cancel();
+				} catch {
+					// Preserve the HTTP failure classification.
+				}
+				throw new ApiError('Download failed', response.status);
+			}
+			assertCurrentSession(generation);
+			blob = await readBoundedResponseBlob(
+				response,
+				MAX_BUFFERED_DOWNLOAD_BYTES,
+				'This file is too large to download safely in this browser',
+			);
+			assertCurrentSession(generation);
+		} catch (error) {
+			if (request.signal.aborted) throw new ApiError('Download was cancelled or timed out', 0, 'NETWORK_ERROR');
+			throw error;
+		} finally {
+			request.cleanup();
+		}
+		const objectUrl = URL.createObjectURL(blob);
 		const anchor = document.createElement('a');
 		anchor.href = objectUrl;
 		anchor.download = path.split('/').at(-1) ?? 'download';
-		anchor.click();
-		URL.revokeObjectURL(objectUrl);
-	},
-	upload(path: string, file: File, onProgress: (progress: number) => void): Promise<void> {
-		if (isTestSession()) {
-			return localTestApi.upload(path, file).then(() => onProgress(1));
+		anchor.hidden = true;
+		document.body.append(anchor);
+		try {
+			anchor.click();
+		} catch (error) {
+			anchor.remove();
+			URL.revokeObjectURL(objectUrl);
+			throw error;
 		}
+		setTimeout(() => {
+			anchor.remove();
+			URL.revokeObjectURL(objectUrl);
+		}, 1_000);
+	},
+	upload(path: string, file: File, onProgress: (progress: number) => void, expectedEtag?: string): Promise<void> {
+		if (isTestSession()) {
+			return localTestApi.upload(path, file, expectedEtag).then(() => onProgress(1));
+		}
+		const generation = accountSessionGeneration;
 		return new Promise((resolve, reject) => {
+			const request = sessionRequestController(undefined, 120_000);
 			const xhr = new XMLHttpRequest();
+			let settled = false;
+			const finish = (callback: () => void) => {
+				if (settled) return;
+				settled = true;
+				request.signal.removeEventListener('abort', abortUpload);
+				request.cleanup();
+				callback();
+			};
+			const abortUpload = () => xhr.abort();
 			xhr.open('PUT', `${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`);
 			xhr.withCredentials = true;
-			xhr.timeout = 120_000;
 			xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+			xhr.setRequestHeader(expectedEtag ? 'If-Match' : 'If-None-Match', expectedEtag ?? '*');
 			const token = currentSessionToken();
 			if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 			xhr.upload.addEventListener('progress', (event) =>
 				onProgress(event.lengthComputable ? event.loaded / event.total : 0),
 			);
-			xhr.addEventListener('load', () =>
-				xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError('Upload failed', xhr.status)),
+			xhr.addEventListener('load', () => {
+				if (xhr.status >= 200 && xhr.status < 300) {
+					try {
+						assertCurrentSession(generation);
+						finish(resolve);
+					} catch (error) {
+						finish(() => reject(error));
+					}
+					return;
+				}
+				if (settled) return;
+				settled = true;
+				request.signal.removeEventListener('abort', abortUpload);
+				request.cleanup();
+				void (async () => {
+					if (xhr.status === 401) await endLocalSession(generation);
+					reject(new ApiError('Upload failed', xhr.status));
+				})();
+			});
+			xhr.addEventListener('error', () => finish(() => reject(new ApiError('Network error', 0))));
+			xhr.addEventListener('abort', () =>
+				finish(() => reject(new ApiError('Upload was cancelled or timed out', 0, 'NETWORK_ERROR'))),
 			);
-			xhr.addEventListener('error', () => reject(new ApiError('Network error', 0)));
-			xhr.addEventListener('timeout', () => reject(new ApiError('Upload timed out', 0)));
-			xhr.send(file);
+			request.signal.addEventListener('abort', abortUpload, { once: true });
+			try {
+				xhr.send(file);
+			} catch (error) {
+				finish(() => reject(error));
+			}
 		});
 	},
 	mkdir(path: string): Promise<unknown> {
-		if (isTestSession()) return Promise.resolve(localTestApi.mkdir(path));
+		if (isTestSession()) return localResult(() => localTestApi.mkdir(path));
 		return request('/fs/mkdir', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ path }),
 		});
 	},
-	move(from: string, to: string): Promise<unknown> {
-		if (isTestSession()) return Promise.resolve(localTestApi.move(from, to));
+	move(from: string, to: string, expectedEtag?: string, overwrite = false): Promise<unknown> {
+		if (isTestSession()) return localResult(() => localTestApi.move(from, to, expectedEtag, overwrite));
 		return request('/fs/move', {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ from, to }),
+			headers: { 'Content-Type': 'application/json', ...(expectedEtag ? { 'If-Match': expectedEtag } : {}) },
+			body: JSON.stringify({ from, to, overwrite }),
 		});
 	},
-	deleteFile(path: string): Promise<unknown> {
-		if (isTestSession()) return Promise.resolve(localTestApi.deleteFile(path));
-		return request(`/fs?path=${encodeURIComponent(path)}`, { method: 'DELETE' });
+	deleteFile(path: string, expectedEtag?: string): Promise<unknown> {
+		if (isTestSession())
+			return localResult(() => localTestApi.deleteFile(path, expectedEtag)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'File not found')
+					throw new ApiError(error.message, 404, 'NOT_FOUND');
+				if (error instanceof Error && error.message === 'File changed in another session')
+					throw new ApiError(error.message, 412, 'CONFLICT');
+				throw error;
+			});
+		return request(`/fs?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE',
+			headers: expectedEtag ? { 'If-Match': expectedEtag } : undefined,
+		});
 	},
 	calendars(): Promise<CalendarSummary[]> {
-		if (isTestSession()) return Promise.resolve(localTestApi.calendars());
+		if (isTestSession()) return localResult(() => localTestApi.calendars());
 		return request('/calendars');
 	},
 	events(calendarId: string, from: string, to: string, signal?: AbortSignal): Promise<CalendarEvent[]> {
-		if (isTestSession()) return Promise.resolve(localTestApi.events(calendarId, from, to));
+		if (isTestSession()) return localResult(() => localTestApi.events(calendarId, from, to));
 		return request(
 			`/calendars/${encodeURIComponent(calendarId)}/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
 			{ signal },
 		);
 	},
-	putEvent(calendarId: string, event: Partial<CalendarEvent>): Promise<CalendarEvent> {
-		if (isTestSession()) return Promise.resolve(localTestApi.putEvent(calendarId, event));
+	putEvent(calendarId: string, event: Partial<CalendarEvent> & { resourceName?: string }): Promise<CalendarEvent> {
+		if (isTestSession())
+			return localResult(() => localTestApi.putEvent(calendarId, event)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'Calendar event changed in another session')
+					throw new ApiError(error.message, 412, 'CONFLICT');
+				if (error instanceof Error && error.message === 'Calendar resource UID does not match')
+					throw new ApiError(error.message, 409, 'CONFLICT');
+				throw error;
+			});
 		return request(`/calendars/${encodeURIComponent(calendarId)}/events`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(event),
 		});
 	},
-	deleteEvent(calendarId: string, uid: string): Promise<unknown> {
-		if (isTestSession()) return Promise.resolve(localTestApi.deleteEvent(calendarId, uid));
-		return request(`/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(uid)}`, {
+	deleteEvent(calendarId: string, uid: string, etag?: string, resourceName?: string): Promise<unknown> {
+		if (isTestSession())
+			return localResult(() => localTestApi.deleteEvent(calendarId, uid, etag, resourceName)).catch(
+				(error: unknown) => {
+					if (error instanceof Error && error.message === 'Calendar event changed in another session')
+						throw new ApiError(error.message, 412, 'CONFLICT');
+					if (error instanceof Error && error.message === 'Calendar event not found')
+						throw new ApiError(error.message, 404, 'NOT_FOUND');
+					if (error instanceof Error && error.message === 'Calendar resource UID does not match')
+						throw new ApiError(error.message, 409, 'CONFLICT');
+					throw error;
+				},
+			);
+		const resource = resourceName ? `?resourceName=${encodeURIComponent(resourceName)}` : '';
+		return request(`/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(uid)}${resource}`, {
 			method: 'DELETE',
+			headers: etag ? { 'If-Match': etag } : undefined,
 		});
 	},
 	devices(): Promise<DeviceSession[]> {
@@ -577,7 +952,7 @@ export const api = {
 		options: { limit?: number; content?: boolean } = {},
 	): Promise<NotePage> {
 		if (isTestSession())
-			return Promise.resolve(
+			return localResult(() =>
 				localTestApi.notes(page, archived, folderId, options.limit ?? 50, options.content !== false),
 			);
 		const folder = folderId === null ? '&folder=root' : folderId ? `&folder=${encodeURIComponent(folderId)}` : '';
@@ -586,32 +961,51 @@ export const api = {
 		return notesRequest(`?page=${page}&limit=${pageSize}&archived=${archived ? '1' : '0'}${folder}${content}`);
 	},
 	getNote(id: string): Promise<Note> {
-		if (isTestSession()) return Promise.resolve(localTestApi.getNote(id));
+		if (isTestSession()) return localResult(() => localTestApi.getNote(id));
 		return notesRequest(`/${encodeURIComponent(id)}`);
 	},
 	noteFolders(): Promise<NoteFolder[]> {
-		if (isTestSession()) return Promise.resolve(localTestApi.noteFolders());
+		if (isTestSession()) return localResult(() => localTestApi.noteFolders());
 		return notesRequest('/folders');
 	},
 	createNoteFolder(name: string, parentId: string | null = null): Promise<NoteFolder> {
-		if (isTestSession()) return Promise.resolve(localTestApi.createNoteFolder(name, parentId));
+		if (isTestSession()) return localResult(() => localTestApi.createNoteFolder(name, parentId));
 		return notesRequest('/folders', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ name, parentId }),
 		});
 	},
-	updateNoteFolder(id: string, changes: { name?: string; parentId?: string | null }): Promise<NoteFolder> {
-		if (isTestSession()) return Promise.resolve(localTestApi.updateNoteFolder(id, changes));
+	updateNoteFolder(
+		id: string,
+		changes: { name?: string; parentId?: string | null },
+		expectedUpdatedAt: string,
+	): Promise<NoteFolder> {
+		if (isTestSession())
+			return localResult(() => localTestApi.updateNoteFolder(id, changes, expectedUpdatedAt)).catch(
+				(error: unknown) => {
+					if (error instanceof Error && error.message === 'Note folder changed in another session')
+						throw new ApiError(error.message, 409, 'CONFLICT');
+					throw error;
+				},
+			);
 		return notesRequest(`/folders/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(changes),
+			body: JSON.stringify({ ...changes, expectedUpdatedAt }),
 		});
 	},
-	deleteNoteFolder(id: string): Promise<{ deleted: boolean }> {
-		if (isTestSession()) return Promise.resolve(localTestApi.deleteNoteFolder(id));
-		return notesRequest(`/folders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+	deleteNoteFolder(id: string, expectedUpdatedAt: string): Promise<{ deleted: boolean }> {
+		if (isTestSession())
+			return localResult(() => localTestApi.deleteNoteFolder(id, expectedUpdatedAt)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'Note folder changed in another session')
+					throw new ApiError(error.message, 409, 'CONFLICT');
+				throw error;
+			});
+		return notesRequest(`/folders/${encodeURIComponent(id)}`, {
+			method: 'DELETE',
+			headers: { 'If-Match': JSON.stringify(expectedUpdatedAt) },
+		});
 	},
 	async bookmarks(): Promise<BookmarkHub | null> {
 		if (isTestSession()) return localTestApi.bookmarks();
@@ -623,103 +1017,151 @@ export const api = {
 		}
 	},
 	createNote(title: string, content = '', folderId?: string | null, id?: string): Promise<Note> {
-		if (isTestSession()) return Promise.resolve(localTestApi.createNote(title, content, folderId, id));
+		const body: NoteMutationRequest = {
+			title,
+			content,
+			...(folderId ? { folderId } : {}),
+			...(id ? { id } : {}),
+		};
+		if (!noteMutationRequestFits(body))
+			return Promise.reject(new ApiError('The note is too large to save', 413, 'PAYLOAD_TOO_LARGE'));
+		if (isTestSession()) return localResult(() => localTestApi.createNote(title, content, folderId, id));
 		return notesRequest('', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				title,
-				content,
-				...(folderId ? { folderId } : {}),
-				...(id ? { id } : {}),
-			}),
+			body: JSON.stringify(body),
 		});
 	},
 	updateNote(
 		id: string,
 		changes: Partial<Pick<Note, 'title' | 'content' | 'pinned' | 'archived' | 'folderId'>>,
+		expectedUpdatedAt?: string,
 	): Promise<Note> {
-		if (isTestSession()) return Promise.resolve(localTestApi.updateNote(id, changes));
+		const body: NoteMutationRequest = { ...changes, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) };
+		if (!noteMutationRequestFits(body))
+			return Promise.reject(new ApiError('The note is too large to save', 413, 'PAYLOAD_TOO_LARGE'));
+		if (isTestSession())
+			return localResult(() => localTestApi.updateNote(id, changes, expectedUpdatedAt)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'Note changed in another session')
+					throw new ApiError(error.message, 409, 'CONFLICT');
+				throw error;
+			});
 		return notesRequest(`/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(changes),
+			body: JSON.stringify(body),
 		});
 	},
-	deleteNote(id: string): Promise<{ deleted: boolean }> {
-		if (isTestSession()) return Promise.resolve(localTestApi.deleteNote(id));
-		return notesRequest(`/${encodeURIComponent(id)}`, { method: 'DELETE' });
+	deleteNote(id: string, expectedUpdatedAt: string): Promise<{ deleted: boolean }> {
+		if (isTestSession())
+			return localResult(() => localTestApi.deleteNote(id, expectedUpdatedAt)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'Note changed in another session')
+					throw new ApiError(error.message, 409, 'CONFLICT');
+				if (error instanceof Error && error.message === 'Note not found')
+					throw new ApiError(error.message, 404, 'NOT_FOUND');
+				throw error;
+			});
+		return notesRequest(`/${encodeURIComponent(id)}`, {
+			method: 'DELETE',
+			headers: { 'If-Match': JSON.stringify(expectedUpdatedAt) },
+		});
 	},
 	async ai(request: AiRequest, onToken: (token: string) => void, signal?: AbortSignal): Promise<void> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(`${notesApiBase}/api/v1/ai`, {
-			method: 'POST',
-			headers: authHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
-			credentials: 'include',
-			signal,
-			body: JSON.stringify(request),
-		});
-		if (!response.ok || !response.body) {
-			let message = response.statusText || 'AI request failed';
-			try {
-				const payload = (await response.json()) as ApiResponse<unknown>;
-				if (!payload.ok) message = payload.error.message;
-			} catch {
-				/* keep status text */
-			}
-			if (response.status === 401) clearSessionToken();
-			throw new ApiError(message, response.status);
-		}
-		const reader = response.body.getReader();
-		const decoder = new TextDecoder();
-		let buffer = '';
-		while (true) {
-			const chunk = await reader.read();
-			buffer += decoder.decode(chunk.value ?? new Uint8Array(), { stream: !chunk.done });
-			if (buffer.length > 1024 * 1024) throw new ApiError('AI stream response is too large', 502);
-			const events = buffer.split(/\n\n/);
-			buffer = events.pop() ?? '';
-			if (chunk.done && buffer.trim()) {
-				events.push(buffer);
-				buffer = '';
-			}
-			for (const event of events) {
-				const line = event.split('\n').find((item) => item.startsWith('data:'));
-				if (!line) continue;
-				const value = line.slice(5).trim();
-				if (value === '[DONE]') return;
+		const body = serializeAiRequest(request);
+		const generation = accountSessionGeneration;
+		const lifecycle = sessionRequestController(signal, 120_000);
+		try {
+			const response = await fetch(`${notesApiBase}/api/v1/ai`, {
+				method: 'POST',
+				headers: authHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+				credentials: 'include',
+				signal: lifecycle.signal,
+				body,
+			});
+			assertCurrentSession(generation);
+			if (!response.ok || !response.body) {
+				await handleUnauthorizedResponse(response, generation);
+				let message = response.statusText || 'AI request failed';
 				try {
-					const payload = JSON.parse(value) as { choices?: Array<{ delta?: { content?: string } }> };
-					const token = payload.choices?.[0]?.delta?.content;
-					if (token) onToken(token);
+					const payload = await readBoundedJsonResponse<ApiResponse<unknown>>(response, 1024 * 1024);
+					if (!payload.ok) message = payload.error.message;
 				} catch {
-					/* ignore keep-alive frames */
+					try {
+						await response.body?.cancel();
+					} catch {
+						// Preserve the HTTP failure classification.
+					}
 				}
+				throw new ApiError(message, response.status);
 			}
-			if (chunk.done) break;
+			const reader = response.body.getReader();
+			const decoder = new TextDecoder();
+			let buffer = '';
+			let outputCharacters = 0;
+			let streamDone = false;
+			try {
+				while (true) {
+					const chunk = await reader.read();
+					assertCurrentSession(generation);
+					streamDone = chunk.done;
+					buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+					const extracted = extractSseFrames(buffer, chunk.done);
+					buffer = extracted.remainder;
+					if (
+						buffer.length > MAX_AI_STREAM_BUFFER_CHARACTERS ||
+						extracted.frames.some((frame) => frame.length > MAX_AI_STREAM_BUFFER_CHARACTERS)
+					)
+						throw new ApiError('AI stream response frame is too large', 502);
+					for (const event of extracted.frames) {
+						const value = sseFrameData(event)?.trim();
+						if (!value) continue;
+						if (value === '[DONE]') return;
+						try {
+							const payload = JSON.parse(value) as { choices?: Array<{ delta?: { content?: string } }> };
+							const token = payload.choices?.[0]?.delta?.content;
+							if (token) {
+								outputCharacters += token.length;
+								if (outputCharacters > MAX_AI_STREAM_OUTPUT_CHARACTERS)
+									throw new ApiError('AI stream response is too large', 502);
+								onToken(token);
+							}
+						} catch (error) {
+							if (error instanceof ApiError) throw error;
+							/* ignore keep-alive or malformed provider frames */
+						}
+					}
+					if (chunk.done) break;
+				}
+			} finally {
+				if (!streamDone) {
+					try {
+						await reader.cancel();
+					} catch {
+						// The network may already have closed while aborting or rejecting a frame.
+					}
+				}
+				reader.releaseLock();
+			}
+		} catch (error) {
+			if (lifecycle.signal.aborted) throw new ApiError('AI request was cancelled or timed out', 0, 'NETWORK_ERROR');
+			throw error;
+		} finally {
+			lifecycle.cleanup();
 		}
 	},
 	async aiModels(): Promise<string[]> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(`${notesApiBase}/api/v1/ai?resource=models`, {
-			headers: authHeaders(),
-			credentials: 'include',
-		});
-		if (!response.ok) throw new ApiError('Unable to load AI models', response.status);
-		const payload = (await response.json()) as ApiResponse<{ models: string[] }>;
-		if (!payload.ok) throw new ApiError(payload.error.message, response.status);
-		return payload.data.models;
+		const result = await requestFrom<{ models: string[] }>(notesApiBase, '/ai?resource=models');
+		return result.models;
 	},
 	async noteAiChats(noteId: string): Promise<NoteChatSession[]> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}`, {
-			headers: authHeaders(),
-			credentials: 'include',
-		});
-		if (!response.ok) throw new ApiError('Unable to load AI chat history', response.status);
-		const payload = (await response.json()) as ApiResponse<{ chats: NoteChatSession[] }>;
-		if (!payload.ok) throw new ApiError(payload.error.message, response.status);
-		return payload.data.chats;
+		const result = await requestFrom<{ chats: NoteChatSession[] }>(
+			notesApiBase,
+			`/ai?resource=chats&noteId=${encodeURIComponent(noteId)}`,
+		);
+		return result.chats;
 	},
 	async renameNoteAiChat(noteId: string, chatId: string, title: string): Promise<NoteChatSession> {
 		return this.updateNoteAiChat(noteId, chatId, { title });
@@ -730,45 +1172,37 @@ export const api = {
 		changes: Partial<Pick<NoteChatSession, 'title' | 'messages'>> & { latestChange?: NoteChatChange | null },
 	): Promise<NoteChatSession> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(
-			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
+		const result = await requestFrom<{ chat: NoteChatSession }>(
+			notesApiBase,
+			`/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
 			{
 				method: 'PATCH',
-				headers: authHeaders({ 'Content-Type': 'application/json' }),
-				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(changes),
 			},
 		);
-		if (!response.ok) throw new ApiError('Unable to update AI chat', response.status);
-		const payload = (await response.json()) as ApiResponse<{ chat: NoteChatSession }>;
-		if (!payload.ok) throw new ApiError(payload.error.message, response.status);
-		return payload.data.chat;
+		return result.chat;
 	},
 	async saveNoteAiChat(noteId: string, chat: NoteChatSession): Promise<NoteChatSession> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(
-			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chat.id)}`,
+		const result = await requestFrom<{ chat: NoteChatSession }>(
+			notesApiBase,
+			`/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chat.id)}`,
 			{
 				method: 'PUT',
-				headers: authHeaders({ 'Content-Type': 'application/json' }),
-				credentials: 'include',
+				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ chat }),
 			},
 		);
-		if (!response.ok) throw new ApiError('Unable to save AI chat', response.status);
-		const payload = (await response.json()) as ApiResponse<{ chat: NoteChatSession }>;
-		if (!payload.ok) throw new ApiError(payload.error.message, response.status);
-		return payload.data.chat;
+		return result.chat;
 	},
 	async deleteNoteAiChat(noteId: string, chatId: string): Promise<void> {
 		if (isTestSession()) throw new ApiError('AI is disabled for the local test account.', 403, 'FORBIDDEN');
-		const response = await fetch(
-			`${notesApiBase}/api/v1/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
-			{ method: 'DELETE', headers: authHeaders(), credentials: 'include' },
+		await requestFrom<{ chat: null }>(
+			notesApiBase,
+			`/ai?resource=chats&noteId=${encodeURIComponent(noteId)}&chatId=${encodeURIComponent(chatId)}`,
+			{ method: 'DELETE' },
 		);
-		if (!response.ok) throw new ApiError('Unable to delete AI chat', response.status);
-		const payload = (await response.json()) as ApiResponse<{ chat: null }>;
-		if (!payload.ok) throw new ApiError(payload.error.message, response.status);
 	},
 };
 

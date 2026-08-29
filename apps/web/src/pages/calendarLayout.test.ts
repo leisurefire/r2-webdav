@@ -47,4 +47,37 @@ describe('calendar event layout', () => {
 		expect(layout.slice(0, 3).every((item) => item.columns === 3)).toBe(true);
 		expect(layout[3].columns).toBe(1);
 	});
+
+	it('lays out a large fully-overlapping group without quadratic lane scans', () => {
+		const date = new Date(2026, 7, 20);
+		const items = Array.from({ length: 5_000 }, (_, index) =>
+			event(new Date(2026, 7, 20, 9), new Date(2026, 7, 20, 10), { uid: `event-${index}` }),
+		);
+		const layout = layoutTimedEvents(items, date);
+		expect(layout).toHaveLength(items.length);
+		expect(layout.map((item) => item.lane)).toEqual(Array.from({ length: items.length }, (_, index) => index));
+		expect(layout.every((item) => item.columns === items.length)).toBe(true);
+	});
+
+	it('reuses the lowest free lane for chained overlaps', () => {
+		const date = new Date(2026, 7, 20);
+		const layout = layoutTimedEvents(
+			[
+				event(new Date(2026, 7, 20, 9), new Date(2026, 7, 20, 12)),
+				event(new Date(2026, 7, 20, 9), new Date(2026, 7, 20, 10)),
+				event(new Date(2026, 7, 20, 10), new Date(2026, 7, 20, 11)),
+			],
+			date,
+		);
+		expect(layout.map((item) => item.lane)).toEqual([0, 1, 1]);
+		expect(layout.every((item) => item.columns === 2)).toBe(true);
+	});
+
+	it('renders a zero-duration CalDAV event with a minimum visible height', () => {
+		const date = new Date(2026, 7, 20);
+		const instant = new Date(2026, 7, 20, 9);
+		const item = event(instant, instant);
+		expect(eventOccursOnDay(item, date)).toBe(true);
+		expect(layoutTimedEvents([item], date)).toMatchObject([{ top: 9 * 60, duration: 24 }]);
+	});
 });

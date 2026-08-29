@@ -1,0 +1,23 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"lib": ["ES2022", "DOM", "DOM.Iterable"],
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"allowJs": true,
+		"checkJs": false,
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"types": ["vitepress/client"]
+	},
+	"include": [
+		"apps/docs/**/*.d.ts",
+		"apps/docs/**/*.ts",
+		"apps/docs/**/*.mts",
+		"apps/docs/**/*.vue",
+		"apps/docs/.vitepress/**/*.ts",
+		"apps/docs/.vitepress/**/*.mts",
+		"apps/docs/.vitepress/**/*.vue"
+	]
+}

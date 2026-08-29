@@ -37,6 +37,10 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	if (existing) return existing;
 
 	const id = `custom-select-${++dropdownId}`;
+	const originalParent = select.parentNode;
+	const originalNextSibling = select.nextSibling;
+	const originalTabIndex = select.getAttribute('tabindex');
+	const hadNativeClass = select.classList.contains('custom-select-native');
 	const root = document.createElement('div');
 	root.className = `custom-select ${options.className ?? ''}`.trim();
 	const button = document.createElement('button');
@@ -332,8 +336,9 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		},
 		{ passive: false },
 	);
+	const onSelectFocus = () => button.focus();
 	select.addEventListener('change', refresh);
-	select.addEventListener('focus', () => button.focus());
+	select.addEventListener('focus', onSelectFocus);
 	const onDocumentPointer = (event: Event) => {
 		const target = event.target as Node | null;
 		if (target && !root.contains(target) && !menu.contains(target)) close();
@@ -351,20 +356,35 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	window.visualViewport?.addEventListener('resize', onViewportChange);
 	window.visualViewport?.addEventListener('scroll', onViewportChange);
 	let unregisterDisconnect = () => {};
+	let destroyed = false;
 
 	const handle: CustomSelectHandle = {
 		refresh,
 		open: show,
 		close,
 		destroy: () => {
+			if (destroyed) return;
+			destroyed = true;
 			unregisterDisconnect();
+			close();
 			document.removeEventListener('pointerdown', onDocumentPointer, true);
 			window.removeEventListener('resize', onViewportChange);
 			window.removeEventListener('scroll', onViewportChange, true);
 			window.visualViewport?.removeEventListener('resize', onViewportChange);
 			window.visualViewport?.removeEventListener('scroll', onViewportChange);
 			window.clearTimeout(typeaheadTimer);
+			select.removeEventListener('change', refresh);
+			select.removeEventListener('focus', onSelectFocus);
 			menu.remove();
+			if (!hadNativeClass) select.classList.remove('custom-select-native');
+			if (originalTabIndex === null) select.removeAttribute('tabindex');
+			else select.setAttribute('tabindex', originalTabIndex);
+			if (root.parentNode) {
+				root.before(select);
+				root.remove();
+			} else select.remove();
+			if (originalParent && select.parentNode === originalParent && originalNextSibling?.parentNode === originalParent)
+				originalParent.insertBefore(select, originalNextSibling);
 			delete (select as HTMLSelectElement & { __customSelect?: CustomSelectHandle }).__customSelect;
 		},
 	};

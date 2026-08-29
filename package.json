@@ -4,26 +4,31 @@
 	"private": true,
 	"type": "module",
 	"engines": {
-		"node": ">=22"
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
 	},
 	"workspaces": [
 		"apps/*",
 		"packages/*"
 	],
 	"scripts": {
+		"audit": "npm audit --audit-level=high",
 		"dev": "npm run dev -w @r2-webdav/dav-worker",
 		"dev:web": "npm run dev -w @r2-webdav/web",
 		"build": "npm run build -w @r2-webdav/web",
-		"build:site": "npm run build:embed -w @r2-webdav/site",
+		"build:site": "npm run build -w @r2-webdav/site",
+		"build:site:gh": "npm run build:gh -w @r2-webdav/site",
+		"build:embed": "npm run build:embed -w @r2-webdav/site",
+		"build:all": "npm run build:site && npm run build:site:gh && npm run build",
 		"typecheck": "npm run typecheck --workspaces --if-present",
 		"test": "npm run test --workspaces --if-present",
 		"deploy:worker": "npm run deploy -w @r2-webdav/dav-worker",
 		"deploy:web": "npm run deploy -w @r2-webdav/web",
 		"format": "prettier . --write",
 		"format:check": "prettier . --check",
-		"verify": "npm run format:check && npm run typecheck && npm test && npm run build"
+		"verify": "npm run format:check && npm run typecheck && npm test && npm run build:all"
 	},
 	"devDependencies": {
+		"esbuild": "0.28.1",
 		"prettier": "^3.1.1",
 		"typescript": "^5.9.3",
 		"wrangler": "4.123.0"

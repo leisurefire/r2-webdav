@@ -16,10 +16,10 @@ describe('onDisconnect', () => {
 		}
 		vi.stubGlobal('MutationObserver', Observer);
 		vi.stubGlobal('document', { body: {} });
-		const root = { isConnected: true } as HTMLElement;
+		const root = { isConnected: true } as { isConnected: boolean };
 		const cleanup = vi.fn();
 
-		onDisconnect(root, cleanup);
+		onDisconnect(root as HTMLElement, cleanup);
 		root.isConnected = false;
 		notify?.();
 		notify?.();

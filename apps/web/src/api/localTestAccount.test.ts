@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, hasSession } from './client';
-import { BACKEND_SESSION_TOKEN_KEY, TEST_DATA_KEY } from './localTestAccount';
+import {
+	BACKEND_SESSION_TOKEN_KEY,
+	MAX_LOCAL_TEST_DATA_CHARACTERS,
+	normalizeLocalTestData,
+	TEST_DATA_KEY,
+} from './localTestAccount';
 
 const values = new Map<string, string>();
 
@@ -26,8 +31,13 @@ describe('local test account', () => {
 
 		const initial = await api.listFiles('');
 		expect(initial.entries.map((entry) => entry.name)).toContain('Welcome.txt');
-		await api.saveTextFile('local.txt', 'browser only', 'text/plain');
-		expect(await api.previewFile('local.txt')).toEqual(new Blob(['browser only'], { type: 'text/plain' }));
+		const firstEtag = await api.saveTextFile('local.txt', 'browser only', 'text/plain');
+		const secondEtag = await api.saveTextFile('local.txt', 'second version', 'text/plain', firstEtag);
+		expect(secondEtag).not.toBe(firstEtag);
+		await expect(api.saveTextFile('local.txt', 'stale overwrite', 'text/plain', firstEtag)).rejects.toMatchObject({
+			status: 412,
+		});
+		expect(await api.previewFile('local.txt')).toEqual(new Blob(['second version'], { type: 'text/plain' }));
 		expect((await api.listFiles('')).entries.map((entry) => entry.name)).toContain('local.txt');
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -65,5 +75,240 @@ describe('local test account', () => {
 		expect(hasSession()).toBe(false);
 		expect(localStorage.getItem(TEST_DATA_KEY)).toBeNull();
 		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('replaces malformed or oversized persisted data with a validated seed', async () => {
+		await api.login('test', 'test');
+		localStorage.setItem(TEST_DATA_KEY, JSON.stringify({ files: {}, events: [], notes: [], folders: [] }));
+		expect((await api.listFiles('')).entries.map((entry) => entry.name)).toContain('Welcome.txt');
+
+		localStorage.setItem(TEST_DATA_KEY, 'x'.repeat(MAX_LOCAL_TEST_DATA_CHARACTERS + 1));
+		expect((await api.listFiles('')).entries.map((entry) => entry.name)).toContain('Welcome.txt');
+		expect(localStorage.getItem(TEST_DATA_KEY)!.length).toBeLessThan(MAX_LOCAL_TEST_DATA_CHARACTERS);
+	});
+
+	it('rejects traversal paths and oversized local file content before persisting it', async () => {
+		await api.login('test', 'test');
+		await expect(api.saveTextFile('../outside.txt', 'no', 'text/plain')).rejects.toThrow(
+			'Invalid local workspace path',
+		);
+		await expect(api.saveTextFile('large.txt', 'x'.repeat(2 * 1024 * 1024 + 1), 'text/plain')).rejects.toThrow(
+			'Local test file is too large',
+		);
+		expect((await api.listFiles('')).entries.map((entry) => entry.name)).not.toContain('large.txt');
+		await expect(api.listFiles('/aliased')).rejects.toThrow('Invalid local workspace path');
+		await expect(api.listFiles('double//separator')).rejects.toThrow('Invalid local workspace path');
+		await expect(api.listFiles(`control-${String.fromCharCode(0x80)}`)).rejects.toThrow('Invalid local workspace path');
+		await expect(api.listFiles('界'.repeat(86))).rejects.toThrow('Invalid local workspace path');
+		await expect(api.listFiles(Array(5).fill('a'.repeat(250)).join('/'))).rejects.toThrow(
+			'Invalid local workspace path',
+		);
+		await expect(
+			api.upload(
+				'binary.bin',
+				new File([new Uint8Array([0xff, 0x00, 0xfe])], 'binary.bin', { type: 'application/octet-stream' }),
+				() => {},
+			),
+		).rejects.toThrow('Binary uploads are not supported');
+		await expect(
+			api.upload(
+				'spoofed.txt',
+				new File([new Uint8Array([0xc3, 0x28])], 'spoofed.txt', { type: 'text/plain' }),
+				() => {},
+			),
+		).rejects.toThrow('Binary uploads are not supported');
+		expect((await api.listFiles('')).entries.map((entry) => entry.name)).not.toContain('binary.bin');
+	});
+
+	it('rejects orphan and cyclic folder relationships in persisted state', () => {
+		const timestamp = new Date().toISOString();
+		const a = '00000000-0000-4000-8000-000000000001';
+		const b = '00000000-0000-4000-8000-000000000002';
+		const folder = (id: string, parentId: string | null) => ({
+			id,
+			name: id,
+			parentId,
+			noteCount: 0,
+			createdAt: timestamp,
+			updatedAt: timestamp,
+		});
+		expect(
+			normalizeLocalTestData({ files: [], events: [], notes: [], folders: [folder(a, b), folder(b, a)] }),
+		).toBeNull();
+		expect(normalizeLocalTestData({ files: [], events: [], notes: [], folders: [folder(a, b)] })).toBeNull();
+		expect(
+			normalizeLocalTestData({
+				files: [
+					{ path: 'missing/child.txt', type: 'file', content: '', contentType: 'text/plain', modifiedAt: timestamp },
+				],
+				events: [],
+				notes: [],
+				folders: [],
+			}),
+		).toBeNull();
+		expect(
+			normalizeLocalTestData({
+				files: [
+					{ path: 'parent', type: 'file', content: '', contentType: 'text/plain', modifiedAt: timestamp },
+					{ path: 'parent/child', type: 'directory', content: '', contentType: '', modifiedAt: timestamp },
+				],
+				events: [],
+				notes: [],
+				folders: [],
+			}),
+		).toBeNull();
+	});
+
+	it('keeps local file mutations inside a reachable directory tree', async () => {
+		await api.login('test', 'test');
+		await expect(api.saveTextFile('missing/child.txt', 'x', 'text/plain')).rejects.toThrow(
+			'Parent directory not found',
+		);
+		await expect(api.mkdir('Welcome.txt/child')).rejects.toThrow('Parent directory not found');
+		await api.mkdir('folder');
+		await api.mkdir('folder/child');
+		await expect(api.move('folder', 'folder/child/nested')).rejects.toThrow('inside itself');
+		await expect(api.move('folder', 'folder')).rejects.toThrow('must differ');
+	});
+
+	it('preserves a valid lunar event and rejects a zero-duration event', async () => {
+		await api.login('test', 'test');
+		const start = '2026-08-29T08:00:00.000Z';
+		const saved = await api.putEvent('default', {
+			title: 'Lunar birthday',
+			start,
+			end: '2026-08-29T09:00:00.000Z',
+			allDay: false,
+			calendarSystem: 'lunar',
+			lunarDate: { year: 2026, month: 7, day: 17, leap: false },
+		});
+		expect(saved.lunarDate).toEqual({ year: 2026, month: 7, day: 17, leap: false });
+		await expect(api.putEvent('default', { title: 'Invalid', start, end: start, allDay: false })).rejects.toThrow(
+			'Invalid local calendar event',
+		);
+		await expect(
+			api.putEvent('default', {
+				title: 'x'.repeat(201),
+				start,
+				end: '2026-08-29T09:00:00.000Z',
+				allDay: false,
+			}),
+		).rejects.toThrow('Invalid local calendar event');
+		await expect(
+			api.putEvent('default', {
+				uid: 'x'.repeat(201),
+				title: 'Invalid UID',
+				start,
+				end: '2026-08-29T09:00:00.000Z',
+				allDay: false,
+			}),
+		).rejects.toThrow('Invalid local calendar event');
+		await expect(
+			api.putEvent('default', {
+				title: 'Invalid location',
+				location: 'x'.repeat(501),
+				start,
+				end: '2026-08-29T09:00:00.000Z',
+				allDay: false,
+			}),
+		).rejects.toThrow('Invalid local calendar event');
+		await expect(
+			api.putEvent('not/a/calendar', {
+				title: 'Invalid calendar',
+				start,
+				end: '2026-08-29T09:00:00.000Z',
+				allDay: false,
+			}),
+		).rejects.toThrow('Invalid calendar identifier');
+	});
+
+	it('changes local calendar revisions on edits and enforces note versions', async () => {
+		await api.login('test', 'test');
+		const start = '2026-08-29T08:00:00.000Z';
+		const beforeCtag = (await api.calendars())[0]!.ctag;
+		const created = await api.putEvent('default', {
+			uid: '逻辑日程',
+			resourceName: 'client-item.ics',
+			title: 'First title',
+			start,
+			end: '2026-08-29T09:00:00.000Z',
+			allDay: false,
+		});
+		const createdCtag = (await api.calendars())[0]!.ctag;
+		const changed = await api.putEvent('default', { ...created, title: 'Changed title' });
+		expect(createdCtag).not.toBe(beforeCtag);
+		expect((await api.calendars())[0]!.ctag).not.toBe(createdCtag);
+		await expect(api.deleteEvent('default', created.uid, '"stale"', 'client-item.ics')).rejects.toMatchObject({
+			status: 412,
+		});
+		await expect(api.deleteEvent('default', changed.uid, changed.etag, 'client-item.ics')).resolves.toBeUndefined();
+		await expect(api.putEvent('default', { ...changed, title: 'Stale resurrection' })).rejects.toMatchObject({
+			status: 412,
+		});
+
+		const note = (await api.notes()).items[0]!;
+		const accessedAt = note.accessedAt;
+		const updated = await api.updateNote(note.id, { pinned: !note.pinned }, note.updatedAt);
+		expect(updated.updatedAt > note.updatedAt).toBe(true);
+		expect(updated.accessedAt).toBe(accessedAt);
+		await expect(api.updateNote(note.id, { archived: true }, note.updatedAt)).rejects.toMatchObject({ status: 409 });
+		await expect(api.deleteNote(note.id, note.updatedAt)).rejects.toMatchObject({ status: 409 });
+		await expect(api.deleteNote(note.id, updated.updatedAt)).resolves.toEqual({ deleted: true });
+
+		const folder = await api.createNoteFolder('Versioned folder');
+		const renamed = await api.updateNoteFolder(folder.id, { name: 'Renamed folder' }, folder.updatedAt);
+		expect(renamed.updatedAt > folder.updatedAt).toBe(true);
+		await expect(api.deleteNoteFolder(folder.id, folder.updatedAt)).rejects.toMatchObject({ status: 409 });
+		await expect(api.deleteNoteFolder(folder.id, renamed.updatedAt)).resolves.toEqual({ deleted: true });
+	});
+
+	it('preserves duplicate logical UIDs in distinct resources and rejects resource/UID mismatches', async () => {
+		await api.login('test', 'test');
+		const start = '2026-08-29T08:00:00.000Z';
+		const first = await api.putEvent('default', {
+			uid: 'shared UID',
+			resourceName: 'first.ics',
+			title: 'First',
+			start,
+			end: '2026-08-29T09:00:00.000Z',
+			allDay: false,
+		});
+		await api.putEvent('default', {
+			uid: 'shared UID',
+			resourceName: 'second.ics',
+			title: 'Second',
+			start,
+			end: '2026-08-29T10:00:00.000Z',
+			allDay: false,
+		});
+		expect(
+			(await api.events('default', '2026-08-29', '2026-08-30')).filter((event) => event.uid === 'shared UID'),
+		).toHaveLength(2);
+		await expect(
+			api.putEvent('default', { ...first, uid: 'different UID', resourceName: 'first.ics' }),
+		).rejects.toMatchObject({ status: 409 });
+		await expect(api.deleteEvent('default', 'different UID', first.etag, 'first.ics')).rejects.toMatchObject({
+			status: 409,
+		});
+	});
+
+	it('returns not-found failures and advances reparented folder and note versions', async () => {
+		await api.login('test', 'test');
+		await expect(api.deleteFile('missing.txt')).rejects.toMatchObject({ status: 404 });
+		await expect(api.deleteEvent('default', 'missing')).rejects.toMatchObject({ status: 404 });
+		await expect(
+			api.deleteNote('00000000-0000-4000-8000-000000000099', '2026-08-29T00:00:00.000Z'),
+		).rejects.toMatchObject({ status: 404 });
+
+		const parent = await api.createNoteFolder('Parent');
+		const child = await api.createNoteFolder('Child', parent.id);
+		const note = await api.createNote('Nested note', '', parent.id);
+		await api.deleteNoteFolder(parent.id, parent.updatedAt);
+		const movedChild = (await api.noteFolders()).find((folder) => folder.id === child.id)!;
+		const movedNote = await api.getNote(note.id);
+		expect(movedChild.parentId).toBeNull();
+		expect(movedChild.updatedAt > child.updatedAt).toBe(true);
+		expect(movedNote.folderId).toBeNull();
+		expect(movedNote.updatedAt > note.updatedAt).toBe(true);
 	});
 });

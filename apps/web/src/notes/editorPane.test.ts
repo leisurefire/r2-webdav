@@ -2,6 +2,34 @@
 
 import { expect, it, vi } from 'vitest';
 
+it('bounds and lazily parses note view preferences', async () => {
+	const values = new Map<string, string>();
+	const getItem = vi.fn((key: string) => values.get(key) ?? null);
+	vi.stubGlobal('localStorage', {
+		getItem,
+		setItem: (key: string, value: string) => values.set(key, value),
+		removeItem: (key: string) => values.delete(key),
+	});
+	const {
+		MAX_NOTE_VIEW_PREFERENCES_CHARACTERS,
+		NOTE_VIEW_PREFERENCES_KEY,
+		noteViewPreferences,
+		resetNoteViewPreferencesCache,
+	} = await import('./editorPane');
+	const noteId = '00000000-0000-4000-8000-000000000001';
+	values.set(NOTE_VIEW_PREFERENCES_KEY, 'x'.repeat(MAX_NOTE_VIEW_PREFERENCES_CHARACTERS + 1));
+	resetNoteViewPreferencesCache();
+	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: false, font: 'sans' });
+	expect(values.has(NOTE_VIEW_PREFERENCES_KEY)).toBe(false);
+
+	values.set(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify({ [noteId]: { fullWidth: true, font: 'serif' } }));
+	resetNoteViewPreferencesCache();
+	getItem.mockClear();
+	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: true, font: 'serif' });
+	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: true, font: 'serif' });
+	expect(getItem).toHaveBeenCalledTimes(1);
+});
+
 it('renders failed editor content as inert text and disables content search', async () => {
 	const values = new Map<string, string>();
 	vi.stubGlobal('localStorage', {

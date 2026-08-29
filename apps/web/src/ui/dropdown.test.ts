@@ -52,4 +52,25 @@ describe('enhanceSelect viewport placement', () => {
 		expect(menu.style.maxHeight).toBe('204px');
 		handle.destroy();
 	});
+
+	it('restores the native select completely and supports repeated destroy calls', () => {
+		const before = document.createElement('span');
+		const select = document.createElement('select');
+		select.tabIndex = 3;
+		select.innerHTML = '<option>One</option>';
+		const after = document.createElement('span');
+		document.body.append(before, select, after);
+
+		const handle = enhanceSelect(select);
+		expect(select.parentElement?.classList.contains('custom-select')).toBe(true);
+		expect(select.tabIndex).toBe(-1);
+		handle.destroy();
+		handle.destroy();
+
+		expect([...document.body.children]).toEqual([before, select, after]);
+		expect(select.classList.contains('custom-select-native')).toBe(false);
+		expect(select.tabIndex).toBe(3);
+		expect(document.querySelector('.custom-select, .custom-select-menu')).toBeNull();
+		expect((select as HTMLSelectElement & { __customSelect?: unknown }).__customSelect).toBeUndefined();
+	});
 });

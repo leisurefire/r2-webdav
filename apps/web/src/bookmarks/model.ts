@@ -23,10 +23,13 @@ export function buildBookmarkFolderTree(
 	labels: { all: string; untitled: string },
 ): BookmarkFolder {
 	const usedFolderKeys = new Set<string>();
+	const nextSuffixByBase = new Map<string, number>();
 	const uniqueFolderKey = (preferred: string): string => {
-		let key = preferred || 'folder';
-		let suffix = 2;
-		while (usedFolderKeys.has(key)) key = `${preferred || 'folder'}#${suffix++}`;
+		const base = preferred || 'folder';
+		let key = base;
+		let suffix = nextSuffixByBase.get(base) ?? 2;
+		while (usedFolderKeys.has(key)) key = `${base}#${suffix++}`;
+		nextSuffixByBase.set(base, suffix);
 		usedFolderKeys.add(key);
 		return key;
 	};
@@ -42,7 +45,7 @@ export function buildBookmarkFolderTree(
 						url: node.url,
 						domain: parsed.hostname,
 						path,
-						dateModified: Number.isFinite(node.dateModified) ? node.dateModified : 0,
+						dateModified: Number.isFinite(new Date(node.dateModified).getTime()) ? node.dateModified : 0,
 					});
 				} catch {
 					// Ignore malformed links.

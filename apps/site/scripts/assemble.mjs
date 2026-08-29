@@ -13,7 +13,7 @@
  * 主站 index.html 不改写：site-shell.js 通过 import.meta.url 自动推断 base。
  * VitePress 文档 base 在构建期由 SITE_BASE 决定。
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, extname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getMainHome, getSiteBase } from './site-base.mjs';
@@ -25,6 +25,19 @@ const site404 = join(siteRoot, '404.html');
 const site404Template = join(siteRoot, '404.template.html');
 const docs404 = join(target, '404.html');
 const siteBase = getSiteBase();
+
+function assertSafeTree(treeRoot, label) {
+	const pending = [treeRoot];
+	while (pending.length > 0) {
+		const current = pending.pop();
+		for (const entry of readdirSync(current, { withFileTypes: true })) {
+			const full = join(current, entry.name);
+			if (entry.isSymbolicLink()) throw new Error(`${label} contains a symbolic link: ${full}`);
+			if (entry.isDirectory()) pending.push(full);
+			else if (!entry.isFile()) throw new Error(`${label} contains an unsupported entry: ${full}`);
+		}
+	}
+}
 
 function renderNotFound(html) {
 	return html.replaceAll('__SITE_HOME__', getMainHome()).replaceAll('__SITE_ASSETS__', `${siteBase}/assets`);
@@ -48,6 +61,8 @@ if (!existsSync(docsDist)) {
 	process.exit(1);
 }
 
+assertSafeTree(docsDist, 'VitePress output');
+
 rmSync(target, { recursive: true, force: true });
 cpSync(docsDist, target, { recursive: true });
 
@@ -69,7 +84,7 @@ cpSync(docsDist, target, { recursive: true });
 function ensureBackdropFilter(css) {
 	// 仅在 -webkit- 后缺少标准属性时补全
 	return css.replace(
-		/-webkit-backdrop-filter:([^;{}]+);(?!backdrop-filter:)/g,
+		/-webkit-backdrop-filter:([^;{}]+);(?!\s*backdrop-filter:)/g,
 		'-webkit-backdrop-filter:$1;backdrop-filter:$1;',
 	);
 }
@@ -85,67 +100,49 @@ function fixStylesheetLinks(html) {
  * GitHub Pages 不会把 /docs/deploy 映射到 deploy.html。
  * 将除 index/404 外的 *.html 复制为 name/index.html。
  */
-function promoteCleanUrlDirs(dir) {
-	const entries = readdirSync(dir);
-	for (const name of entries) {
-		const full = join(dir, name);
-		const st = statSync(full);
-		if (st.isDirectory()) {
-			promoteCleanUrlDirs(full);
+function processHtmlAndPromoteCleanUrls(dir) {
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isSymbolicLink()) throw new Error(`Assembled site contains a symbolic link: ${full}`);
+		if (entry.isDirectory()) {
+			processHtmlAndPromoteCleanUrls(full);
 			continue;
 		}
-		if (extname(name) !== '.html') continue;
-		if (name === 'index.html' || name === '404.html') continue;
+		if (!entry.isFile() || extname(entry.name) !== '.html' || entry.name === '404.html') continue;
 
-		const page = basename(name, '.html');
+		const raw = readFileSync(full, 'utf8');
+		const html = fixStylesheetLinks(raw);
+		if (html !== raw) writeFileSync(full, html);
+		if (entry.name === 'index.html') continue;
+
+		const page = basename(entry.name, '.html');
 		const destDir = join(dir, page);
 		mkdirSync(destDir, { recursive: true });
-		let html = readFileSync(full, 'utf8');
-		html = fixStylesheetLinks(html);
 		writeFileSync(join(destDir, 'index.html'), html);
-		// 同步修正原 html，避免 /docs/deploy.html 也无样式
-		writeFileSync(full, html);
 	}
 }
 
-// 先修正根下所有 html 的 stylesheet
-function fixAllHtml(dir) {
-	for (const name of readdirSync(dir)) {
-		const full = join(dir, name);
-		const st = statSync(full);
-		if (st.isDirectory()) {
-			fixAllHtml(full);
-			continue;
-		}
-		if (extname(name) !== '.html') continue;
-		if (name === '404.html') continue;
-		let html = readFileSync(full, 'utf8');
-		const next = fixStylesheetLinks(html);
-		if (next !== html) writeFileSync(full, next);
-	}
-}
-
-fixAllHtml(target);
-promoteCleanUrlDirs(target);
+processHtmlAndPromoteCleanUrls(target);
 
 // 修正 docs 构建 CSS 中可能丢失的 unprefixed backdrop-filter
 {
 	const assetsDir = join(target, 'assets');
 	if (existsSync(assetsDir)) {
-		for (const name of readdirSync(assetsDir)) {
-			if (!name.endsWith('.css')) continue;
-			const full = join(assetsDir, name);
+		for (const entry of readdirSync(assetsDir, { withFileTypes: true })) {
+			if (!entry.isFile() || !entry.name.endsWith('.css')) continue;
+			const full = join(assetsDir, entry.name);
 			const raw = readFileSync(full, 'utf8');
 			const next = ensureBackdropFilter(raw);
 			if (next !== raw) {
 				writeFileSync(full, next);
-				console.log('已补全 backdrop-filter: ' + name);
+				console.log('已补全 backdrop-filter: ' + entry.name);
 			}
 		}
 	}
 }
 
 writeFileSync(join(siteRoot, '.nojekyll'), '');
+assertSafeTree(siteRoot, 'Assembled site');
 
 console.log('已组装: ' + target);
 console.log(`SITE_BASE=${siteBase || '(root)'}  mainHome=${getMainHome()}`);

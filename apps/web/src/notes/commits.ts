@@ -1,12 +1,13 @@
-import type { Note, NotePage } from '@r2-webdav/shared-types';
+import { mapConcurrent, type Note, type NotePage } from '@r2-webdav/shared-types';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
-import { persistNotePages } from './cache';
+import { cancelPendingNotePagePersistence, persistNotePages } from './cache';
 import { discardNoteOutbox, noteOutbox, persistNoteOutbox, type NoteChanges } from './outbox';
 import { notesData } from './store';
 import { sortNotes } from './sorting';
 import { paintNoteSaveStatus, type NoteSaveState } from './status';
 import type { NoteSyncField, ProtectedNoteFields } from './sync';
+import { noteMutationRequestFits } from './validation';
 
 export interface NoteCommitState {
 	note: Note;
@@ -20,6 +21,9 @@ export interface NoteCommitState {
 	failureReported: boolean;
 	attempts: number;
 	blocked: boolean;
+	conflicted: boolean;
+	expectedUpdatedAt: string;
+	paused: boolean;
 }
 
 export const NOTE_AUTOSAVE_IDLE_DELAY = 2_500;
@@ -28,7 +32,7 @@ export const NOTE_AUTOSAVE_RETRY_DELAY = 10_000;
 export const noteCommitStates = new Map<string, NoteCommitState>();
 let noteSessionEnding = false;
 
-export function noteCommitState(data: NotePage, note: Note): NoteCommitState {
+export function noteCommitState(data: NotePage, note: Note, expectedUpdatedAt = note.updatedAt): NoteCommitState {
 	let state = noteCommitStates.get(note.id);
 	if (state) {
 		state.note = note;
@@ -47,6 +51,9 @@ export function noteCommitState(data: NotePage, note: Note): NoteCommitState {
 		failureReported: false,
 		attempts: 0,
 		blocked: false,
+		conflicted: false,
+		expectedUpdatedAt,
+		paused: false,
 	};
 	noteCommitStates.set(note.id, state);
 	return state;
@@ -54,16 +61,18 @@ export function noteCommitState(data: NotePage, note: Note): NoteCommitState {
 
 export function restoreNoteOutbox(data: NotePage): void {
 	if (noteSessionEnding) return;
+	const notesById = new Map(data.items.map((note) => [note.id, note]));
 	for (const mutation of noteOutbox.values()) {
-		const note = data.items.find((item) => item.id === mutation.id);
+		const note = notesById.get(mutation.id);
 		if (!note) continue;
 		Object.assign(note, mutation.changes, { updatedAt: mutation.updatedAt });
-		const state = noteCommitState(data, note);
+		const state = noteCommitState(data, note, mutation.expectedUpdatedAt);
 		const alreadyQueued = Boolean(state.pending || state.inflight || state.active);
 		state.pending = { ...(state.pending ?? {}), ...mutation.changes };
 		state.attempts = mutation.attempts;
 		state.status = 'pending';
 		state.blocked = !Number.isFinite(mutation.nextAttemptAt);
+		state.conflicted = state.blocked;
 		if (!alreadyQueued && !state.blocked) scheduleNoteCommit(state, Math.max(0, mutation.nextAttemptAt - Date.now()));
 	}
 }
@@ -73,8 +82,12 @@ function nextNoteMutationEpoch(): number {
 	return ++noteMutationEpoch;
 }
 export const noteMutationFieldEpochs = new Map<string, Map<NoteSyncField, number>>();
+const confirmedMutationNotes = new Set<string>();
+const activeSyncSnapshotEpochs = new Map<number, number>();
+let nextSyncSnapshotId = 0;
 
 export interface NoteSyncSnapshot {
+	id: number;
 	epoch: number;
 	dirtyFields: Map<string, Set<NoteSyncField>>;
 }
@@ -84,6 +97,7 @@ export function noteChangeFields(changes: NoteChanges | null): NoteSyncField[] {
 }
 
 export function recordNoteMutation(noteId: string, changes: NoteChanges): void {
+	confirmedMutationNotes.delete(noteId);
 	const fields = noteMutationFieldEpochs.get(noteId) ?? new Map<NoteSyncField, number>();
 	for (const field of noteChangeFields(changes)) fields.set(field, nextNoteMutationEpoch());
 	noteMutationFieldEpochs.set(noteId, fields);
@@ -95,7 +109,34 @@ export function captureNoteSyncSnapshot(): NoteSyncSnapshot {
 		const fields = new Set([...noteChangeFields(state.inflight), ...noteChangeFields(state.pending)]);
 		if (fields.size) dirtyFields.set(noteId, fields);
 	}
-	return { epoch: noteMutationEpoch, dirtyFields };
+	const snapshot = { id: ++nextSyncSnapshotId, epoch: noteMutationEpoch, dirtyFields };
+	activeSyncSnapshotEpochs.set(snapshot.id, snapshot.epoch);
+	return snapshot;
+}
+
+function pruneConfirmedMutationEpochs(): void {
+	let oldestActiveEpoch = Number.POSITIVE_INFINITY;
+	for (const epoch of activeSyncSnapshotEpochs.values()) oldestActiveEpoch = Math.min(oldestActiveEpoch, epoch);
+	for (const noteId of confirmedMutationNotes) {
+		const fields = noteMutationFieldEpochs.get(noteId);
+		if (!fields) {
+			confirmedMutationNotes.delete(noteId);
+			continue;
+		}
+		for (const [field, epoch] of fields) {
+			// A request captured before this mutation still needs the epoch to
+			// protect the acknowledged local value from its older response.
+			if (epoch <= oldestActiveEpoch) fields.delete(field);
+		}
+		if (fields.size) continue;
+		noteMutationFieldEpochs.delete(noteId);
+		confirmedMutationNotes.delete(noteId);
+	}
+}
+
+export function releaseNoteSyncSnapshot(snapshot: NoteSyncSnapshot): void {
+	activeSyncSnapshotEpochs.delete(snapshot.id);
+	pruneConfirmedMutationEpochs();
 }
 
 export function protectedNoteFieldsSince(snapshot: NoteSyncSnapshot): ProtectedNoteFields {
@@ -141,7 +182,7 @@ export function hasUnsyncedNoteChanges(): boolean {
 
 export function scheduleNoteCommit(state: NoteCommitState, delay = NOTE_AUTOSAVE_IDLE_DELAY): void {
 	window.clearTimeout(state.idleTimer);
-	if (noteSessionEnding || !state.pending) return;
+	if (noteSessionEnding || state.paused || !state.pending) return;
 	state.idleTimer = window.setTimeout(() => void savePendingNote(state), delay);
 	if (!state.intervalTimer && delay === NOTE_AUTOSAVE_IDLE_DELAY) {
 		state.intervalTimer = window.setTimeout(() => {
@@ -158,6 +199,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	state.intervalTimer = 0;
 	if (noteSessionEnding) return false;
 	if (state.active) return state.active;
+	if (state.blocked) return false;
 	if (!state.pending) return true;
 	const changes = state.pending;
 	state.pending = null;
@@ -174,9 +216,10 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	paintNoteSaveStatus(state.note.id, state.status);
 	state.active = (async () => {
 		try {
-			const updated = await api.updateNote(state.note.id, changes);
+			const updated = await api.updateNote(state.note.id, changes, state.expectedUpdatedAt);
 			if (noteSessionEnding) return false;
 			const localUpdatedAt = state.note.updatedAt;
+			state.expectedUpdatedAt = updated.updatedAt;
 			Object.assign(state.note, updated);
 			if (state.pending) {
 				Object.assign(state.note, state.pending);
@@ -185,12 +228,13 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			const current = state.data.items.find((note) => note.id === updated.id);
 			if (current && current !== state.note) Object.assign(current, state.note);
 			sortNotes(state.data.items);
-			persistNotePages();
+			persistNotePages(true);
 			state.failureReported = false;
 			if (state.pending) {
 				const pending = noteOutbox.get(state.note.id);
 				if (pending) {
 					pending.changes = { ...state.pending };
+					pending.expectedUpdatedAt = state.expectedUpdatedAt;
 					pending.updatedAt = state.note.updatedAt;
 					pending.nextAttemptAt = Date.now() + NOTE_AUTOSAVE_IDLE_DELAY;
 				}
@@ -221,6 +265,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 				error.status < 500 &&
 				error.status !== 408 &&
 				error.status !== 429;
+			state.conflicted = error instanceof ApiError && [404, 409, 412].includes(error.status);
 			const pending = noteOutbox.get(state.note.id);
 			if (pending) {
 				pending.changes = { ...state.pending };
@@ -240,33 +285,87 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 		} finally {
 			state.inflight = null;
 			state.active = null;
-			if (!noteSessionEnding && state.pending && !state.blocked) {
+			if (!noteSessionEnding && !state.paused && state.pending && !state.blocked) {
 				const nextAttemptAt = noteOutbox.get(state.note.id)?.nextAttemptAt ?? Date.now() + NOTE_AUTOSAVE_RETRY_DELAY;
 				scheduleNoteCommit(state, Math.max(0, nextAttemptAt - Date.now()));
+			} else if (!noteSessionEnding && !state.pending && state.status === 'synced') {
+				// A settled state otherwise retains its Note and entire NotePage for
+				// the rest of the session. The painted status is already in the DOM.
+				noteCommitStates.delete(state.note.id);
+				confirmedMutationNotes.add(state.note.id);
+				pruneConfirmedMutationEpochs();
 			}
 		}
 	})();
 	return state.active;
 }
 
-export function queueNoteCommit(data: NotePage, note: Note, changes: NoteChanges): void {
+export function queueNoteCommit(
+	data: NotePage,
+	note: Note,
+	changes: NoteChanges,
+	expectedUpdatedAt = note.updatedAt,
+): void {
 	if (noteSessionEnding) return;
 	recordNoteMutation(note.id, changes);
-	const state = noteCommitState(data, note);
-	state.blocked = false;
-	state.pending = { ...(state.pending ?? {}), ...changes };
+	const state = noteCommitState(data, note, expectedUpdatedAt);
+	if (!state.conflicted) state.blocked = false;
+	const pending = { ...(state.pending ?? {}), ...changes };
+	const outboxChanges = { ...(state.inflight ?? {}), ...pending };
+	if (!noteMutationRequestFits({ ...outboxChanges, expectedUpdatedAt: state.expectedUpdatedAt })) {
+		state.blocked = true;
+		state.status = 'failed';
+		paintNoteSaveStatus(note.id, state.status);
+		toast('This note is too large to save. Reduce its content before continuing.');
+		return;
+	}
+	state.pending = pending;
 	// Typing during a failed sync must not reset the backoff ladder.
 	noteOutbox.set(note.id, {
 		id: note.id,
-		changes: { ...(state.inflight ?? {}), ...state.pending },
+		changes: outboxChanges,
+		expectedUpdatedAt: state.expectedUpdatedAt,
 		updatedAt: note.updatedAt,
 		attempts: state.attempts,
-		nextAttemptAt: Date.now() + NOTE_AUTOSAVE_IDLE_DELAY,
+		nextAttemptAt: state.blocked ? Number.POSITIVE_INFINITY : Date.now() + NOTE_AUTOSAVE_IDLE_DELAY,
 	});
 	persistNoteOutbox();
-	state.status = 'pending';
+	state.status = state.blocked ? 'failed' : 'pending';
 	paintNoteSaveStatus(note.id, state.status);
-	scheduleNoteCommit(state);
+	if (!state.blocked) scheduleNoteCommit(state);
+}
+
+export interface PausedNoteCommit {
+	expectedUpdatedAt: string;
+	state: NoteCommitState | null;
+}
+
+/** Wait for an in-flight PATCH, then freeze deferred work without dropping its recovery draft. */
+export async function pauseNoteCommitForDelete(note: Note): Promise<PausedNoteCommit> {
+	const state = noteCommitStates.get(note.id) ?? null;
+	if (!state) return { expectedUpdatedAt: note.updatedAt, state: null };
+	state.paused = true;
+	window.clearTimeout(state.idleTimer);
+	window.clearTimeout(state.intervalTimer);
+	while (state.active) await state.active;
+	return { expectedUpdatedAt: state.expectedUpdatedAt, state };
+}
+
+export function resumePausedNoteCommit(handle: PausedNoteCommit): void {
+	const { state } = handle;
+	if (!state) return;
+	state.paused = false;
+	if (state.pending) {
+		noteCommitStates.set(state.note.id, state);
+		if (!state.blocked) scheduleNoteCommit(state);
+	} else if (!state.active && !state.inflight && state.status === 'synced') {
+		// An in-flight save can settle while deletion is waiting. If DELETE then
+		// fails there is no deferred draft to resume, so retaining this state would
+		// keep both the Note and its full NotePage alive for the session.
+		if (noteCommitStates.get(state.note.id) === state) noteCommitStates.delete(state.note.id);
+		confirmedMutationNotes.add(state.note.id);
+		pruneConfirmedMutationEpochs();
+	}
 }
 
 export async function flushNoteCommit(noteId: string): Promise<void> {
@@ -286,12 +385,15 @@ export async function flushNoteCommit(noteId: string): Promise<void> {
 
 export async function flushAllNoteCommits(): Promise<void> {
 	if (noteSessionEnding) return;
-	await Promise.all(Array.from(noteCommitStates.keys(), (noteId) => flushNoteCommit(noteId)));
+	await mapConcurrent([...noteCommitStates.keys()], 4, async (noteId) => {
+		if (!noteSessionEnding) await flushNoteCommit(noteId);
+	});
 }
 
 /** Stop every deferred writer before account storage is removed during logout. */
 export function prepareNotesForSessionEnd(): void {
 	noteSessionEnding = true;
+	cancelPendingNotePagePersistence();
 	for (const state of noteCommitStates.values()) {
 		window.clearTimeout(state.idleTimer);
 		window.clearTimeout(state.intervalTimer);
@@ -299,6 +401,9 @@ export function prepareNotesForSessionEnd(): void {
 		state.blocked = true;
 	}
 	noteCommitStates.clear();
+	noteMutationFieldEpochs.clear();
+	confirmedMutationNotes.clear();
+	activeSyncSnapshotEpochs.clear();
 	discardNoteOutbox();
 }
 
@@ -309,6 +414,8 @@ export function discardNoteCommit(noteId: string): void {
 	window.clearTimeout(state.intervalTimer);
 	state.pending = null;
 	noteCommitStates.delete(noteId);
+	noteMutationFieldEpochs.delete(noteId);
+	confirmedMutationNotes.delete(noteId);
 	noteOutbox.delete(noteId);
 	persistNoteOutbox(true);
 }

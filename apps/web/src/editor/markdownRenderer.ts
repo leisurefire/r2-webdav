@@ -256,10 +256,48 @@ function sanitizedContainer(parsed: string): HTMLElement {
 	const sanitized = DOMPurify.sanitize(parsed, {
 		ADD_ATTR: ['target', 'data-embed'],
 		ALLOW_DATA_ATTR: false,
+		FORBID_TAGS: [
+			'form',
+			'input',
+			'button',
+			'select',
+			'option',
+			'textarea',
+			'fieldset',
+			'legend',
+			'iframe',
+			'object',
+			'embed',
+		],
+		FORBID_ATTR: ['action', 'form', 'formaction', 'method', 'srcdoc', 'autofocus'],
 		RETURN_DOM_FRAGMENT: true,
 	});
 	const container = document.createElement('div');
 	container.append(sanitized);
+	const safeKatexStyleProperties = new Set([
+		'height',
+		'margin-left',
+		'margin-right',
+		'min-width',
+		'top',
+		'vertical-align',
+		'width',
+	]);
+	container.querySelectorAll<HTMLElement>('[style]').forEach((element) => {
+		if (!element.closest('.katex')) {
+			element.removeAttribute('style');
+			return;
+		}
+		const declarations: string[] = [];
+		for (const property of safeKatexStyleProperties) {
+			const value = element.style.getPropertyValue(property).trim();
+			const numeric = /^(-?\d+(?:\.\d+)?)em$/.exec(value);
+			if (!numeric || Math.abs(Number(numeric[1])) > 100) continue;
+			declarations.push(`${property}:${value}`);
+		}
+		if (declarations.length) element.setAttribute('style', declarations.join(';'));
+		else element.removeAttribute('style');
+	});
 	container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
 		if (markdownLinkOpensNewTab(anchor.getAttribute('href') ?? '')) {
 			anchor.target = '_blank';
@@ -268,6 +306,11 @@ function sanitizedContainer(parsed: string): HTMLElement {
 			anchor.removeAttribute('target');
 			anchor.removeAttribute('rel');
 		}
+	});
+	container.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
+		image.setAttribute('loading', 'lazy');
+		image.setAttribute('decoding', 'async');
+		image.setAttribute('referrerpolicy', 'no-referrer');
 	});
 	decorateCallouts(container);
 	// Compact loose single-paragraph list items across the whole note body too.

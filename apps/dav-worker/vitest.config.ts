@@ -1,5 +1,11 @@
-import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
 import { defineConfig } from 'vitest/config';
+
+const migrationsPath = decodeURIComponent(new URL('./migrations', import.meta.url).pathname).replace(
+	/^\/(?=[A-Za-z]:\/)/,
+	'',
+);
+const testMigrations = await readD1Migrations(migrationsPath);
 
 export default defineConfig({
 	plugins: [
@@ -10,6 +16,7 @@ export default defineConfig({
 					USERNAME: 'test-user',
 					PASSWORD: 'test-password',
 					CORS_ORIGIN: 'https://app.example.com',
+					TEST_MIGRATIONS: testMigrations,
 				},
 			},
 		}),

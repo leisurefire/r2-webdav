@@ -43,7 +43,7 @@ JSON 错误响应：
 }
 ```
 
-错误码包括 `BAD_REQUEST`、`UNAUTHORIZED`、`FORBIDDEN`、`NOT_FOUND`、`METHOD_NOT_ALLOWED`、`CONFLICT`、`LOCKED`、`PRECONDITION_FAILED` 和 `INTERNAL_ERROR`。已存在的端点收到不支持的 HTTP 方法时返回 `405 METHOD_NOT_ALLOWED`，并通过 `Allow` 响应头列出可用方法；未知路径返回 `404 NOT_FOUND`。
+错误码包括 `BAD_REQUEST`、`PAYLOAD_TOO_LARGE`、`RATE_LIMITED`、`UNAUTHORIZED`、`FORBIDDEN`、`NOT_FOUND`、`METHOD_NOT_ALLOWED`、`CONFLICT`、`LOCKED`、`PRECONDITION_FAILED` 和 `INTERNAL_ERROR`。已存在的端点收到不支持的 HTTP 方法时返回 `405 METHOD_NOT_ALLOWED`，并通过 `Allow` 响应头列出可用方法；未知路径返回 `404 NOT_FOUND`。
 
 ## 系统
 
@@ -75,8 +75,8 @@ curl -X POST https://dav.example.com/api/v1/auth/login \
 {
 	"ok": true,
 	"data": {
-		"token": "r2s_example",
-		"expiresAt": "2026-08-24T12:00:00.000Z"
+		"token": "123e4567-e89b-42d3-a456-426614174000.mG_2G0l8t5Nw4x6QpYz9Vc3Ha7Rb1Kd0Ef2Ui8Jo5Ls",
+		"expiresAt": "2026-09-28T12:00:00.000Z"
 	}
 }
 ```
@@ -195,7 +195,7 @@ curl -L "https://dav.example.com/api/v1/fs/content?path=documents/readme.md&down
 
 ### `POST /api/v1/fs/move`
 
-用于移动或重命名。`overwrite` 默认为 `true`。
+用于移动或重命名。`overwrite` 默认为 `false`；只有调用方显式传入 `true` 时才允许替换已存在的目标。
 
 ```json
 {

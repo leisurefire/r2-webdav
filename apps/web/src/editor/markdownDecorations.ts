@@ -135,6 +135,7 @@ function rangeIndexOverlaps(index: RangeIndex, from: number, to: number): boolea
 export function collectInlineFormatBlocks(
 	state: EditorState,
 	structuralBlocks: StructuralBlock[],
+	documentText = state.doc.toString(),
 ): InlineFormatBlock[] {
 	const candidates: InlineFormatBlock[] = [];
 	const structuralIndex = createRangeIndex(structuralBlocks);
@@ -151,14 +152,18 @@ export function collectInlineFormatBlocks(
 	});
 
 	let lineOffset = 0;
-	for (const line of state.doc.toString().split('\n')) {
+	while (lineOffset <= documentText.length) {
+		const newline = documentText.indexOf('\n', lineOffset);
+		const lineEnd = newline < 0 ? documentText.length : newline;
+		const line = documentText.slice(lineOffset, lineEnd);
 		for (const range of collectInlineExcludedRanges(line))
 			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind });
 		for (const range of collectObsidianInlineRanges(line))
 			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind });
 		for (const range of collectWikiLinkRanges(line))
 			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind, name: range.kind });
-		lineOffset += line.length + 1;
+		if (newline < 0) break;
+		lineOffset = newline + 1;
 	}
 
 	const priority: Record<InlineFormatKind, number> = {
@@ -201,10 +206,34 @@ function selectionTouchesInlineRange(state: EditorState, from: number, to: numbe
 	);
 }
 
-function containingRange(ranges: Array<{ from: number; to: number }>, from: number, to: number) {
-	return ranges
-		.filter((range) => range.from <= from && range.to >= to)
-		.sort((left, right) => left.to - left.from - (right.to - right.from))[0];
+type ContainingRangeIndex = {
+	ranges: Array<{ from: number; to: number }>;
+	starts: number[];
+	parents: number[];
+};
+
+function createContainingRangeIndex(ranges: Array<{ from: number; to: number }>): ContainingRangeIndex {
+	const sorted = [...ranges].sort((left, right) => left.from - right.from || right.to - left.to);
+	const parents = new Array<number>(sorted.length).fill(-1);
+	const stack: number[] = [];
+	for (let index = 0; index < sorted.length; index += 1) {
+		const range = sorted[index];
+		while (stack.length && sorted[stack.at(-1)!].to <= range.from) stack.pop();
+		while (stack.length && sorted[stack.at(-1)!].to < range.to) stack.pop();
+		parents[index] = stack.at(-1) ?? -1;
+		stack.push(index);
+	}
+	return { ranges: sorted, starts: sorted.map((range) => range.from), parents };
+}
+
+function containingRange(index: ContainingRangeIndex, from: number, to: number) {
+	let candidate = upperBound(index.starts, from) - 1;
+	while (candidate >= 0) {
+		const range = index.ranges[candidate];
+		if (range.from <= from && range.to >= to) return range;
+		candidate = index.parents[candidate];
+	}
+	return undefined;
 }
 
 type DocumentDecorationAnalysis = {
@@ -214,8 +243,8 @@ type DocumentDecorationAnalysis = {
 	blockIndex: RangeIndex;
 	inlineBlocks: InlineFormatBlock[];
 	inlineIndex: RangeIndex;
-	listItems: Array<{ from: number; to: number }>;
-	headings: Array<{ from: number; to: number }>;
+	listItems: ContainingRangeIndex;
+	headings: ContainingRangeIndex;
 	resolvedLinks: Map<string, ResolvedLink>;
 	selectionActivations: RangeSet<SelectionActivation>;
 };
@@ -232,24 +261,33 @@ class SelectionActivation extends RangeValue {
 	}
 }
 
+export function collectUncoveredQuoteBlocks(
+	state: EditorState,
+	structuralBlocks: readonly StructuralBlock[],
+): StructuralBlock[] {
+	const structuralIndex = createRangeIndex(structuralBlocks);
+	const quoteBlocks: StructuralBlock[] = [];
+	syntaxTree(state).iterate({
+		enter(node) {
+			if (node.name !== 'Blockquote') return;
+			if (!rangeIndexOverlaps(structuralIndex, node.from, node.to))
+				quoteBlocks.push({ from: node.from, to: node.to, kind: 'quote' });
+			return false;
+		},
+	});
+	return quoteBlocks;
+}
+
 function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 	const tree = syntaxTree(state);
 	const cached = documentAnalysisCache.get(state.doc);
 	if (cached?.tree === tree) return cached;
 	const text = state.doc.toString();
 	const structuralBlocks = collectStructuralBlocks(text);
-	const quoteBlocks: StructuralBlock[] = [];
-	tree.iterate({
-		enter(node) {
-			if (node.name !== 'Blockquote') return;
-			if (!structuralBlocks.some((block) => node.from < block.to && node.to > block.from))
-				quoteBlocks.push({ from: node.from, to: node.to, kind: 'quote' });
-			return false;
-		},
-	});
+	const quoteBlocks = collectUncoveredQuoteBlocks(state, structuralBlocks);
 	const blocks = [...structuralBlocks, ...quoteBlocks].sort((left, right) => left.from - right.from);
 	const blockIndex = createRangeIndex(blocks);
-	const inlineBlocks = collectInlineFormatBlocks(state, blocks);
+	const inlineBlocks = collectInlineFormatBlocks(state, blocks, text);
 	const inlineIndex = createRangeIndex(inlineBlocks);
 	const listItems: Array<{ from: number; to: number }> = [];
 	const headings: Array<{ from: number; to: number }> = [];
@@ -311,8 +349,8 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 		blockIndex,
 		inlineBlocks,
 		inlineIndex,
-		listItems,
-		headings,
+		listItems: createContainingRangeIndex(listItems),
+		headings: createContainingRangeIndex(headings),
 		resolvedLinks,
 		selectionActivations: RangeSet.of(activationRanges, true),
 	};
@@ -398,22 +436,26 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 					Decoration.replace({ widget: new InlineMarkdownWidget(source, inline.from, inline.to, inline.kind) }),
 				);
 		}
-		for (let lineNo = 1; lineNo <= state.doc.lines; lineNo += 1) {
-			const line = state.doc.line(lineNo);
-			if (rangeIndexContainsPoint(blockIndex, line.from)) continue;
-			const listLine = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(line.text);
+		let lineFrom = 0;
+		for (const lineText of state.doc.iterLines()) {
+			const lineTo = lineFrom + lineText.length;
+			if (rangeIndexContainsPoint(blockIndex, lineFrom)) {
+				lineFrom = lineTo + 1;
+				continue;
+			}
+			const listLine = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(lineText);
 			if (listLine) {
 				const indent = listLine[1]!.replace(/\t/g, '  ').length;
 				const depth = Math.min(8, Math.max(1, Math.floor(indent / 2) + 1));
-				add(line.from, line.from, Decoration.line({ class: `cm-live-list-line cm-live-list-depth-${depth}` }));
+				add(lineFrom, lineFrom, Decoration.line({ class: `cm-live-list-line cm-live-list-depth-${depth}` }));
 			}
-			const task = /^(\s*(?:[-+*]|\d+[.)])\s+)\[([ xX])\]\s+/.exec(line.text);
+			const task = /^(\s*(?:[-+*]|\d+[.)])\s+)\[([ xX])\]\s+/.exec(lineText);
 			if (task) {
-				const markerFrom = line.from + task[1].length;
+				const markerFrom = lineFrom + task[1].length;
 				const markerTo = markerFrom + 3;
-				const itemRange = containingRange(listItems, markerFrom, Math.min(line.to, markerTo + 1)) ?? {
-					from: line.from,
-					to: line.to,
+				const itemRange = containingRange(listItems, markerFrom, Math.min(lineTo, markerTo + 1)) ?? {
+					from: lineFrom,
+					to: lineTo,
 				};
 				if (!selectionTouchesRange(state, itemRange.from, itemRange.to))
 					add(
@@ -422,6 +464,7 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 						Decoration.replace({ widget: new CheckboxWidget(task[2].toLowerCase() === 'x', markerFrom, markerTo) }),
 					);
 			}
+			lineFrom = lineTo + 1;
 		}
 		tree.iterate({
 			from: 0,

@@ -7,6 +7,11 @@ import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect } from '../ui/dropdown';
 import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, segmentControlMarkup } from '../ui/markup';
 import { setControlPressed } from '../ui/controls';
+import {
+	MAX_EVENT_DESCRIPTION_CHARACTERS,
+	MAX_EVENT_LOCATION_CHARACTERS,
+	MAX_EVENT_TITLE_CHARACTERS,
+} from '../calendarValidation';
 import { inputDate } from './calendarDates';
 import { normalizeAllDayRange } from './calendarLayout';
 
@@ -16,6 +21,7 @@ export async function eventDialog(
 	defaultDate?: Date,
 ): Promise<'saved' | 'deleted' | null> {
 	return new Promise((resolve) => {
+		let inFlight = false;
 		const start = existing ? new Date(existing.seriesStart ?? existing.start) : new Date(defaultDate ?? new Date());
 		if (!existing) start.setHours(9, 0, 0, 0);
 		const duration = existing ? Math.max(1, Date.parse(existing.end) - Date.parse(existing.start)) : 60 * 60_000;
@@ -199,13 +205,13 @@ export async function eventDialog(
 				${formFieldMarkup({ label: copy.type, control: eventKindControl })}
 				${formFieldMarkup({ label: copy.calendar, control: calendarSystemControl })}
 			</div>
-			${formFieldMarkup({ label: copy.title, controlId: 'event-title', control: `<input class="input" id="event-title" value="${html(existing?.title ?? '')}" required>` })}
+			${formFieldMarkup({ label: copy.title, controlId: 'event-title', control: `<input class="input" id="event-title" value="${html(existing?.title ?? '')}" maxlength="${MAX_EVENT_TITLE_CHARACTERS}" required>` })}
 			<div class="event-dialog-section" id="event-solar-fields"><div class="event-time-grid">${solarTimeFields}</div><div class="date-conversion-preview" id="event-solar-preview"><i data-lucide="moon-star"></i><span></span></div></div>
 			<div class="event-dialog-section" id="event-lunar-fields" hidden><div class="lunar-date-grid">${lunarDateFields}</div><label class="checkbox-row"><input type="checkbox" id="event-lunar-leap" ${initialLunar.leap ? 'checked' : ''}> ${copy.leap}</label><div class="date-conversion-preview" id="event-lunar-preview"><i data-lucide="calendar-days"></i><span></span></div><div class="event-time-grid lunar-time-fields">${lunarTimeFields}</div></div>
 			<div class="field event-all-day-field"><label class="checkbox-row"><input type="checkbox" id="event-all-day" ${existing?.allDay ? 'checked' : ''}> ${copy.allDay}</label></div>
 			<div class="birthday-repeat" id="birthday-repeat" hidden><span>${copy.repeat}</span><strong>${copy.yearly}</strong></div>
-			${formFieldMarkup({ label: copy.location, controlId: 'event-location', control: `<input class="input" id="event-location" value="${html(existing?.location ?? '')}">` })}
-			${formFieldMarkup({ label: copy.description, controlId: 'event-description', control: `<textarea class="input" id="event-description">${html(existing?.description ?? '')}</textarea>` })}
+			${formFieldMarkup({ label: copy.location, controlId: 'event-location', control: `<input class="input" id="event-location" value="${html(existing?.location ?? '')}" maxlength="${MAX_EVENT_LOCATION_CHARACTERS}">` })}
+			${formFieldMarkup({ label: copy.description, controlId: 'event-description', control: `<textarea class="input" id="event-description" maxlength="${MAX_EVENT_DESCRIPTION_CHARACTERS}">${html(existing?.description ?? '')}</textarea>` })}
 			${dialogActionsMarkup([
 				existing
 					? buttonMarkup({
@@ -289,20 +295,43 @@ export async function eventDialog(
 			resolve(result);
 			if (dialog.open) dialog.close(result ?? 'cancel');
 		};
+		const setBusy = (busy: boolean) => {
+			inFlight = busy;
+			dialog.querySelectorAll<HTMLButtonElement>('button').forEach((button) => (button.disabled = busy));
+		};
 		dialog.querySelector('#event-cancel')?.addEventListener('click', () => finish(null));
 		dialog.querySelector('#event-delete')?.addEventListener('click', async () => {
+			if (inFlight) return;
 			if (!existing || !(await confirmAction(`${copy.delete}?`, existing.title))) return;
+			setBusy(true);
 			try {
-				await api.deleteEvent(calendar.id, existing.uid);
+				await api.deleteEvent(
+					calendar.id,
+					existing.uid,
+					existing.etag,
+					(existing as CalendarEvent & { resourceName?: string }).resourceName,
+				);
 				finish('deleted');
 			} catch (error) {
 				toast(errorMessage(error));
+				if (dialog.open) setBusy(false);
 			}
 		});
 		dialog.querySelector<HTMLFormElement>('#event-form')?.addEventListener('submit', async (event) => {
 			event.preventDefault();
+			if (inFlight) return;
+			setBusy(true);
 			const value = (id: string) => dialog.querySelector<HTMLInputElement>(id)!.value;
 			try {
+				const title = value('#event-title').trim();
+				const location = value('#event-location');
+				const description = dialog.querySelector<HTMLTextAreaElement>('#event-description')!.value;
+				if (!title || title.length > MAX_EVENT_TITLE_CHARACTERS)
+					throw new Error(`Title must be between 1 and ${MAX_EVENT_TITLE_CHARACTERS} characters.`);
+				if (location.length > MAX_EVENT_LOCATION_CHARACTERS)
+					throw new Error(`Location cannot exceed ${MAX_EVENT_LOCATION_CHARACTERS} characters.`);
+				if (description.length > MAX_EVENT_DESCRIPTION_CHARACTERS)
+					throw new Error(`Notes cannot exceed ${MAX_EVENT_DESCRIPTION_CHARACTERS} characters.`);
 				const allDay = kind === 'birthday' || dialog.querySelector<HTMLInputElement>('#event-all-day')!.checked;
 				let eventStart: Date;
 				let eventEnd: Date;
@@ -317,6 +346,7 @@ export async function eventDialog(
 						solar = Lunar.fromYmd(year, leap ? -month : month, day).getSolar();
 					} catch {
 						toast(copy.invalidLunar);
+						setBusy(false);
 						return;
 					}
 					const [startHour, startMinute] = (kind === 'birthday' ? '00:00' : value('#event-start-time'))
@@ -344,12 +374,14 @@ export async function eventDialog(
 				}
 				await api.putEvent(calendar.id, {
 					uid: existing?.uid,
-					title: value('#event-title'),
+					etag: existing?.etag,
+					resourceName: (existing as (CalendarEvent & { resourceName?: string }) | undefined)?.resourceName,
+					title,
 					start: eventStart.toISOString(),
 					end: eventEnd.toISOString(),
 					allDay,
-					location: value('#event-location'),
-					description: dialog.querySelector<HTMLTextAreaElement>('#event-description')!.value,
+					location,
+					description,
 					kind,
 					calendarSystem,
 					recurrence: kind === 'birthday' ? 'yearly' : undefined,
@@ -358,6 +390,7 @@ export async function eventDialog(
 				finish('saved');
 			} catch (error) {
 				toast(errorMessage(error));
+				if (dialog.open) setBusy(false);
 			}
 		});
 		dialog.addEventListener(

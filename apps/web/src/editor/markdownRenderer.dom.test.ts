@@ -40,13 +40,28 @@ status: draft
 		const container = document.createElement('div');
 		container.innerHTML = rendered;
 		expect(container.querySelector('script')).toBeNull();
-		expect(container.querySelector('img')?.hasAttribute('onerror')).toBe(false);
+		const image = container.querySelector('img');
+		expect(image?.hasAttribute('onerror')).toBe(false);
+		expect(image?.getAttribute('loading')).toBe('lazy');
+		expect(image?.getAttribute('decoding')).toBe('async');
+		expect(image?.getAttribute('referrerpolicy')).toBe('no-referrer');
 		expect(
 			[...container.querySelectorAll<HTMLAnchorElement>('a[href]')].some((anchor) =>
 				anchor.getAttribute('href')?.toLowerCase().startsWith('javascript:'),
 			),
 		).toBe(false);
-		expect(rendered).toContain('<img src="x">');
+		expect(rendered).toContain('<img src="x"');
+	});
+
+	it('removes interactive forms and raw full-screen presentation styles', () => {
+		const rendered = renderMarkdown(
+			'<form action="/api/v1/auth/logout"><input autofocus><button formaction="/api/v1/fs">Submit</button></form><div style="position:fixed;inset:0;z-index:999999">cover</div>',
+		);
+		const container = document.createElement('div');
+		container.innerHTML = rendered;
+		expect(container.querySelector('form, input, button')).toBeNull();
+		expect(container.textContent).toContain('cover');
+		expect(container.querySelector('[style]')).toBeNull();
 	});
 
 	it('preserves headings, callouts, frontmatter, and KaTeX output', () => {
@@ -61,5 +76,6 @@ owner: team
 		expect(rendered.html).toContain('class="markdown-frontmatter"');
 		expect(rendered.html).toContain('class="markdown-callout markdown-callout-note"');
 		expect(rendered.html).toContain('class="katex"');
+		expect(rendered.html).toContain('style=');
 	});
 });

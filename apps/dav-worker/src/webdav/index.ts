@@ -1,7 +1,8 @@
 import { readTextBody } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
 import { FILE_ROOT } from '../env';
-import { failedReadIsNotModified, objectContentRange } from '../shared/http';
+import { cancelBody, failedReadIsNotModified, objectContentRange } from '../shared/http';
+import { MutationLeaseLostError, withMutationLease } from '../shared/lease';
 
 const STORAGE_ROOT = FILE_ROOT;
 const MAX_XML_BODY_BYTES = 1024 * 1024;
@@ -10,10 +11,50 @@ const MAX_PUT_BYTES = 5 * 1024 * 1024 * 1024;
 const MAX_CUSTOM_METADATA_BYTES = 2 * 1024;
 const MAX_LOCK_OWNER_LENGTH = 256;
 const MAX_LOCKS_PER_RESOURCE = 4;
+const MAX_PROPFIND_PROPERTIES = 100;
 const MAX_DAV_LIST_OBJECTS = 10_000;
+const MAX_DAV_MUTATION_OBJECTS = 400;
 const MAX_DAV_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_OBJECT_KEY_BYTES = 1024;
+const DAV_WRITE_CONCURRENCY = 8;
 const encoder = new TextEncoder();
+const DAV_MUTATION_LEASE_PREFIX = 'webdav:domain:';
+
+async function runDavMutation(
+	database: D1Database | undefined,
+	leaseKeys: readonly string[],
+	operation: () => Promise<Response>,
+	onUnavailable?: () => Promise<void>,
+): Promise<Response> {
+	if (!database) {
+		await onUnavailable?.();
+		return new Response('Metadata database unavailable', { status: 503 });
+	}
+	let operationStarted = false;
+	const acquire = async (index: number): Promise<{ acquired: true; value: Response } | { acquired: false }> => {
+		if (index >= leaseKeys.length) {
+			operationStarted = true;
+			return { acquired: true, value: await operation() };
+		}
+		const result = await withMutationLease(database, leaseKeys[index], () => acquire(index + 1));
+		return result.acquired ? result.value : { acquired: false };
+	};
+	try {
+		const result = await acquire(0);
+		if (result.acquired) return result.value;
+		await onUnavailable?.();
+		return new Response('Resource state is busy', { status: 503, headers: { 'Retry-After': '1' } });
+	} catch (error) {
+		if (!operationStarted) await onUnavailable?.();
+		if (error instanceof MutationLeaseLostError) {
+			return new Response('Resource state lease was lost', {
+				status: 503,
+				headers: { 'Retry-After': '1' },
+			});
+		}
+		throw error;
+	}
+}
 
 async function* listAll(bucket: R2Bucket, prefix: string, isRecursive: boolean = false) {
 	let cursor: string | undefined = undefined;
@@ -32,6 +73,127 @@ async function* listAll(bucket: R2Bucket, prefix: string, isRecursive: boolean =
 
 		cursor = r2_objects.truncated ? r2_objects.cursor : undefined;
 	} while (cursor);
+}
+
+async function collectMutationDescendants(bucket: R2Bucket, resourcePath: string): Promise<R2Object[] | null> {
+	const descendants: R2Object[] = [];
+	for await (const object of listAll(bucket, `${resourcePath}/`, true)) {
+		descendants.push(object);
+		if (descendants.length > MAX_DAV_MUTATION_OBJECTS) return null;
+	}
+	return descendants;
+}
+
+async function deleteObjectBatch(bucket: R2Bucket, objects: readonly R2Object[]): Promise<void> {
+	return deleteKeyBatch(
+		bucket,
+		objects.map((object) => object.key),
+	);
+}
+
+async function deleteKeyBatch(bucket: R2Bucket, keys: readonly string[]): Promise<void> {
+	for (let offset = 0; offset < keys.length; offset += 1_000) {
+		await bucket.delete(keys.slice(offset, offset + 1_000));
+	}
+}
+
+async function copyDavObjects(
+	bucket: R2Bucket,
+	sourceRoot: string,
+	destinationRoot: string,
+	objects: readonly R2Object[],
+	preserveLocks: boolean,
+	destinationEtags: ReadonlyMap<string, string | null>,
+): Promise<boolean> {
+	const copiedObjects: R2Object[] = [];
+	const cleanupCopies = async () => {
+		for (const copied of copiedObjects) {
+			try {
+				// R2 has no conditional delete. Re-check our write's ETag so cleanup
+				// does not knowingly remove a newer object written by another actor.
+				const current = await bucket.head(copied.key);
+				if (current?.etag === copied.etag) await bucket.delete(copied.key);
+			} catch (error) {
+				console.error('Partial DAV copy cleanup failed', error);
+			}
+		}
+	};
+	for (let offset = 0; offset < objects.length; offset += DAV_WRITE_CONCURRENCY) {
+		const batch = objects.slice(offset, offset + DAV_WRITE_CONCURRENCY);
+		const results = await Promise.allSettled(
+			batch.map(async (object) => {
+				const target = copyTargetPath(sourceRoot, destinationRoot, object.key);
+				const source = await bucket.get(object.key, { onlyIf: { etagMatches: object.etag } });
+				if (source === null || !('body' in source)) return null;
+				try {
+					const expectedDestination = destinationEtags.get(target);
+					const written = await bucket.put(target, source.body, {
+						...(destinationEtags.has(target)
+							? {
+									onlyIf:
+										expectedDestination === null
+											? new Headers({ 'If-None-Match': '*' })
+											: { etagMatches: expectedDestination! },
+								}
+							: {}),
+						httpMetadata: source.httpMetadata,
+						customMetadata: preserveLocks
+							? getMovedCustomMetadata(source.customMetadata, target)
+							: getCopiedCustomMetadata(source.customMetadata),
+					});
+					if (written === null) await cancelBody(source.body);
+					return written;
+				} catch (error) {
+					await cancelBody(source.body);
+					throw error;
+				}
+			}),
+		);
+		let failed = false;
+		for (const result of results) {
+			if (result.status === 'fulfilled' && result.value !== null) copiedObjects.push(result.value);
+			else failed = true;
+		}
+		if (failed) {
+			await cleanupCopies();
+			return false;
+		}
+	}
+	return true;
+}
+
+function copyTargetPath(sourceRoot: string, destinationRoot: string, sourceKey: string): string {
+	const relative = sourceKey === sourceRoot ? '' : sourceKey.slice(sourceRoot.length + 1);
+	return relative ? `${destinationRoot}/${relative}` : destinationRoot;
+}
+
+function hasValidCopyTargets(sourceRoot: string, destinationRoot: string, objects: readonly R2Object[]): boolean {
+	return objects.every(
+		(object) =>
+			encoder.encode(copyTargetPath(sourceRoot, destinationRoot, object.key)).byteLength <= MAX_OBJECT_KEY_BYTES,
+	);
+}
+
+async function assertHttpWritePreconditions(
+	request: Request,
+	bucket: R2Bucket,
+	resourcePath: string,
+): Promise<Response | null> {
+	const headers = new Headers();
+	let hasPrecondition = false;
+	for (const name of ['If-Match', 'If-None-Match', 'If-Unmodified-Since']) {
+		const value = request.headers.get(name);
+		if (value !== null) {
+			headers.set(name, value);
+			hasPrecondition = true;
+		}
+	}
+	if (!hasPrecondition) return null;
+	const conditional = await bucket.get(resourcePath, { onlyIf: headers });
+	if (conditional === null) return new Response('Not Found', { status: 404 });
+	if (!('body' in conditional)) return new Response('Precondition Failed', { status: 412 });
+	await cancelBody(conditional.body);
+	return null;
 }
 
 type DavProperties = {
@@ -94,11 +256,11 @@ const LOCK_METADATA_KEYS = [
 	'lock_root',
 	'lock_records',
 ];
-const INTERNAL_DELETE_FORWARD_HEADERS = ['If', 'Lock-Token'] as const;
 const RAW_XML_DAV_PROPERTIES = new Set(['resourcetype', 'supportedlock', 'lockdiscovery']);
 const DAV_NAMESPACE = 'DAV:';
 const DEAD_PROPERTY_PREFIX = 'dead_property:';
 const LOCK_RECORDS_METADATA_KEY = 'lock_records';
+const LOCK_NULL_METADATA_KEY = 'dav_lock_null';
 
 function escapeXml(value: string): string {
 	return value
@@ -146,6 +308,9 @@ function decodeResourcePath(pathname: string): string {
 }
 
 function hasValidResourcePath(pathname: string): boolean {
+	// Keep one canonical URL spelling for each R2 key. Repeated leading or
+	// trailing separators otherwise alias the root or create keys ending in '/'.
+	if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname.endsWith('//')) return false;
 	const trimmed = pathname.replace(/^\/+|\/+$/g, '');
 	if (!trimmed) return true;
 	if (pathname.length > 4_096) return false;
@@ -164,7 +329,7 @@ function hasValidResourcePath(pathname: string): boolean {
 					decoded !== '..' &&
 					!decoded.includes('/') &&
 					!decoded.includes('\\') &&
-					!decoded.includes('\0')
+					!/[\u0000-\u001F\u007F-\u009F]/.test(decoded)
 				)
 			)
 				return false;
@@ -371,17 +536,26 @@ function parsePropfindRequest(body: string): PropfindRequest | null {
 	if (
 		document === null ||
 		document.documentElement === null ||
-		getLocalName(document.documentElement).toLowerCase() !== 'propfind'
+		document.documentElement.namespaceURI !== DAV_NAMESPACE ||
+		getLocalName(document.documentElement) !== 'propfind'
 	) {
 		return null;
 	}
-	let propfindChildren = getChildElements(document.documentElement);
-	if (propfindChildren.some((child) => getLocalName(child).toLowerCase() === 'propname')) {
-		return { mode: 'propname' };
+	const propfindChildren = getChildElements(document.documentElement);
+	if (propfindChildren.some((child) => child.namespaceURI !== DAV_NAMESPACE)) return null;
+	const controls = propfindChildren.filter((child) => getLocalName(child) !== 'include');
+	if (controls.length !== 1) return null;
+	const control = controls[0];
+	const mode = getLocalName(control);
+	if (mode === 'propname') {
+		return getChildElements(control).length === 0 && propfindChildren.length === 1 ? { mode: 'propname' } : null;
 	}
-	let propElement = propfindChildren.find((child) => getLocalName(child).toLowerCase() === 'prop');
-	if (propElement !== undefined) {
-		let properties = getChildElements(propElement).map(getElementProperty);
+	if (mode === 'prop') {
+		if (propfindChildren.length !== 1) return null;
+		const propElement = control;
+		const propertyElements = getChildElements(propElement);
+		if (propertyElements.length > MAX_PROPFIND_PROPERTIES) return null;
+		let properties = propertyElements.map(getElementProperty);
 		if (properties.some((property) => property === null)) {
 			return null;
 		}
@@ -390,7 +564,18 @@ function parsePropfindRequest(body: string): PropfindRequest | null {
 			properties: properties as DeadProperty[],
 		};
 	}
-	if (propfindChildren.some((child) => getLocalName(child).toLowerCase() === 'allprop')) {
+	if (mode === 'allprop' && getChildElements(control).length === 0) {
+		const includes = propfindChildren.filter((child) => getLocalName(child) === 'include');
+		if (includes.length > 1) return null;
+		if (includes.length === 1) {
+			const includedProperties = getChildElements(includes[0]);
+			if (
+				includedProperties.length > MAX_PROPFIND_PROPERTIES ||
+				includedProperties.some((property) => !getElementProperty(property))
+			) {
+				return null;
+			}
+		}
 		return { mode: 'allprop' };
 	}
 	return null;
@@ -401,20 +586,27 @@ function parseProppatchRequest(body: string): { operations: ProppatchOperation[]
 	if (
 		document === null ||
 		document.documentElement === null ||
-		getLocalName(document.documentElement).toLowerCase() !== 'propertyupdate'
+		document.documentElement.namespaceURI !== DAV_NAMESPACE ||
+		getLocalName(document.documentElement) !== 'propertyupdate'
 	) {
 		return null;
 	}
 	let operations: ProppatchOperation[] = [];
 	for (const actionElement of getChildElements(document.documentElement)) {
-		let action = getLocalName(actionElement).toLowerCase();
+		if (actionElement.namespaceURI !== DAV_NAMESPACE) return null;
+		let action = getLocalName(actionElement);
 		if (action !== 'set' && action !== 'remove') {
-			continue;
+			return null;
 		}
-		let propElement = getChildElements(actionElement).find((child) => getLocalName(child).toLowerCase() === 'prop');
-		if (propElement === undefined) {
-			continue;
+		const actionChildren = getChildElements(actionElement);
+		if (
+			actionChildren.length !== 1 ||
+			actionChildren[0].namespaceURI !== DAV_NAMESPACE ||
+			getLocalName(actionChildren[0]) !== 'prop'
+		) {
+			return null;
 		}
+		const propElement = actionChildren[0];
 		for (const propertyElement of getChildElements(propElement)) {
 			let property = getElementProperty(propertyElement);
 			if (property === null) {
@@ -424,7 +616,7 @@ function parseProppatchRequest(body: string): { operations: ProppatchOperation[]
 			if (operations.length > 100) return null;
 		}
 	}
-	return { operations };
+	return operations.length > 0 ? { operations } : null;
 }
 
 function getSupportedLock(): string {
@@ -545,6 +737,25 @@ function getPreservedCustomMetadata(customMetadata: Record<string, string> | und
 	return withLockMetadata(customMetadata, lockDetails);
 }
 
+function getMovedCustomMetadata(
+	customMetadata: Record<string, string> | undefined,
+	target: string,
+): Record<string, string> {
+	const lockDetails = getLockDetails(customMetadata);
+	if (lockDetails.length === 0) return stripLockMetadata(customMetadata);
+	const isCollection = customMetadata?.resourcetype === '<collection />';
+	return withLockMetadata(
+		customMetadata,
+		lockDetails.map((lockDetail) => ({ ...lockDetail, root: getResourceHref(target, isCollection) })),
+	);
+}
+
+function getCopiedCustomMetadata(customMetadata: Record<string, string> | undefined): Record<string, string> {
+	const metadata = stripLockMetadata(customMetadata);
+	delete metadata[LOCK_NULL_METADATA_KEY];
+	return metadata;
+}
+
 function getCustomMetadataSize(customMetadata: Record<string, string>): number {
 	return Object.entries(customMetadata).reduce(
 		(total, [key, value]) => total + encoder.encode(key).byteLength + encoder.encode(value).byteLength,
@@ -555,7 +766,10 @@ function getCustomMetadataSize(customMetadata: Record<string, string>): number {
 function isProtectedProperty(propName: string | DeadProperty): boolean {
 	let localPropName = typeof propName === 'string' ? (propName.split(':').pop() ?? propName) : propName.localName;
 	return (
-		LOCK_METADATA_KEYS.includes(localPropName) || localPropName === 'supportedlock' || localPropName === 'lockdiscovery'
+		LOCK_METADATA_KEYS.includes(localPropName) ||
+		localPropName === LOCK_NULL_METADATA_KEY ||
+		localPropName === 'supportedlock' ||
+		localPropName === 'lockdiscovery'
 	);
 }
 
@@ -620,14 +834,38 @@ function hasAlwaysFalseIfCondition(request: Request): boolean {
 	return ifHeader.includes('<DAV:no-lock>') && !ifHeader.includes('Not <DAV:no-lock>');
 }
 
-function extractLockOwner(body: string): string | undefined {
-	let owner = body.match(/<owner(?:\s[^>]*)?>([\s\S]*?)<\/owner>/i)?.[1];
-	if (owner === undefined) {
-		return undefined;
+function parseLockInfo(body: string): { scope: LockDetails['scope']; owner?: string } | null {
+	const document = parseXmlDocument(body);
+	const root = document?.documentElement;
+	if (root === null || root === undefined || root.namespaceURI !== DAV_NAMESPACE || getLocalName(root) !== 'lockinfo') {
+		return null;
 	}
-
-	owner = owner.trim();
-	return owner === '' ? undefined : owner.slice(0, MAX_LOCK_OWNER_LENGTH);
+	const children = getChildElements(root);
+	if (
+		children.some(
+			(child) =>
+				child.namespaceURI !== DAV_NAMESPACE || !['lockscope', 'locktype', 'owner'].includes(getLocalName(child)),
+		)
+	)
+		return null;
+	const scopeElements = children.filter(
+		(child) => child.namespaceURI === DAV_NAMESPACE && getLocalName(child) === 'lockscope',
+	);
+	const typeElements = children.filter(
+		(child) => child.namespaceURI === DAV_NAMESPACE && getLocalName(child) === 'locktype',
+	);
+	if (scopeElements.length !== 1 || typeElements.length !== 1) return null;
+	const scopes = getChildElements(scopeElements[0]).filter((child) => child.namespaceURI === DAV_NAMESPACE);
+	const types = getChildElements(typeElements[0]).filter((child) => child.namespaceURI === DAV_NAMESPACE);
+	if (scopes.length !== 1 || types.length !== 1 || getLocalName(types[0]) !== 'write') return null;
+	const scopeName = getLocalName(scopes[0]);
+	if (scopeName !== 'exclusive' && scopeName !== 'shared') return null;
+	const ownerElements = children.filter(
+		(child) => child.namespaceURI === DAV_NAMESPACE && getLocalName(child) === 'owner',
+	);
+	if (ownerElements.length > 1) return null;
+	const owner = ownerElements[0]?.textContent?.trim().slice(0, MAX_LOCK_OWNER_LENGTH);
+	return { scope: scopeName, ...(owner ? { owner } : {}) };
 }
 
 function fromR2Object(object: R2Object | null | undefined): DavProperties {
@@ -698,6 +936,23 @@ function toStoragePath(resourcePath: string): string {
 	return resourcePath === '' ? STORAGE_ROOT : `${STORAGE_ROOT}/${resourcePath}`;
 }
 
+function mutationLeaseDomain(resourcePath: string): string {
+	const relative = resourcePath === STORAGE_ROOT ? '$root' : resourcePath.slice(STORAGE_ROOT.length + 1);
+	return `${DAV_MUTATION_LEASE_PREFIX}${encodeURIComponent(relative.split('/')[0] || '$root')}`;
+}
+
+function mutationLeaseKeys(request: Request): string[] {
+	const paths = [make_resource_path(request)];
+	if (request.method === 'COPY' || request.method === 'MOVE') {
+		const destination = request.headers.get('Destination');
+		if (destination !== null) {
+			const destinationPath = parseDestinationPath(destination, request.url);
+			if (destinationPath !== null) paths.push(destinationPath);
+		}
+	}
+	return [...new Set(paths.map(mutationLeaseDomain))].sort();
+}
+
 async function assertLockPermission(
 	request: Request,
 	bucket: R2Bucket,
@@ -737,6 +992,7 @@ async function assertRecursiveDeletePermission(
 	request: Request,
 	bucket: R2Bucket,
 	resourcePath: string,
+	descendants?: readonly R2Object[],
 ): Promise<Response | null> {
 	let lockResponse = await assertLockPermission(request, bucket, resourcePath);
 	if (lockResponse !== null) {
@@ -744,8 +1000,9 @@ async function assertRecursiveDeletePermission(
 	}
 
 	let lockTokens = getRequestLockTokens(request);
-	let prefix = resourcePath === '' ? '' : resourcePath + '/';
-	for await (let descendant of listAll(bucket, prefix, true)) {
+	const listedDescendants = descendants ?? (await collectMutationDescendants(bucket, resourcePath));
+	if (listedDescendants === null) return new Response('Insufficient Storage', { status: 507 });
+	for (const descendant of listedDescendants) {
 		let lockDetails = getLockDetails(descendant.customMetadata);
 		if (lockDetails.length > 0 && !lockDetails.some((lockDetail) => lockTokens.includes(lockDetail.token))) {
 			return new Response('Locked', { status: 423 });
@@ -779,6 +1036,7 @@ async function findMatchingLock(
 
 async function handle_head(request: Request, bucket: R2Bucket): Promise<Response> {
 	let response = await handle_get(request, bucket);
+	await cancelBody(response.body);
 	return new Response(null, {
 		status: response.status,
 		statusText: response.statusText,
@@ -891,92 +1149,91 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 }
 
 async function handle_put(request: Request, bucket: R2Bucket): Promise<Response> {
+	const reject = async (response: Response): Promise<Response> => {
+		await cancelBody(request.body);
+		return response;
+	};
 	if (new URL(request.url).pathname.endsWith('/')) {
-		return new Response('Method Not Allowed', { status: 405 });
+		return reject(new Response('Method Not Allowed', { status: 405 }));
 	}
 
 	let resource_path = make_resource_path(request);
 	let lockResponse = await assertLockPermission(request, bucket, resource_path);
 	if (lockResponse !== null) {
-		return lockResponse;
+		return reject(lockResponse);
 	}
 	let existing = await bucket.head(resource_path);
 	const contentLength = request.headers.get('Content-Length');
 	if (contentLength !== null) {
+		if (!/^(?:0|[1-9]\d*)$/.test(contentLength)) return reject(new Response('Bad Request', { status: 400 }));
 		const length = Number(contentLength);
-		if (!Number.isFinite(length) || length < 0) return new Response('Bad Request', { status: 400 });
-		if (length > MAX_PUT_BYTES) return new Response('Payload Too Large', { status: 413 });
+		if (!Number.isSafeInteger(length)) return reject(new Response('Bad Request', { status: 400 }));
+		if (length > MAX_PUT_BYTES) return reject(new Response('Payload Too Large', { status: 413 }));
 	}
 
 	// Check if the parent directory exists
 	let dirpath = getParentPath(resource_path);
 	if (!(await hasCollectionResource(bucket, dirpath))) {
-		return new Response('Conflict', { status: 409 });
+		return reject(new Response('Conflict', { status: 409 }));
 	}
 
 	// Passing the request stream through unchanged preserves Cloudflare's fixed-length
 	// metadata, which R2 requires for streamed uploads. R2 also enforces its object-size cap.
-	await bucket.put(resource_path, request.body ?? new Uint8Array(), {
-		onlyIf: request.headers,
-		httpMetadata: request.headers,
-		customMetadata: getPreservedCustomMetadata(existing?.customMetadata),
-	});
-	return existing === null ? new Response('', { status: 201 }) : new Response(null, { status: 204 });
+	const customMetadata = getPreservedCustomMetadata(existing?.customMetadata);
+	delete customMetadata[LOCK_NULL_METADATA_KEY];
+	const hasClientPrecondition = ['If-Match', 'If-None-Match', 'If-Unmodified-Since'].some((name) =>
+		request.headers.has(name),
+	);
+	const onlyIf = hasClientPrecondition
+		? request.headers
+		: existing
+			? { etagMatches: existing.etag }
+			: new Headers({ 'If-None-Match': '*' });
+	let written: R2Object | null;
+	try {
+		written = await bucket.put(resource_path, request.body ?? new Uint8Array(), {
+			onlyIf,
+			httpMetadata: request.headers,
+			customMetadata,
+		});
+	} catch (error) {
+		await cancelBody(request.body);
+		throw error;
+	}
+	if (written === null) return reject(new Response('Precondition Failed', { status: 412 }));
+	return existing === null
+		? new Response('', { status: 201, headers: { ETag: written.httpEtag } })
+		: new Response(null, { status: 204, headers: { ETag: written.httpEtag } });
 }
 
 async function handle_delete(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
-	let lockResponse = await assertRecursiveDeletePermission(request, bucket, resource_path);
-	if (lockResponse !== null) {
-		return lockResponse;
-	}
-
 	if (resource_path === STORAGE_ROOT) {
-		let r2_objects,
-			cursor: string | undefined = undefined;
-		do {
-			r2_objects = await bucket.list({ prefix: `${STORAGE_ROOT}/`, cursor: cursor });
-			let keys = r2_objects.objects.map((object) => object.key);
-			if (keys.length > 0) {
-				await bucket.delete(keys);
-			}
-
-			if (r2_objects.truncated) {
-				cursor = r2_objects.cursor;
-			}
-		} while (r2_objects.truncated);
-
-		return new Response(null, { status: 204 });
+		return new Response('The WebDAV root collection cannot be deleted', { status: 403 });
 	}
-
 	let resource = await bucket.head(resource_path);
-	if (resource === null) {
-		const descendants = await bucket.list({ prefix: `${resource_path}/`, limit: 1 });
-		if (descendants.objects.length === 0) return new Response('Not Found', { status: 404 });
-	}
-	if (resource !== null && resource.customMetadata?.resourcetype !== '<collection />') {
+	const isCollection = resource === null || resource.customMetadata?.resourcetype === '<collection />';
+	if (!isCollection) {
+		const lockResponse = await assertLockPermission(request, bucket, resource_path);
+		if (lockResponse !== null) return lockResponse;
+		const precondition = await assertHttpWritePreconditions(request, bucket, resource_path);
+		if (precondition !== null) return precondition;
 		await bucket.delete(resource_path);
 		return new Response(null, { status: 204 });
 	}
-
-	let r2_objects,
-		cursor: string | undefined = undefined;
-	do {
-		r2_objects = await bucket.list({
-			prefix: resource_path + '/',
-			cursor: cursor,
-		});
-		let keys = r2_objects.objects.map((object) => object.key);
-		if (keys.length > 0) {
-			await bucket.delete(keys);
-		}
-
-		if (r2_objects.truncated) {
-			cursor = r2_objects.cursor;
-		}
-	} while (r2_objects.truncated);
-
-	await bucket.delete(resource_path);
+	const descendants = await collectMutationDescendants(bucket, resource_path);
+	if (descendants === null) return new Response('Insufficient Storage', { status: 507 });
+	if (resource === null && descendants.length === 0) return new Response('Not Found', { status: 404 });
+	const lockResponse = await assertRecursiveDeletePermission(request, bucket, resource_path, descendants);
+	if (lockResponse !== null) return lockResponse;
+	if (resource !== null) {
+		const precondition = await assertHttpWritePreconditions(request, bucket, resource_path);
+		if (precondition !== null) return precondition;
+	} else if (['If-Match', 'If-None-Match', 'If-Unmodified-Since'].some((name) => request.headers.has(name))) {
+		return new Response('Precondition Failed', { status: 412 });
+	}
+	await deleteObjectBatch(bucket, descendants);
+	if (resource !== null) await bucket.delete(resource_path);
 	return new Response(null, { status: 204 });
 }
 
@@ -1063,7 +1320,10 @@ function generate_propfind_response(object: R2Object | null, propfindRequest: Pr
 async function handle_propfind(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
 	const body = await readTextBody(request, MAX_XML_BODY_BYTES);
-	if (!body.ok) return new Response('Payload Too Large', { status: 413 });
+	if (!body.ok)
+		return new Response(body.tooLarge ? 'Payload Too Large' : 'Bad Request', {
+			status: body.tooLarge ? 413 : 400,
+		});
 	let propfindRequest = parsePropfindRequest(body.value);
 	if (propfindRequest === null) {
 		return new Response('Bad Request', { status: 400 });
@@ -1147,7 +1407,10 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 	}
 
 	const body = await readTextBody(request, MAX_XML_BODY_BYTES);
-	if (!body.ok) return new Response('Payload Too Large', { status: 413 });
+	if (!body.ok)
+		return new Response(body.tooLarge ? 'Payload Too Large' : 'Bad Request', {
+			status: body.tooLarge ? 413 : 400,
+		});
 	let parsedRequest = parseProppatchRequest(body.value);
 	if (parsedRequest === null) {
 		return new Response('Bad Request', { status: 400 });
@@ -1195,10 +1458,12 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 			return new Response('Not Found', { status: 404 });
 		}
 
-		await bucket.put(object.key, src.body, {
+		const written = await bucket.put(object.key, src.body, {
+			onlyIf: { etagMatches: object.etag },
 			httpMetadata: object.httpMetadata,
 			customMetadata: customMetadata,
 		});
+		if (written === null) return new Response('Precondition Failed', { status: 412 });
 	}
 
 	// 构造响应
@@ -1240,251 +1505,139 @@ async function handle_proppatch(request: Request, bucket: R2Bucket): Promise<Res
 	});
 }
 
-async function deleteOverwriteDestination(
-	request: Request,
-	bucket: R2Bucket,
-	destinationHeader: string,
-): Promise<Response | null> {
-	const headers = new Headers();
-	for (const headerName of INTERNAL_DELETE_FORWARD_HEADERS) {
-		const headerValue = request.headers.get(headerName);
-		if (headerValue !== null) headers.set(headerName, headerValue);
-	}
-	const response = await handle_delete(
-		new Request(new URL(destinationHeader, request.url), { method: 'DELETE', headers }),
-		bucket,
-	);
-	return response.ok ? null : response;
-}
-
 async function handle_copy(request: Request, bucket: R2Bucket): Promise<Response> {
-	let resource_path = make_resource_path(request);
-	let dont_overwrite = request.headers.get('Overwrite') === 'F';
-	let destination_header = request.headers.get('Destination');
-	if (destination_header === null) {
+	const resourcePath = make_resource_path(request);
+	const destinationHeader = request.headers.get('Destination');
+	if (destinationHeader === null) return new Response('Bad Request', { status: 400 });
+	const destination = parseDestinationPath(destinationHeader, request.url);
+	if (
+		destination === null ||
+		isSameOrDescendantPath(resourcePath, destination) ||
+		isSameOrDescendantPath(destination, resourcePath)
+	)
 		return new Response('Bad Request', { status: 400 });
-	}
-	let destination = parseDestinationPath(destination_header, request.url);
-	if (destination === null) {
-		return new Response('Bad Request', { status: 400 });
-	}
-	if (isSameOrDescendantPath(resource_path, destination)) {
-		return new Response('Bad Request', { status: 400 });
-	}
-	let lockResponse = await assertLockPermission(request, bucket, destination);
-	if (lockResponse !== null) {
-		return lockResponse;
-	}
-
-	// Check if the parent directory exists
-	let destination_parent = getParentPath(destination);
-	if (!(await hasCollectionResource(bucket, destination_parent))) {
+	const resource = await bucket.head(resourcePath);
+	if (resource === null) return new Response('Not Found', { status: 404 });
+	const isDirectory = resource.customMetadata?.resourcetype === '<collection />';
+	const depth = isDirectory ? (request.headers.get('Depth') ?? 'infinity') : '0';
+	if (depth !== '0' && depth !== 'infinity') return new Response('Bad Request', { status: 400 });
+	const descendants = depth === 'infinity' ? await collectMutationDescendants(bucket, resourcePath) : [];
+	if (descendants === null) return new Response('Insufficient Storage', { status: 507 });
+	if (!hasValidCopyTargets(resourcePath, destination, [resource, ...descendants]))
+		return new Response('Destination path is too long', { status: 400 });
+	const sourcePrecondition = await assertHttpWritePreconditions(request, bucket, resourcePath);
+	if (sourcePrecondition !== null) return sourcePrecondition;
+	const lockResponse = await assertLockPermission(request, bucket, destination);
+	if (lockResponse !== null) return lockResponse;
+	if (!(await hasCollectionResource(bucket, getParentPath(destination))))
 		return new Response('Conflict', { status: 409 });
-	}
-
-	// Check if the destination already exists
 	const destinationObject = await bucket.head(destination);
-	const destination_exists = destinationObject !== null || (await hasCollectionResource(bucket, destination));
-	if (dont_overwrite && destination_exists) {
+	const destinationHasDescendants = (await bucket.list({ prefix: `${destination}/`, limit: 1 })).objects.length > 0;
+	const destinationExists = destinationObject !== null || destinationHasDescendants;
+	if (request.headers.get('Overwrite') === 'F' && destinationExists)
 		return new Response('Precondition Failed', { status: 412 });
+	const destinationIsCollection =
+		destinationHasDescendants || destinationObject?.customMetadata?.resourcetype === '<collection />';
+	if (destinationExists && (isDirectory || destinationIsCollection)) {
+		return new Response('Atomic overwrite of an existing collection is not supported', { status: 409 });
 	}
-
-	let resource = await bucket.head(resource_path);
-	if (resource === null) {
-		return new Response('Not Found', { status: 404 });
+	const sourceObjects = [resource, ...descendants];
+	const destinationEtags = new Map<string, string | null>();
+	for (const object of sourceObjects) {
+		const target = copyTargetPath(resourcePath, destination, object.key);
+		destinationEtags.set(target, target === destination && destinationObject ? destinationObject.etag : null);
 	}
-	if (isSameOrDescendantPath(destination, resource_path)) {
-		return new Response('Bad Request', { status: 400 });
-	}
-	if (destination_exists) {
-		const deleteResponse = await deleteOverwriteDestination(request, bucket, destination_header);
-		if (deleteResponse !== null) return deleteResponse;
-	}
-
-	let is_dir = resource?.customMetadata?.resourcetype === '<collection />';
-
-	if (is_dir) {
-		let depth = request.headers.get('Depth') ?? 'infinity';
-		switch (depth) {
-			case 'infinity': {
-				let prefix = resource_path + '/';
-				const copy = async (object: R2Object) => {
-					let target = destination + '/' + object.key.slice(prefix.length);
-					target = target.endsWith('/') ? target.slice(0, -1) : target;
-					let src = await bucket.get(object.key);
-					if (src !== null) {
-						await bucket.put(target, src.body, {
-							httpMetadata: object.httpMetadata,
-							customMetadata: stripLockMetadata(object.customMetadata),
-						});
-					}
-				};
-				await copy(resource);
-				for await (let object of listAll(bucket, prefix, true)) {
-					await copy(object);
-				}
-				if (destination_exists) {
-					return new Response(null, { status: 204 });
-				} else {
-					return createdResponse(destination, true);
-				}
-			}
-			case '0': {
-				let object = await bucket.get(resource.key);
-				if (object === null) {
-					return new Response('Not Found', { status: 404 });
-				}
-				await bucket.put(destination, object.body, {
-					httpMetadata: object.httpMetadata,
-					customMetadata: stripLockMetadata(object.customMetadata),
-				});
-				if (destination_exists) {
-					return new Response(null, { status: 204 });
-				} else {
-					return createdResponse(destination, true);
-				}
-			}
-			default: {
-				return new Response('Bad Request', { status: 400 });
-			}
-		}
-	} else {
-		let src = await bucket.get(resource.key);
-		if (src === null) {
-			return new Response('Not Found', { status: 404 });
-		}
-		await bucket.put(destination, src.body, {
-			httpMetadata: src.httpMetadata,
-			customMetadata: stripLockMetadata(src.customMetadata),
-		});
-		if (destination_exists) {
-			return new Response(null, { status: 204 });
-		} else {
-			return createdResponse(destination, false);
-		}
-	}
+	const copied = await copyDavObjects(bucket, resourcePath, destination, sourceObjects, false, destinationEtags);
+	if (!copied) return new Response('Source changed during copy', { status: 409 });
+	return destinationExists ? new Response(null, { status: 204 }) : createdResponse(destination, isDirectory);
 }
 
 async function handle_move(request: Request, bucket: R2Bucket): Promise<Response> {
-	let resource_path = make_resource_path(request);
-	let overwrite = (request.headers.get('Overwrite') ?? 'T') !== 'F';
-	let destination_header = request.headers.get('Destination');
-	if (destination_header === null) {
+	const resourcePath = make_resource_path(request);
+	const destinationHeader = request.headers.get('Destination');
+	if (destinationHeader === null) return new Response('Bad Request', { status: 400 });
+	const destination = parseDestinationPath(destinationHeader, request.url);
+	if (
+		destination === null ||
+		isSameOrDescendantPath(resourcePath, destination) ||
+		isSameOrDescendantPath(destination, resourcePath)
+	)
 		return new Response('Bad Request', { status: 400 });
-	}
-	let destination = parseDestinationPath(destination_header, request.url);
-	if (destination === null) {
+	const resource = await bucket.head(resourcePath);
+	if (resource === null) return new Response('Not Found', { status: 404 });
+	const isDirectory = resource.customMetadata?.resourcetype === '<collection />';
+	if (isDirectory && (request.headers.get('Depth') ?? 'infinity') !== 'infinity')
 		return new Response('Bad Request', { status: 400 });
-	}
-	if (isSameOrDescendantPath(resource_path, destination)) {
-		return new Response('Bad Request', { status: 400 });
-	}
-	let sourceLockResponse = await assertLockPermission(request, bucket, resource_path);
-	if (sourceLockResponse !== null) {
-		return sourceLockResponse;
-	}
-	let destinationLockResponse = await assertLockPermission(request, bucket, destination);
-	if (destinationLockResponse !== null) {
-		return destinationLockResponse;
-	}
-
-	// Check if the parent directory exists
-	let destination_parent = getParentPath(destination);
-	if (!(await hasCollectionResource(bucket, destination_parent))) {
+	const descendants = isDirectory ? await collectMutationDescendants(bucket, resourcePath) : [];
+	if (descendants === null) return new Response('Insufficient Storage', { status: 507 });
+	if (!hasValidCopyTargets(resourcePath, destination, [resource, ...descendants]))
+		return new Response('Destination path is too long', { status: 400 });
+	const sourceLockResponse = isDirectory
+		? await assertRecursiveDeletePermission(request, bucket, resourcePath, descendants)
+		: await assertLockPermission(request, bucket, resourcePath);
+	if (sourceLockResponse !== null) return sourceLockResponse;
+	const sourcePrecondition = await assertHttpWritePreconditions(request, bucket, resourcePath);
+	if (sourcePrecondition !== null) return sourcePrecondition;
+	const destinationLockResponse = await assertLockPermission(request, bucket, destination);
+	if (destinationLockResponse !== null) return destinationLockResponse;
+	if (!(await hasCollectionResource(bucket, getParentPath(destination))))
 		return new Response('Conflict', { status: 409 });
-	}
-
-	// Check if the destination already exists
 	const destinationObject = await bucket.head(destination);
-	const destination_exists = destinationObject !== null || (await hasCollectionResource(bucket, destination));
-	if (!overwrite && destination_exists) {
+	const destinationHasDescendants = (await bucket.list({ prefix: `${destination}/`, limit: 1 })).objects.length > 0;
+	const destinationExists = destinationObject !== null || destinationHasDescendants;
+	if (request.headers.get('Overwrite') === 'F' && destinationExists)
 		return new Response('Precondition Failed', { status: 412 });
+	const destinationIsCollection =
+		destinationHasDescendants || destinationObject?.customMetadata?.resourcetype === '<collection />';
+	if (destinationExists && (isDirectory || destinationIsCollection)) {
+		return new Response('Atomic overwrite of an existing collection is not supported', { status: 409 });
 	}
-
-	let resource = await bucket.head(resource_path);
-	if (resource === null) {
-		return new Response('Not Found', { status: 404 });
+	const sourceObjects = [resource, ...descendants];
+	const destinationEtags = new Map<string, string | null>();
+	for (const object of sourceObjects) {
+		const target = copyTargetPath(resourcePath, destination, object.key);
+		destinationEtags.set(target, target === destination && destinationObject ? destinationObject.etag : null);
 	}
-	if (isSameOrDescendantPath(destination, resource_path)) {
-		return new Response('Bad Request', { status: 400 });
-	}
+	const copied = await copyDavObjects(bucket, resourcePath, destination, sourceObjects, true, destinationEtags);
+	if (!copied) return new Response('Source changed during move', { status: 409 });
+	await deleteObjectBatch(bucket, descendants);
+	await bucket.delete(resource.key);
+	return destinationExists ? new Response(null, { status: 204 }) : createdResponse(destination, isDirectory);
+}
 
-	if (destination_exists) {
-		const deleteResponse = await deleteOverwriteDestination(request, bucket, destination_header);
-		if (deleteResponse !== null) return deleteResponse;
-	}
-
-	let is_dir = resource?.customMetadata?.resourcetype === '<collection />';
-
-	if (is_dir) {
-		let depth = request.headers.get('Depth') ?? 'infinity';
-		switch (depth) {
-			case 'infinity': {
-				let prefix = resource_path + '/';
-				const copy = async (object: R2Object) => {
-					let target = destination + '/' + object.key.slice(prefix.length);
-					target = target.endsWith('/') ? target.slice(0, -1) : target;
-					let src = await bucket.get(object.key);
-					if (src !== null) {
-						await bucket.put(target, src.body, {
-							httpMetadata: object.httpMetadata,
-							customMetadata: getPreservedCustomMetadata(object.customMetadata),
-						});
-					}
-				};
-				await copy(resource);
-				for await (let object of listAll(bucket, prefix, true)) {
-					await copy(object);
-				}
-				for await (let object of listAll(bucket, prefix, true)) {
-					await bucket.delete(object.key);
-				}
-				await bucket.delete(resource.key);
-				if (destination_exists) {
-					return new Response(null, { status: 204 });
-				} else {
-					return createdResponse(destination, true);
-				}
-			}
-			default: {
-				return new Response('Bad Request', { status: 400 });
-			}
+async function cleanupLockNullResource(bucket: R2Bucket, created: R2Object): Promise<void> {
+	try {
+		const current = await bucket.head(created.key);
+		if (current?.etag === created.etag && current.customMetadata?.[LOCK_NULL_METADATA_KEY] === '1') {
+			await bucket.delete(created.key);
 		}
-	} else {
-		let src = await bucket.get(resource.key);
-		if (src === null) {
-			return new Response('Not Found', { status: 404 });
-		}
-		await bucket.put(destination, src.body, {
-			httpMetadata: src.httpMetadata,
-			customMetadata: getPreservedCustomMetadata(src.customMetadata),
-		});
-		await bucket.delete(resource.key);
-		if (destination_exists) {
-			return new Response(null, { status: 204 });
-		} else {
-			return createdResponse(destination, false);
-		}
+	} catch (error) {
+		console.error('Lock-null cleanup failed', error);
 	}
 }
 
 async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response> {
 	let resource_path = make_resource_path(request);
+	if (resource_path === STORAGE_ROOT) {
+		return new Response('The WebDAV root collection cannot be locked', { status: 403 });
+	}
 	let depthHeader = request.headers.get('Depth');
 	if (depthHeader !== null && !VALID_LOCK_DEPTHS.includes(depthHeader as (typeof VALID_LOCK_DEPTHS)[number])) {
 		return new Response('Bad Request', { status: 400 });
 	}
 	let { timeout, expiresAt } = parseTimeout(request.headers.get('Timeout'));
 	const bodyResult = await readTextBody(request, MAX_LOCK_BODY_BYTES);
-	if (!bodyResult.ok) return new Response('Payload Too Large', { status: 413 });
-	let body = bodyResult.value;
+	if (!bodyResult.ok)
+		return new Response(bodyResult.tooLarge ? 'Payload Too Large' : 'Bad Request', {
+			status: bodyResult.tooLarge ? 413 : 400,
+		});
+	let body = bodyResult.value.trim();
 	// Per WebDAV, an empty LOCK request body indicates a lock refresh operation.
-	let requestedScope: LockDetails['scope'] = /<shared\b/i.test(body) ? 'shared' : 'exclusive';
+	const lockInfo = body === '' ? null : parseLockInfo(body);
+	if (body !== '' && lockInfo === null) return new Response('Invalid LOCK body', { status: 400 });
+	let requestedScope: LockDetails['scope'] = lockInfo?.scope ?? 'exclusive';
 	let requestLockTokens = getRequestLockTokens(request);
-	if (body !== '' && !/<write\b/i.test(body)) {
-		return new Response('Bad Request', { status: 400 });
-	}
-	let owner = extractLockOwner(body);
+	let owner = lockInfo?.owner;
 	let lockResponse = await assertLockPermission(request, bucket, resource_path, {
 		ignoreSharedLocksOnTarget: body !== '' && requestedScope === 'shared',
 	});
@@ -1494,6 +1647,7 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 
 	let refreshTarget = body === '' ? await findMatchingLock(request, bucket, resource_path) : null;
 	let resource = refreshTarget?.resource ?? (await bucket.head(resource_path));
+	let createdLockNullResource = false;
 	let currentLocks = getLockDetails(resource?.customMetadata);
 	let existingLock = refreshTarget?.lockDetails;
 	if (
@@ -1507,20 +1661,22 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 	}
 	if (resource === null) {
 		if (body === '') {
-			return new Response('Bad Request', { status: 400 });
+			return new Response('A lock token is required to refresh a missing resource', { status: 400 });
 		}
 		if (!(await hasCollectionResource(bucket, getParentPath(resource_path)))) {
 			return new Response('Conflict', { status: 409 });
 		}
-		if (request.url.endsWith('/')) {
+		if (new URL(request.url).pathname.endsWith('/')) {
 			return new Response('Conflict', { status: 409 });
 		}
 
-		await bucket.put(resource_path, new Uint8Array(), {
-			customMetadata: {},
+		const created = await bucket.put(resource_path, new Uint8Array(), {
+			onlyIf: new Headers({ 'If-None-Match': '*' }),
+			customMetadata: { [LOCK_NULL_METADATA_KEY]: '1' },
 		});
-		resource = await bucket.head(resource_path);
-		currentLocks = [];
+		resource = created ?? (await bucket.head(resource_path));
+		createdLockNullResource = created !== null;
+		currentLocks = getLockDetails(resource?.customMetadata);
 	}
 
 	if (resource === null) {
@@ -1564,31 +1720,44 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 			: currentLocks.map((currentLock) => (currentLock.token === existingLock.token ? lockDetails : currentLock));
 	let updatedMetadata = withLockMetadata(resource.customMetadata, updatedLocks);
 	if (getCustomMetadataSize(updatedMetadata) > MAX_CUSTOM_METADATA_BYTES) {
+		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
 		return new Response('Insufficient Storage', { status: 507 });
 	}
 
 	let source = await bucket.get(resource.key);
 	if (source === null) {
+		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
 		return new Response('Not Found', { status: 404 });
 	}
 
-	await bucket.put(resource.key, source.body, {
-		httpMetadata: source.httpMetadata,
-		customMetadata: updatedMetadata,
-	});
+	let written: R2Object | null;
+	try {
+		written = await bucket.put(resource.key, source.body, {
+			onlyIf: { etagMatches: resource.etag },
+			httpMetadata: source.httpMetadata,
+			customMetadata: updatedMetadata,
+		});
+	} catch (error) {
+		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
+		throw error;
+	}
+	if (written === null) {
+		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
+		return new Response('Precondition Failed', { status: 412 });
+	}
 
 	return new Response(
 		`<?xml version="1.0" encoding="utf-8"?>\n<prop xmlns="DAV:"><lockdiscovery>${getLockDiscovery(updatedLocks)}</lockdiscovery></prop>`,
 		{
-			status: existingLock ? 200 : 201,
+			status: createdLockNullResource ? 201 : 200,
 			headers: {
 				'Content-Type': 'application/xml; charset=utf-8',
 				'Lock-Token': `<urn:uuid:${lockDetails.token}>`,
-				...(existingLock
-					? {}
-					: {
+				...(createdLockNullResource
+					? {
 							Location: getResourceHref(resource.key, resource.customMetadata?.resourcetype === '<collection />'),
-						}),
+						}
+					: {}),
 			},
 		},
 	);
@@ -1615,19 +1784,23 @@ async function handle_unlock(request: Request, bucket: R2Bucket): Promise<Respon
 	if (!lockDetails.some((lockDetail) => lockDetail.token === normalizedToken)) {
 		return new Response('Conflict', { status: 409 });
 	}
+	const remainingLocks = lockDetails.filter((lockDetail) => lockDetail.token !== normalizedToken);
+	if (remainingLocks.length === 0 && resource.customMetadata?.[LOCK_NULL_METADATA_KEY] === '1') {
+		await bucket.delete(resource.key);
+		return new Response(null, { status: 204 });
+	}
 
 	let source = await bucket.get(resource.key);
 	if (source === null) {
 		return new Response('Not Found', { status: 404 });
 	}
 
-	await bucket.put(resource.key, source.body, {
+	const written = await bucket.put(resource.key, source.body, {
+		onlyIf: { etagMatches: resource.etag },
 		httpMetadata: source.httpMetadata,
-		customMetadata: withLockMetadata(
-			resource.customMetadata,
-			lockDetails.filter((lockDetail) => lockDetail.token !== normalizedToken),
-		),
+		customMetadata: withLockMetadata(resource.customMetadata, remainingLocks),
 	});
+	if (written === null) return new Response('Precondition Failed', { status: 412 });
 
 	return new Response(null, { status: 204 });
 }
@@ -1648,59 +1821,75 @@ const SUPPORT_METHODS = [
 	'UNLOCK',
 ];
 
-export async function handleWebDav(request: Request, bucket: R2Bucket): Promise<Response> {
-	if (!hasValidResourcePath(new URL(request.url).pathname)) return new Response('Bad Request', { status: 400 });
-	switch (request.method) {
-		case 'OPTIONS': {
-			return new Response(null, {
-				status: 200,
-				headers: {
-					Allow: SUPPORT_METHODS.join(', '),
-					DAV: DAV_CLASS,
-				},
-			});
+export async function handleWebDav(request: Request, bucket: R2Bucket, database?: D1Database): Promise<Response> {
+	if (!hasValidResourcePath(new URL(request.url).pathname)) {
+		await cancelBody(request.body);
+		return new Response('Bad Request', { status: 400 });
+	}
+	const leaseKeys = mutationLeaseKeys(request);
+	try {
+		switch (request.method) {
+			case 'OPTIONS': {
+				return new Response(null, {
+					status: 200,
+					headers: {
+						Allow: SUPPORT_METHODS.join(', '),
+						DAV: DAV_CLASS,
+					},
+				});
+			}
+			case 'HEAD': {
+				return await handle_head(request, bucket);
+			}
+			case 'GET': {
+				return await handle_get(request, bucket);
+			}
+			case 'PUT': {
+				return await runDavMutation(
+					database,
+					leaseKeys,
+					() => handle_put(request, bucket),
+					() => cancelBody(request.body),
+				);
+			}
+			case 'DELETE': {
+				return await runDavMutation(database, leaseKeys, () => handle_delete(request, bucket));
+			}
+			case 'MKCOL': {
+				return await runDavMutation(database, leaseKeys, () => handle_mkcol(request, bucket));
+			}
+			case 'PROPFIND': {
+				return await handle_propfind(request, bucket);
+			}
+			case 'PROPPATCH': {
+				return await runDavMutation(database, leaseKeys, () => handle_proppatch(request, bucket));
+			}
+			case 'COPY': {
+				return await runDavMutation(database, leaseKeys, () => handle_copy(request, bucket));
+			}
+			case 'MOVE': {
+				return await runDavMutation(database, leaseKeys, () => handle_move(request, bucket));
+			}
+			case 'LOCK': {
+				return await runDavMutation(database, leaseKeys, () => handle_lock(request, bucket));
+			}
+			case 'UNLOCK': {
+				return await runDavMutation(database, leaseKeys, () => handle_unlock(request, bucket));
+			}
+			default: {
+				return new Response('Method Not Allowed', {
+					status: 405,
+					headers: {
+						Allow: SUPPORT_METHODS.join(', '),
+						DAV: DAV_CLASS,
+					},
+				});
+			}
 		}
-		case 'HEAD': {
-			return await handle_head(request, bucket);
-		}
-		case 'GET': {
-			return await handle_get(request, bucket);
-		}
-		case 'PUT': {
-			return await handle_put(request, bucket);
-		}
-		case 'DELETE': {
-			return await handle_delete(request, bucket);
-		}
-		case 'MKCOL': {
-			return await handle_mkcol(request, bucket);
-		}
-		case 'PROPFIND': {
-			return await handle_propfind(request, bucket);
-		}
-		case 'PROPPATCH': {
-			return await handle_proppatch(request, bucket);
-		}
-		case 'COPY': {
-			return await handle_copy(request, bucket);
-		}
-		case 'MOVE': {
-			return await handle_move(request, bucket);
-		}
-		case 'LOCK': {
-			return await handle_lock(request, bucket);
-		}
-		case 'UNLOCK': {
-			return await handle_unlock(request, bucket);
-		}
-		default: {
-			return new Response('Method Not Allowed', {
-				status: 405,
-				headers: {
-					Allow: SUPPORT_METHODS.join(', '),
-					DAV: DAV_CLASS,
-				},
-			});
-		}
+	} finally {
+		// PUT passes its stream to R2, whose promise may settle before Miniflare has
+		// detached the input. handle_put releases every pre-upload early return;
+		// all other handlers can be cleaned up uniformly here.
+		if (request.method !== 'PUT') await cancelBody(request.body);
 	}
 }

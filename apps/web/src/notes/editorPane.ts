@@ -1,4 +1,4 @@
-import type { Note, NotePage } from '@r2-webdav/shared-types';
+import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
 import { locale, t } from '../i18n';
 import {
@@ -17,7 +17,7 @@ import { noteFolderPath } from './folderTree';
 import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './controller';
 import { mountNoteOutline, type NoteOutlineHandle } from './outline';
 import { noteSaveCopy, paintNoteSaveStatus } from './status';
-import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
+import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import {
 	noteExpandedFolders,
 	noteFolders,
@@ -72,45 +72,79 @@ export function revealNoteFolderInTree(folderId: string | null): void {
 export type NoteFont = 'sans' | 'serif';
 export type NoteViewPreferences = { fullWidth: boolean; font: NoteFont };
 export const NOTE_VIEW_PREFERENCES_KEY = 'r2_note_view_preferences';
+export const MAX_NOTE_VIEW_PREFERENCES_CHARACTERS = 32 * 1024;
+const MAX_NOTE_VIEW_PREFERENCES = 100;
+const DEFAULT_NOTE_VIEW_PREFERENCES: NoteViewPreferences = { fullWidth: false, font: 'sans' };
+let noteViewPreferencesCache: Map<string, NoteViewPreferences> | null = null;
 
-export function noteViewPreferences(noteId: string): NoteViewPreferences {
+function loadNoteViewPreferences(): Map<string, NoteViewPreferences> {
+	if (noteViewPreferencesCache) return noteViewPreferencesCache;
+	const preferences = new Map<string, NoteViewPreferences>();
 	try {
-		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<
-			string,
-			Partial<NoteViewPreferences>
-		>;
-		const preferences = stored[noteId];
-		return {
-			fullWidth: preferences?.fullWidth === true,
-			font: preferences?.font === 'serif' ? 'serif' : 'sans',
-		};
+		const raw = tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY);
+		if (raw === null) return (noteViewPreferencesCache = preferences);
+		if (raw.length > MAX_NOTE_VIEW_PREFERENCES_CHARACTERS) throw new Error('Preference cache is too large');
+		const stored = JSON.parse(raw) as unknown;
+		if (!isRecord(stored)) throw new Error('Invalid preference cache');
+		const entries = Object.entries(stored);
+		if (entries.length > MAX_NOTE_VIEW_PREFERENCES) throw new Error('Too many note preferences');
+		for (const [noteId, value] of entries) {
+			if (!isUuid(noteId) || !isRecord(value)) throw new Error('Invalid note preference');
+			if (value.fullWidth !== undefined && typeof value.fullWidth !== 'boolean')
+				throw new Error('Invalid note width preference');
+			if (value.font !== undefined && value.font !== 'sans' && value.font !== 'serif')
+				throw new Error('Invalid note font preference');
+			preferences.set(noteId, {
+				fullWidth: value.fullWidth === true,
+				font: value.font === 'serif' ? 'serif' : 'sans',
+			});
+		}
 	} catch {
-		return { fullWidth: false, font: 'sans' };
+		tryRemoveLocalStorage(NOTE_VIEW_PREFERENCES_KEY);
+	}
+	return (noteViewPreferencesCache = preferences);
+}
+
+function persistNoteViewPreferences(): void {
+	const preferences = loadNoteViewPreferences();
+	const serialized = JSON.stringify(Object.fromEntries(preferences));
+	if (serialized.length <= MAX_NOTE_VIEW_PREFERENCES_CHARACTERS)
+		trySetLocalStorage(NOTE_VIEW_PREFERENCES_KEY, serialized);
+	else {
+		preferences.clear();
+		tryRemoveLocalStorage(NOTE_VIEW_PREFERENCES_KEY);
 	}
 }
 
+export function resetNoteViewPreferencesCache(): void {
+	noteViewPreferencesCache = null;
+}
+
+if (typeof window !== 'undefined') {
+	window.addEventListener('truespace:session-ended', resetNoteViewPreferencesCache);
+	window.addEventListener('storage', (event) => {
+		if (event.key === NOTE_VIEW_PREFERENCES_KEY) resetNoteViewPreferencesCache();
+	});
+}
+
+export function noteViewPreferences(noteId: string): NoteViewPreferences {
+	return { ...(loadNoteViewPreferences().get(noteId) ?? DEFAULT_NOTE_VIEW_PREFERENCES) };
+}
+
 export function saveNoteViewPreferences(noteId: string, changes: Partial<NoteViewPreferences>): NoteViewPreferences {
+	if (!isUuid(noteId)) return { ...DEFAULT_NOTE_VIEW_PREFERENCES };
 	const next = { ...noteViewPreferences(noteId), ...changes };
-	try {
-		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
-		stored[noteId] = next;
-		const keys = Object.keys(stored);
-		for (const staleId of keys.slice(0, Math.max(0, keys.length - 100))) delete stored[staleId];
-		trySetLocalStorage(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
-	} catch {
-		// A blocked or malformed local store should not prevent editing the note.
-	}
+	const preferences = loadNoteViewPreferences();
+	preferences.delete(noteId);
+	preferences.set(noteId, next);
+	while (preferences.size > MAX_NOTE_VIEW_PREFERENCES) preferences.delete(preferences.keys().next().value!);
+	persistNoteViewPreferences();
 	return next;
 }
 
 export function deleteNoteViewPreferences(noteId: string): void {
-	try {
-		const stored = JSON.parse(tryGetLocalStorage(NOTE_VIEW_PREFERENCES_KEY) ?? '{}') as Record<string, unknown>;
-		delete stored[noteId];
-		trySetLocalStorage(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify(stored));
-	} catch {
-		// Preference cleanup is best effort.
-	}
+	if (!loadNoteViewPreferences().delete(noteId)) return;
+	persistNoteViewPreferences();
 }
 
 export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPreferences): void {

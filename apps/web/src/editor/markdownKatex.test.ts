@@ -43,6 +43,6 @@ describe('KaTeX 0.18 Markdown integration', () => {
 		const block = new BlockWidget({ kind: 'math', from: 0, to: source.length }, source).toDOM({} as EditorView);
 
 		expect(inline.querySelector('.katex')).not.toBeNull();
-		expect(block.querySelector('.katex')?.dataset.sourceMode).toBe('geometry');
+		expect(block.querySelector<HTMLElement>('.katex')?.dataset.sourceMode).toBe('geometry');
 	});
 });

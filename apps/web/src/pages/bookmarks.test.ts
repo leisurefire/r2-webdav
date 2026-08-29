@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { buildBookmarkFolderTree } from '../bookmarks/model';
 
 describe('bookmark folder model', () => {
+	it('normalizes finite numbers outside the valid Date range', () => {
+		const root = buildBookmarkFolderTree(
+			{
+				version: '1',
+				uniqueId: 'bad-date',
+				nodes: [{ id: 'bad-date', title: 'Link', url: 'https://example.com', dateModified: 1e308 }],
+			},
+			{ all: 'All links', untitled: 'Untitled folder' },
+		);
+		expect(root.links[0]?.dateModified).toBe(0);
+		expect(() => new Date(root.links[0]!.dateModified).toLocaleDateString()).not.toThrow();
+	});
 	it('uses stable node ids and aggregates nested links at the root', () => {
 		const hub: BookmarkHub = {
 			version: '1',
@@ -43,5 +55,21 @@ describe('bookmark folder model', () => {
 		expect(
 			normalizeBookmarkHub({ version: '1', nodes: [{ id: 'bad', title: 'Bad', dateModified: Infinity }] }),
 		).toBeNull();
+	});
+
+	it('disambiguates adversarial duplicate ids without quadratic suffix scans', () => {
+		const nodes = Array.from({ length: 5_000 }, (_, index) => ({
+			id: index === 2 ? 'same#2' : 'same',
+			title: `Folder ${index}`,
+			dateModified: index,
+			children: [],
+		}));
+		const root = buildBookmarkFolderTree(
+			{ version: '1', uniqueId: 'duplicates', nodes },
+			{ all: 'All links', untitled: 'Untitled folder' },
+		);
+		const keys = root.folders.map((folder) => folder.key);
+		expect(new Set(keys).size).toBe(nodes.length);
+		expect(keys.slice(0, 4)).toEqual(['same', 'same#2', 'same#2#2', 'same#3']);
 	});
 });

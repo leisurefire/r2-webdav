@@ -15,7 +15,14 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { trackNoteNetworkOp } from './commits';
-import { buildNoteFolderTree, canMoveNoteFolder, noteFolderDescendantIds, noteFolderPath } from './folderTree';
+import {
+	buildNoteFolderTree,
+	canCreateNoteFolder,
+	canMoveNoteFolder,
+	groupNotesByFolder,
+	noteFolderDescendantIds,
+	noteFolderPath,
+} from './folderTree';
 import {
 	archivedNotesData,
 	archiveExpanded,
@@ -42,10 +49,11 @@ import {
 } from './store';
 import { trySetLocalStorage } from '../utils/storage';
 import {
-	effectiveNoteFolderId,
+	canRetainAdditionalNote,
 	emptyNotePage,
 	ensureFolderNotesLoaded,
 	ensureNoteContent,
+	invalidateRetainedNoteBudget,
 	knownNoteFolderIds,
 	loadArchivedNotes,
 	mergeNotesIntoPage,
@@ -53,6 +61,8 @@ import {
 	noteScopeKey,
 	loadNoteFolders,
 	optimisticallyUpdateNote,
+	queueNoteFolderMutation,
+	waitForNoteFolderMutation,
 } from './scope';
 import {
 	currentSelectedNoteId,
@@ -70,13 +80,16 @@ import type { NoteChanges } from './outbox';
 import { cacheNotes, invalidateNoteCaches } from './cache';
 
 let noteSearchQuery = '';
+const noteFolderActionsInFlight = new Set<string>();
 
 function applyNoteSearch(root: ParentNode = document): void {
 	const query = noteSearchQuery.trim().toLocaleLowerCase();
+	const notesById = new Map<string, Note>();
+	for (const note of notesData?.items ?? []) notesById.set(note.id, note);
+	for (const note of archivedNotesData?.items ?? []) notesById.set(note.id, note);
 	root.querySelectorAll<HTMLElement>('[data-note-card-id]').forEach((card) => {
 		const id = card.dataset.noteCardId;
-		const note =
-			notesData?.items.find((item) => item.id === id) ?? archivedNotesData?.items.find((item) => item.id === id);
+		const note = id ? notesById.get(id) : undefined;
 		card.hidden = Boolean(query && note && !`${note.title}\n${note.content}`.toLocaleLowerCase().includes(query));
 	});
 }
@@ -155,8 +168,8 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): string {
 	const caret = (expanded: boolean) =>
 		`<i class="tree-caret-icon" data-lucide="${expanded ? 'chevron-down' : 'chevron-right'}" aria-hidden="true"></i>`;
-	const notesFor = (folderId: string | null) =>
-		data.items.filter((note) => !note.archived && effectiveNoteFolderId(note) === folderId);
+	const notesByFolder = groupNotesByFolder(data.items, noteFolders);
+	const notesFor = (folderId: string | null) => notesByFolder.get(folderId) ?? [];
 	type NoteTreeNode = {
 		kind: 'folder' | 'note' | 'archive';
 		key: string;
@@ -322,6 +335,10 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 		if (!name) return;
 		try {
 			const parentId = typeof selectedNoteFolderId === 'string' ? selectedNoteFolderId : null;
+			if (!canCreateNoteFolder(noteFolders, parentId)) {
+				toast(locale === 'zh' ? '目录层级不能超过 100 层' : 'Folders cannot be nested more than 100 levels');
+				return;
+			}
 			const created = await api.createNoteFolder(name, parentId);
 			noteFolders.push(created);
 			setNoteFoldersLoaded(true);
@@ -337,19 +354,24 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 		button.addEventListener('click', async (event) => {
 			event.stopPropagation();
 			const folder = noteFolders.find((item) => item.id === button.dataset.renameNoteFolder);
-			if (!folder) return;
-			const name = await openTextDialog(
-				locale === 'zh' ? '重命名便签目录' : 'Rename note folder',
-				locale === 'zh' ? '目录名称' : 'Folder name',
-				folder.name,
-			);
-			if (!name || name === folder.name) return;
+			if (!folder || noteFolderActionsInFlight.has(folder.id)) return;
+			noteFolderActionsInFlight.add(folder.id);
 			try {
-				const updated = await api.updateNoteFolder(folder.id, { name });
+				const name = await openTextDialog(
+					locale === 'zh' ? '重命名便签目录' : 'Rename note folder',
+					locale === 'zh' ? '目录名称' : 'Folder name',
+					folder.name,
+				);
+				if (!name || name === folder.name) return;
+				const updated = await queueNoteFolderMutation(folder.id, () =>
+					api.updateNoteFolder(folder.id, { name }, folder.updatedAt),
+				);
 				Object.assign(folder, updated);
 				if (notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
 			} catch (error) {
 				toast(errorMessage(error));
+			} finally {
+				noteFolderActionsInFlight.delete(folder.id);
 			}
 		}),
 	);
@@ -357,18 +379,48 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 		button.addEventListener('click', async (event) => {
 			event.stopPropagation();
 			const folder = noteFolders.find((item) => item.id === button.dataset.deleteNoteFolder);
-			if (
-				!folder ||
-				!(await confirmAction(
-					locale === 'zh' ? '解散便签目录？' : 'Dissolve note folder?',
-					locale === 'zh'
-						? '目录中的便签和子目录会移到上一级，不会被删除。'
-						: 'Notes and subfolders will move up one level and will not be deleted.',
-					locale === 'zh' ? '解散' : 'Dissolve',
-				))
-			)
-				return;
+			if (!folder) return;
+			const lockedIds = [
+				folder.id,
+				...noteFolders.filter((candidate) => candidate.parentId === folder.id).map((candidate) => candidate.id),
+			];
+			if (lockedIds.some((folderId) => noteFolderActionsInFlight.has(folderId))) return;
+			for (const folderId of lockedIds) noteFolderActionsInFlight.add(folderId);
+			let rollback:
+				| {
+						folders: typeof noteFolders;
+						notes: Map<Note, Pick<Note, 'folderId' | 'updatedAt'>>;
+						expanded: Set<string>;
+						scopes: Set<string>;
+						selectedFolder: typeof selectedNoteFolderId;
+				  }
+				| undefined;
 			try {
+				await Promise.all(lockedIds.map(waitForNoteFolderMutation));
+				if (
+					!(await confirmAction(
+						locale === 'zh' ? '解散便签目录？' : 'Dissolve note folder?',
+						locale === 'zh'
+							? '目录中的便签和子目录会移到上一级，不会被删除。'
+							: 'Notes and subfolders will move up one level and will not be deleted.',
+						locale === 'zh' ? '解散' : 'Dissolve',
+					))
+				)
+					return;
+				const noteSnapshots = new Map<Note, Pick<Note, 'folderId' | 'updatedAt'>>();
+				for (const page of [notesData, archivedNotesData]) {
+					for (const note of page?.items ?? []) {
+						if (note.folderId === folder.id)
+							noteSnapshots.set(note, { folderId: note.folderId, updatedAt: note.updatedAt });
+					}
+				}
+				rollback = {
+					folders: noteFolders.map((item) => ({ ...item })),
+					notes: noteSnapshots,
+					expanded: new Set(noteExpandedFolders),
+					scopes: new Set(noteScopesLoaded),
+					selectedFolder: selectedNoteFolderId,
+				};
 				const parentId = folder.parentId;
 				const selectedId = currentSelectedNoteId();
 				// Optimistic reparent so notes never disappear behind a global page-1 reload.
@@ -394,14 +446,29 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 					cacheNotes(notesData, false);
 					paintNotes(notesData, selectedId);
 				}
-				await api.deleteNoteFolder(folder.id);
+				await queueNoteFolderMutation(folder.id, () => api.deleteNoteFolder(folder.id, folder.updatedAt));
 				await loadNoteFolders(true);
 				await ensureFolderNotesLoaded(parentId, true);
 				if (notesData) paintNotes(notesData, selectedId);
 			} catch (error) {
+				if (rollback) {
+					setNoteFolders(rollback.folders);
+					for (const [note, snapshot] of rollback.notes) Object.assign(note, snapshot);
+					noteExpandedFolders.clear();
+					for (const folderId of rollback.expanded) noteExpandedFolders.add(folderId);
+					noteScopesLoaded.clear();
+					for (const scope of rollback.scopes) noteScopesLoaded.add(scope);
+					setSelectedNoteFolderId(rollback.selectedFolder);
+					if (notesData) {
+						cacheNotes(notesData, false);
+						paintNotes(notesData, currentSelectedNoteId());
+					}
+				}
 				toast(errorMessage(error));
 				invalidateNoteCaches();
 				await renderNotes(currentSelectedNoteId(), true);
+			} finally {
+				for (const folderId of lockedIds) noteFolderActionsInFlight.delete(folderId);
 			}
 		}),
 	);
@@ -409,13 +476,19 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 		button.addEventListener('click', async (event) => {
 			event.stopPropagation();
 			const folder = noteFolders.find((item) => item.id === button.dataset.moveNoteFolder);
-			if (!folder) return;
-			const destination = await openFolderDialog(
-				locale === 'zh' ? '移动目录' : 'Move folder',
-				noteFolders,
-				folder.parentId ?? null,
-				new Set([folder.id, ...noteFolderDescendantIds(noteFolders, folder.id)]),
-			);
+			if (!folder || noteFolderActionsInFlight.has(folder.id)) return;
+			noteFolderActionsInFlight.add(folder.id);
+			let destination: string | null | undefined;
+			try {
+				destination = await openFolderDialog(
+					locale === 'zh' ? '移动目录' : 'Move folder',
+					noteFolders,
+					folder.parentId ?? null,
+					new Set([folder.id, ...noteFolderDescendantIds(noteFolders, folder.id)]),
+				);
+			} finally {
+				noteFolderActionsInFlight.delete(folder.id);
+			}
 			if (destination === undefined || destination === (folder.parentId ?? null)) return;
 			moveNoteFolderOptimistically(folder.id, destination);
 		}),
@@ -450,7 +523,7 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 	};
 	const moveFolder = (folderId: string, destination: string) => {
 		const folder = noteFolders.find((item) => item.id === folderId);
-		if (!folder || destination === 'archive') return;
+		if (!folder || destination === 'archive' || noteFolderActionsInFlight.has(folderId)) return;
 		const parentId = destination === 'root' ? null : destination;
 		moveNoteFolderOptimistically(folderId, parentId);
 	};
@@ -695,6 +768,10 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 				accessedAt: now,
 				folderId,
 			};
+			if (!canRetainAdditionalNote(note)) {
+				toast(locale === 'zh' ? '便签数据已达到浏览器安全上限' : 'Notes reached the browser safety limit');
+				return;
+			}
 			if (!notesData) {
 				setNotesData({ items: [note], page: 1, pageSize: 50, total: 1, hasMore: false });
 			} else {
@@ -702,6 +779,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 				notesData.total += 1;
 				sortNotes(notesData.items);
 			}
+			invalidateRetainedNoteBudget();
 			noteContentLoaded.add(note.id);
 			if (folderId) {
 				const folder = noteFolders.find((item) => item.id === folderId);

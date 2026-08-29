@@ -363,17 +363,40 @@ async function runCommand(command: AppCommand): Promise<void> {
 	await command.run();
 }
 
+export const MAX_RECENT_COMMANDS_STORAGE_CHARACTERS = 4 * 1024;
+const RECENT_COMMAND_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+
+export function normalizeRecentCommands(value: unknown): string[] | null {
+	if (!Array.isArray(value) || value.length > 8) return null;
+	const commands = value.filter((item): item is string => typeof item === 'string' && RECENT_COMMAND_ID.test(item));
+	return commands.length === value.length ? [...new Set(commands)] : null;
+}
+
 function recentCommands(): string[] {
 	try {
-		const value = JSON.parse(localStorage.getItem('r2_recent_commands') ?? '[]');
-		return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, 8) : [];
+		const raw = localStorage.getItem('r2_recent_commands');
+		if (raw === null) return [];
+		if (raw.length > MAX_RECENT_COMMANDS_STORAGE_CHARACTERS) {
+			localStorage.removeItem('r2_recent_commands');
+			return [];
+		}
+		const commands = normalizeRecentCommands(JSON.parse(raw));
+		if (commands) return commands;
+		localStorage.removeItem('r2_recent_commands');
+		return [];
 	} catch {
+		try {
+			localStorage.removeItem('r2_recent_commands');
+		} catch {
+			// Storage access is optional.
+		}
 		return [];
 	}
 }
 
 function rememberRecent(id: string): void {
 	if (id === 'global.palette' || id === 'global.shortcuts') return;
+	if (!RECENT_COMMAND_ID.test(id)) return;
 	const next = [id, ...recentCommands().filter((item) => item !== id)].slice(0, 8);
 	try {
 		localStorage.setItem('r2_recent_commands', JSON.stringify(next));

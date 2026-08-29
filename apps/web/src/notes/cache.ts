@@ -1,6 +1,7 @@
 import type { NotePage } from '@r2-webdav/shared-types';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { archivedNotesData, notesData, validatedNotePages } from './store';
+import { MAX_NOTE_CACHE_CHARACTERS, normalizeNotePage } from './validation';
 
 export function noteFolderCachePart(folderId: string | null | undefined): string {
 	return folderId === undefined ? 'all' : folderId === null ? 'root' : encodeURIComponent(folderId);
@@ -11,7 +12,9 @@ export function noteCacheKey(archived = false, folderId: string | null | undefin
 }
 
 export function cacheNotes(data: NotePage, archived = false, folderId: string | null | undefined = undefined): void {
-	trySetLocalStorage(noteCacheKey(archived, folderId), JSON.stringify(data));
+	const key = noteCacheKey(archived, folderId);
+	const serialized = JSON.stringify(data);
+	if (serialized.length > MAX_NOTE_CACHE_CHARACTERS || !trySetLocalStorage(key, serialized)) tryRemoveLocalStorage(key);
 }
 
 export function invalidateNoteCaches(): void {
@@ -26,15 +29,42 @@ export function invalidateNoteCaches(): void {
 	validatedNotePages.clear();
 }
 
-export function persistNotePages(): void {
-	if (notesData) cacheNotes(notesData, false);
-	if (archivedNotesData) cacheNotes(archivedNotesData, true, undefined);
+let notePagePersistTimer = 0;
+
+export function persistNotePages(immediate = false): void {
+	if (notePagePersistTimer) {
+		window.clearTimeout(notePagePersistTimer);
+		notePagePersistTimer = 0;
+	}
+	const write = () => {
+		notePagePersistTimer = 0;
+		if (notesData) cacheNotes(notesData, false);
+		if (archivedNotesData) cacheNotes(archivedNotesData, true, undefined);
+	};
+	if (immediate) write();
+	else notePagePersistTimer = window.setTimeout(write, 1_000);
+}
+
+export function cancelPendingNotePagePersistence(): void {
+	if (!notePagePersistTimer) return;
+	window.clearTimeout(notePagePersistTimer);
+	notePagePersistTimer = 0;
 }
 
 export function cachedNotes(archived = false, folderId: string | null | undefined = undefined): NotePage | null {
+	const key = noteCacheKey(archived, folderId);
 	try {
-		return JSON.parse(tryGetLocalStorage(noteCacheKey(archived, folderId)) ?? 'null') as NotePage | null;
+		const stored = tryGetLocalStorage(key);
+		if (stored === null) return null;
+		if (stored.length > MAX_NOTE_CACHE_CHARACTERS) {
+			tryRemoveLocalStorage(key);
+			return null;
+		}
+		const normalized = normalizeNotePage(JSON.parse(stored) as unknown);
+		if (!normalized) tryRemoveLocalStorage(key);
+		return normalized;
 	} catch {
+		tryRemoveLocalStorage(key);
 		return null;
 	}
 }

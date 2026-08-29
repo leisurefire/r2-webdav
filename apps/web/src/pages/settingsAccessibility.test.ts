@@ -40,4 +40,8 @@ it('opens without browser storage and activates settings tabs from the keyboard'
 	expect(tabs[1].tabIndex).toBe(0);
 	expect(dialog.querySelector<HTMLElement>('[data-settings-panel="connection"]')?.hidden).toBe(true);
 	expect(dialog.querySelector<HTMLElement>('[data-settings-panel="language"]')?.hidden).toBe(false);
+	const privacyNotice = dialog.querySelector<HTMLElement>('[data-ai-privacy-notice]')?.textContent ?? '';
+	expect(privacyNotice).toContain('newapi.127631.xyz');
+	expect(privacyNotice).toMatch(/selection|context/i);
+	expect(privacyNotice).toContain('API_KEY');
 });

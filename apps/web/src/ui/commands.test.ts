@@ -1,6 +1,16 @@
 /** @vitest-environment jsdom */
 
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+describe('recent command persistence', () => {
+	it('rejects malformed, over-count, and invalid command identifiers', async () => {
+		const { normalizeRecentCommands } = await import('./commands');
+		expect(normalizeRecentCommands(['notes.create', 'calendar.today'])).toEqual(['notes.create', 'calendar.today']);
+		expect(normalizeRecentCommands(Array(9).fill('notes.create'))).toBeNull();
+		expect(normalizeRecentCommands(['notes.create', 'bad\ncommand'])).toBeNull();
+		expect(normalizeRecentCommands({ 0: 'notes.create' })).toBeNull();
+	});
+});
 
 it('does not fall back to a background note editor while the active editor loads', async () => {
 	const values = new Map<string, string>();

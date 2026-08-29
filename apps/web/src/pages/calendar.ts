@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
+import { mapConcurrent, type CalendarEvent, type CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/calendar.css';
 import { api } from '../api/client';
 import { locale } from '../i18n';
@@ -15,8 +15,10 @@ import {
 } from '../ui/helpers';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
+import { onDisconnect } from '../ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
+import { MAX_CALENDAR_SUMMARIES, normalizeCalendarEvents, normalizeCalendarSummaries } from '../calendarValidation';
 import { eventDayPosition, eventOccursOnDay, layoutTimedEvents } from './calendarLayout';
 import {
 	calendarDateRangeLabel,
@@ -59,11 +61,17 @@ export const calendarCache: {
 } = { calendars: null, events: new Map(), loadedRanges: [] };
 let calendarRequest = 0;
 let calendarSummaryRequest: Promise<CalendarSummary[]> | null = null;
+let calendarSummariesValidated = false;
 let calendarEventsAbort: AbortController | null = null;
 const calendarValidatedRanges: DateRange[] = [];
 const storedCalendarSources = tryGetLocalStorage('r2_calendar_sources');
 const activeCalendarIds = new Set<string>(
-	storedCalendarSources ? storedCalendarSources.split(',').filter(Boolean) : [],
+	storedCalendarSources && storedCalendarSources.length <= 64 * 1024
+		? storedCalendarSources
+				.split(',')
+				.slice(0, 500)
+				.filter((id) => id.length > 0 && id.length <= 512 && !/[\u0000-\u001f\u007f]/.test(id))
+		: [],
 );
 let calendarSidebarSheet: BottomSheetHandle | null = null;
 let calendarSidebarAfterClose: (() => void) | null = null;
@@ -74,13 +82,20 @@ let calendarWheelResetTimer: number | null = null;
 let calendarWheelLockedUntil = 0;
 const MAX_CALENDAR_CACHE_CHARACTERS = 1_000_000;
 const MAX_CALENDAR_CACHE_EVENTS = 500;
+export const MAX_CALENDAR_MEMORY_EVENTS = 5_000;
+export const MAX_CALENDAR_MEMORY_CHARACTERS = 8 * 1024 * 1024;
+const MAX_CALENDAR_SOURCES = MAX_CALENDAR_SUMMARIES;
+const MAX_ACTIVE_CALENDAR_SOURCES = 100;
+const DEFAULT_ACTIVE_CALENDAR_SOURCES = 10;
+const MAX_CALENDAR_RANGES = 1_000;
+let calendarOwnerRoot: HTMLElement | null = null;
 
 export function localDateKey(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export function eventCacheKey(event: CalendarEvent): string {
-	return `${event.calendarId}:${event.uid}@${event.start}`;
+	return `${event.calendarId}:${event.resourceName ?? `uid:${event.uid}`}@${event.start}`;
 }
 
 export function mergeRangeInto(target: DateRange[], range: DateRange): void {
@@ -134,22 +149,140 @@ export function persistCalendarCache(): void {
 
 export function hydrateCalendarCache(): void {
 	try {
-		const cached = JSON.parse(tryGetLocalStorage('r2_calendar_cache') ?? 'null') as {
+		const stored = tryGetLocalStorage('r2_calendar_cache');
+		if (!stored) return;
+		if (stored.length > MAX_CALENDAR_CACHE_CHARACTERS) {
+			tryRemoveLocalStorage('r2_calendar_cache');
+			return;
+		}
+		const cached = JSON.parse(stored) as {
 			calendars?: CalendarSummary[];
 			events?: CalendarEvent[];
 			loadedRanges?: DateRange[];
 		} | null;
-		if (!cached) return;
-		if (Array.isArray(cached.calendars)) calendarCache.calendars = cached.calendars;
-		if (Array.isArray(cached.events))
-			cached.events
-				.slice(0, MAX_CALENDAR_CACHE_EVENTS)
-				.forEach((event) => calendarCache.events.set(eventCacheKey(event), event));
-		if (Array.isArray(cached.loadedRanges) && cached.events && cached.events.length <= MAX_CALENDAR_CACHE_EVENTS)
-			calendarCache.loadedRanges = cached.loadedRanges;
+		if (!cached) throw new Error('Invalid calendar cache');
+		const calendars = normalizeCalendarSummaries(cached.calendars, MAX_CALENDAR_SOURCES);
+		if (!calendars) throw new Error('Invalid calendar sources');
+		const calendarIds = new Set(calendars.map((calendar) => calendar.id));
+		const normalizedEvents = normalizeCalendarEvents(cached.events, undefined, MAX_CALENDAR_CACHE_EVENTS);
+		if (!normalizedEvents || normalizedEvents.some((event) => !calendarIds.has(event.calendarId)))
+			throw new Error('Invalid calendar events');
+		const events = new Map(normalizedEvents.map((event) => [eventCacheKey(event), event]));
+		if (events.size !== normalizedEvents.length) throw new Error('Duplicate calendar events');
+		const ranges: DateRange[] = [];
+		if (!Array.isArray(cached.loadedRanges) || cached.loadedRanges.length > MAX_CALENDAR_RANGES)
+			throw new Error('Invalid calendar ranges');
+		for (const range of cached.loadedRanges) {
+			if (
+				!range ||
+				typeof range.from !== 'number' ||
+				typeof range.to !== 'number' ||
+				!Number.isFinite(range.from) ||
+				!Number.isFinite(range.to) ||
+				range.from >= range.to ||
+				Math.abs(range.from) > 8_640_000_000_000_000 ||
+				Math.abs(range.to) > 8_640_000_000_000_000
+			)
+				throw new Error('Invalid calendar range');
+			mergeRangeInto(ranges, range);
+		}
+		calendarCache.calendars = calendars;
+		calendarCache.events = events;
+		calendarCache.loadedRanges = ranges;
 	} catch {
 		tryRemoveLocalStorage('r2_calendar_cache');
 	}
+}
+
+function trimCalendarMemory(visibleRange: DateRange): void {
+	if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) return;
+	const center = (visibleRange.from + visibleRange.to) / 2;
+	const removable = [...calendarCache.events.entries()]
+		.filter(([, event]) => Date.parse(event.end) <= visibleRange.from || Date.parse(event.start) >= visibleRange.to)
+		.sort(
+			([, left], [, right]) => Math.abs(Date.parse(right.start) - center) - Math.abs(Date.parse(left.start) - center),
+		);
+	for (const [key] of removable) {
+		if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) break;
+		calendarCache.events.delete(key);
+	}
+	if (calendarCache.events.size > MAX_CALENDAR_MEMORY_EVENTS)
+		throw new Error(`Visible calendar data exceeds the ${MAX_CALENDAR_MEMORY_EVENTS}-event safety limit`);
+	calendarCache.loadedRanges.length = 0;
+	calendarValidatedRanges.length = 0;
+}
+
+export function reconcileCalendarSummaries(calendars: CalendarSummary[]): void {
+	const previous = new Map((calendarCache.calendars ?? []).map((calendar) => [calendar.id, calendar.ctag]));
+	const next = new Map(calendars.map((calendar) => [calendar.id, calendar.ctag]));
+	const changed =
+		previous.size !== next.size || [...previous].some(([id, ctag]) => !next.has(id) || next.get(id) !== ctag);
+	calendarCache.calendars = calendars;
+	if (!changed) return;
+	for (const [key, event] of calendarCache.events) {
+		if (!next.has(event.calendarId) || previous.get(event.calendarId) !== next.get(event.calendarId))
+			calendarCache.events.delete(key);
+	}
+	calendarCache.loadedRanges.length = 0;
+	calendarValidatedRanges.length = 0;
+}
+
+export function mergeBoundedCalendarEvents(
+	existing: ReadonlyMap<string, CalendarEvent>,
+	responses: readonly (readonly CalendarEvent[])[],
+	visibleRange: DateRange,
+): Map<string, CalendarEvent> {
+	const merged = new Map(existing);
+	for (const response of responses) mergeCalendarEventBatchBounded(merged, response, visibleRange);
+	return merged;
+}
+
+function calendarEventCharacterCount(event: CalendarEvent): number {
+	return (
+		128 +
+		event.uid.length +
+		(event.resourceName?.length ?? 0) +
+		event.title.length +
+		event.start.length +
+		event.end.length +
+		event.calendarId.length +
+		(event.description?.length ?? 0) +
+		(event.location?.length ?? 0) +
+		(event.etag?.length ?? 0) +
+		(event.seriesStart?.length ?? 0)
+	);
+}
+
+function calendarEventCharacters(events: ReadonlyMap<string, CalendarEvent>): number {
+	let total = 0;
+	for (const event of events.values()) total += calendarEventCharacterCount(event);
+	return total;
+}
+
+/** Merge one normalized response without retaining every source response in memory. */
+export function mergeCalendarEventBatchBounded(
+	merged: Map<string, CalendarEvent>,
+	response: readonly CalendarEvent[],
+	visibleRange: DateRange,
+): void {
+	for (const event of response) merged.set(eventCacheKey(event), event);
+	let characters = calendarEventCharacters(merged);
+	if (merged.size <= MAX_CALENDAR_MEMORY_EVENTS && characters <= MAX_CALENDAR_MEMORY_CHARACTERS) return;
+	const center = (visibleRange.from + visibleRange.to) / 2;
+	const outside = [...merged.entries()]
+		.filter(([, event]) => Date.parse(event.end) <= visibleRange.from || Date.parse(event.start) >= visibleRange.to)
+		.sort(
+			([, left], [, right]) => Math.abs(Date.parse(right.start) - center) - Math.abs(Date.parse(left.start) - center),
+		);
+	for (const [key] of outside) {
+		if (merged.size <= MAX_CALENDAR_MEMORY_EVENTS && characters <= MAX_CALENDAR_MEMORY_CHARACTERS) break;
+		const removed = merged.get(key);
+		if (removed && merged.delete(key)) characters -= calendarEventCharacterCount(removed);
+	}
+	if (merged.size > MAX_CALENDAR_MEMORY_EVENTS || characters > MAX_CALENDAR_MEMORY_CHARACTERS)
+		throw new Error(
+			`Visible calendar data exceeds the ${MAX_CALENDAR_MEMORY_EVENTS}-event or 8 MiB browser safety limit`,
+		);
 }
 
 export function invalidateCalendarCache(): void {
@@ -205,11 +338,20 @@ function selectedCalendars(): CalendarSummary[] {
 	return calendars.filter((calendar) => activeCalendarIds.has(calendar.id));
 }
 
-function initializeCalendarSources(calendars: CalendarSummary[]): void {
+export function initializeCalendarSources(calendars: CalendarSummary[]): void {
 	const known = new Set(calendars.map((calendar) => calendar.id));
 	for (const id of activeCalendarIds) if (!known.has(id)) activeCalendarIds.delete(id);
-	if (!activeCalendarIds.size) calendars.forEach((calendar) => activeCalendarIds.add(calendar.id));
+	if (!activeCalendarIds.size)
+		calendars.slice(0, DEFAULT_ACTIVE_CALENDAR_SOURCES).forEach((calendar) => activeCalendarIds.add(calendar.id));
+	if (activeCalendarIds.size > MAX_ACTIVE_CALENDAR_SOURCES) {
+		const keep = new Set([...activeCalendarIds].slice(0, MAX_ACTIVE_CALENDAR_SOURCES));
+		for (const id of activeCalendarIds) if (!keep.has(id)) activeCalendarIds.delete(id);
+	}
 	trySetLocalStorage('r2_calendar_sources', [...activeCalendarIds].join(','));
+}
+
+export function activeCalendarSourceCount(): number {
+	return activeCalendarIds.size;
 }
 
 function eventsInRange(start: Date, end: Date): CalendarEvent[] {
@@ -845,8 +987,24 @@ function handleCalendarWheel(event: WheelEvent): void {
 	navigateCalendar(direction);
 }
 
+function teardownCalendarResources(): void {
+	calendarEventsAbort?.abort();
+	calendarEventsAbort = null;
+	if (currentTimeTimer !== null) window.clearInterval(currentTimeTimer);
+	currentTimeTimer = null;
+	if (calendarWheelResetTimer !== null) window.clearTimeout(calendarWheelResetTimer);
+	calendarWheelResetTimer = null;
+	calendarSidebarAfterClose = null;
+	calendarSidebarSheet?.destroy();
+	calendarSidebarSheet = null;
+}
+
 function buildCalendarShell(calendar: CalendarSummary): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
+	// MutationObserver disconnect callbacks run in a later microtask. Tear down
+	// the previous owner's global handles synchronously before replacing it.
+	teardownCalendarResources();
+	calendarOwnerRoot = null;
 	const zh = locale === 'zh';
 	const viewNames: Record<CalendarView, string> = {
 		month: zh ? '月' : 'Month',
@@ -868,6 +1026,13 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 		attributes: { 'data-calendar-ai': true },
 	});
 	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today', 'data-command-id': 'calendar.today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev', 'data-command-id': 'calendar.previous' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next', 'data-command-id': 'calendar.next' } })}</div>${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	const ownerRoot = content.querySelector<HTMLElement>('.calendar-app')!;
+	calendarOwnerRoot = ownerRoot;
+	onDisconnect(ownerRoot, () => {
+		if (calendarOwnerRoot !== ownerRoot) return;
+		calendarOwnerRoot = null;
+		teardownCalendarResources();
+	});
 	content
 		.querySelector<HTMLElement>('#calendar-view')
 		?.addEventListener('wheel', handleCalendarWheel, { passive: false });
@@ -908,23 +1073,31 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 }
 
 export async function renderCalendar(forceSync = false): Promise<void> {
+	if (pageFromPath() !== 'calendar') return;
 	const requestId = ++calendarRequest;
 	calendarEventsAbort?.abort();
 	calendarEventsAbort = null;
 	if (!document.querySelector('#calendar-view')) shell('calendar');
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	try {
-		if (!calendarCache.calendars) {
-			calendarSummaryRequest ??= api.calendars();
+		if (!calendarCache.calendars || !calendarSummariesValidated || forceSync) {
+			calendarSummaryRequest ??= api.calendars().then((value) => {
+				const calendars = normalizeCalendarSummaries(value);
+				if (!calendars) throw new Error('The server returned invalid calendar sources');
+				return calendars;
+			});
 			try {
-				calendarCache.calendars = await calendarSummaryRequest;
+				reconcileCalendarSummaries(await calendarSummaryRequest);
+				calendarSummariesValidated = true;
 			} finally {
 				calendarSummaryRequest = null;
 			}
 		}
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
-		initializeCalendarSources(calendarCache.calendars);
-		if (calendarCache.calendars.length === 0) {
+		const calendars = calendarCache.calendars;
+		if (!calendars) throw new Error('Calendar sources are unavailable');
+		initializeCalendarSources(calendars);
+		if (calendars.length === 0) {
 			content.innerHTML = emptyStateMarkup(locale === 'zh' ? '没有日历' : 'No calendars', {
 				icon: 'calendar-days',
 				className: 'empty-state--fill',
@@ -933,7 +1106,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 			return;
 		}
 		const activeCalendars = selectedCalendars();
-		const calendar = activeCalendars[0] ?? calendarCache.calendars[0];
+		const calendar = activeCalendars[0] ?? calendars[0];
 		if (!content.querySelector('.calendar-app')) buildCalendarShell(calendar);
 		content
 			.querySelectorAll<HTMLElement>('[data-calendar-view]')
@@ -953,36 +1126,41 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		setSyncStatus(syncStatus, locale === 'zh' ? '同步中' : 'Syncing', 'syncing');
 		const eventsAbort = new AbortController();
 		calendarEventsAbort = eventsAbort;
-		let responses: CalendarEvent[][];
-		try {
-			responses = await Promise.all(
-				activeCalendars.flatMap((source) =>
-					ranges.map((range) =>
-						api.events(
-							source.id,
-							new Date(range.from).toISOString(),
-							new Date(range.to).toISOString(),
-							eventsAbort.signal,
-						),
-					),
-				),
-			);
-		} finally {
-			if (calendarEventsAbort === eventsAbort) calendarEventsAbort = null;
-		}
-		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
+		const baseEvents = new Map(calendarCache.events);
 		if (forceSync) {
-			for (const [uid, event] of calendarCache.events) {
+			for (const [uid, event] of baseEvents) {
 				if (
 					activeCalendarIds.has(event.calendarId) &&
 					Date.parse(event.end) > visibleRange.from &&
 					Date.parse(event.start) < visibleRange.to
 				)
-					calendarCache.events.delete(uid);
+					baseEvents.delete(uid);
 			}
 		}
-		responses.flat().forEach((event) => calendarCache.events.set(eventCacheKey(event), event));
+		try {
+			const requests = activeCalendars.flatMap((source) => ranges.map((range) => ({ source, range })));
+			await mapConcurrent(requests, 4, async ({ source, range }) => {
+				if (eventsAbort.signal.aborted) throw new DOMException('Calendar sync cancelled', 'AbortError');
+				const response = await api.events(
+					source.id,
+					new Date(range.from).toISOString(),
+					new Date(range.to).toISOString(),
+					eventsAbort.signal,
+				);
+				const events = normalizeCalendarEvents(response, source.id);
+				if (!events) throw new Error('The server returned invalid calendar events');
+				mergeCalendarEventBatchBounded(baseEvents, events, visibleRange);
+			});
+		} catch (error) {
+			eventsAbort.abort();
+			throw error;
+		} finally {
+			if (calendarEventsAbort === eventsAbort) calendarEventsAbort = null;
+		}
+		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
+		calendarCache.events = baseEvents;
 		ranges.forEach(mergeLoadedRange);
+		trimCalendarMemory(visibleRange);
 		persistCalendarCache();
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		paintCalendarGrid(calendar, window.start);

@@ -5,13 +5,18 @@
  *   通过 MutationObserver 在异步渲染完成后重新收集）
  * - 「文档跳转」来自 config 中的 nav + sidebar
  */
-import { onContentUpdated, useRoute, withBase } from 'vitepress';
+import { onContentUpdated, useData, useRoute, withBase } from 'vitepress';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useData } from 'vitepress';
 
 type NavLink = {
 	text: string;
 	link: string;
+};
+
+type NavItem = {
+	text?: unknown;
+	link?: unknown;
+	items?: unknown;
 };
 
 const { frontmatter, theme } = useData();
@@ -22,6 +27,7 @@ const query = ref('');
 const pageLinks = ref<NavLink[]>([]);
 const root = ref<HTMLElement>();
 let observer: MutationObserver | undefined;
+let collectFrame: number | undefined;
 
 const isHome = computed(() => frontmatter.value.layout === 'home');
 
@@ -39,8 +45,10 @@ const siteLinks = computed(() => {
 		links.push({ text, link });
 	}
 
-	function walk(items: any[]) {
-		for (const item of items) {
+	function walk(items: readonly unknown[]) {
+		for (const candidate of items) {
+			if (typeof candidate !== 'object' || candidate === null) continue;
+			const item = candidate as NavItem;
 			add(item.text, item.link);
 			if (Array.isArray(item.items)) walk(item.items);
 		}
@@ -81,13 +89,29 @@ function collectPageLinks() {
 		links.push({ text, link });
 	});
 
-	pageLinks.value = links;
+	const unchanged =
+		pageLinks.value.length === links.length &&
+		pageLinks.value.every((item, index) => item.text === links[index].text && item.link === links[index].link);
+	if (!unchanged) pageLinks.value = links;
+}
+
+function scheduleCollectPageLinks() {
+	if (collectFrame !== undefined) return;
+	collectFrame = window.requestAnimationFrame(() => {
+		collectFrame = undefined;
+		collectPageLinks();
+	});
 }
 
 function activatePageLink(item: NavLink) {
 	close();
 
-	const targetId = decodeURIComponent(item.link.slice(1));
+	let targetId = item.link.slice(1);
+	try {
+		targetId = decodeURIComponent(targetId);
+	} catch {
+		// Markdown heading IDs may contain a literal percent sign.
+	}
 	const target = document.getElementById(targetId);
 	if (target) {
 		const navHeight = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--vp-nav-height')) || 0;
@@ -148,7 +172,7 @@ onMounted(() => {
 	// API 参考页等异步渲染的内容出现后，重新收集标题
 	const content = document.querySelector('#VPContent');
 	if (content) {
-		observer = new MutationObserver(collectPageLinks);
+		observer = new MutationObserver(scheduleCollectPageLinks);
 		observer.observe(content, { childList: true, subtree: true });
 	}
 });
@@ -157,6 +181,7 @@ onBeforeUnmount(() => {
 	document.removeEventListener('keydown', closeOnEscape);
 	document.removeEventListener('click', closeOnClickOutside);
 	observer?.disconnect();
+	if (collectFrame !== undefined) window.cancelAnimationFrame(collectFrame);
 });
 
 onContentUpdated(collectPageLinks);
@@ -183,7 +208,7 @@ watch(
 		<div class="panel" :class="{ open }">
 			<label class="search-box">
 				<span class="vpi-search" />
-				<input v-model="query" type="search" placeholder="搜索当前页面或文档" />
+				<input v-model="query" type="search" aria-label="搜索当前页面或文档" placeholder="搜索当前页面或文档" />
 			</label>
 
 			<div class="groups">

@@ -1,6 +1,6 @@
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/ai.css';
-import { aiModelForAction, api } from '../api/client';
+import { aiModelForAction, api, MAX_AI_CONTEXT_CHARACTERS } from '../api/client';
 import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
@@ -46,10 +46,18 @@ function validateRange(event: Pick<CalendarEvent, 'start' | 'end'>): void {
 	if (Date.parse(event.end) <= Date.parse(event.start)) throw new Error('Every event must end after it starts.');
 }
 
+function optionalEventText(value: unknown, field: 'location' | 'description', maxLength: number): string | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value !== 'string') throw new Error(`${field} must be text.`);
+	const normalized = value.trim();
+	if (normalized.length > maxLength) throw new Error(`${field} cannot exceed ${maxLength} characters.`);
+	return normalized || undefined;
+}
+
 function createEvent(value: unknown, calendarId: string): CalendarEvent {
 	if (!isRecord(value)) throw new Error('A create operation requires an event.');
 	const title = typeof value.title === 'string' ? value.title.trim() : '';
-	if (!title || title.length > 300) throw new Error('Every new event needs a valid title.');
+	if (!title || title.length > 200) throw new Error('Every new event needs a valid title.');
 	const event: CalendarEvent = {
 		uid: crypto.randomUUID(),
 		title,
@@ -59,9 +67,8 @@ function createEvent(value: unknown, calendarId: string): CalendarEvent {
 		calendarId,
 		kind: 'event',
 		calendarSystem: 'solar',
-		location: typeof value.location === 'string' ? value.location.trim().slice(0, 500) || undefined : undefined,
-		description:
-			typeof value.description === 'string' ? value.description.trim().slice(0, 10_000) || undefined : undefined,
+		location: optionalEventText(value.location, 'location', 500),
+		description: optionalEventText(value.description, 'description', 20_000),
 	};
 	validateRange(event);
 	return event;
@@ -84,10 +91,11 @@ function updateEvent(value: unknown, existing: CalendarEvent): CalendarEvent {
 			event[field] = value[field];
 		} else if (field === 'title') {
 			if (typeof value[field] !== 'string' || !value[field].trim()) throw new Error('An event title cannot be empty.');
-			event[field] = value[field].trim().slice(0, 300);
+			const title = value[field].trim();
+			if (title.length > 200) throw new Error('An event title cannot exceed 200 characters.');
+			event[field] = title;
 		} else {
-			if (typeof value[field] !== 'string') throw new Error(`${field} must be text.`);
-			event[field] = value[field].trim() || undefined;
+			event[field] = optionalEventText(value[field], field, field === 'location' ? 500 : 20_000);
 		}
 	}
 	validateRange(event);
@@ -103,12 +111,20 @@ export function parseCalendarAiPlan(
 	const value = jsonObjectFromAnswer(answer);
 	if (!Array.isArray(value.operations)) throw new Error('The model response has no operations list.');
 	if (value.operations.length > 20) throw new Error('A plan can change at most 20 events at once.');
-	const existingByUid = new Map(existingEvents.map((event) => [event.uid, event]));
+	const existingByUid = new Map<string, CalendarEvent>();
+	const ambiguousUids = new Set<string>();
+	for (const event of existingEvents) {
+		const current = existingByUid.get(event.uid);
+		if (!current) existingByUid.set(event.uid, event);
+		else if ((current.resourceName ?? `uid:${current.uid}`) !== (event.resourceName ?? `uid:${event.uid}`))
+			ambiguousUids.add(event.uid);
+	}
 	const touched = new Set<string>();
 	const operations: CalendarAiOperation[] = value.operations.map((candidate) => {
 		if (!isRecord(candidate) || typeof candidate.action !== 'string') throw new Error('Invalid calendar operation.');
 		if (candidate.action === 'create') return { action: 'create', event: createEvent(candidate.event, calendarId) };
-		const uid = typeof candidate.uid === 'string' ? candidate.uid.trim() : '';
+		const uid = typeof candidate.uid === 'string' ? candidate.uid : '';
+		if (ambiguousUids.has(uid)) throw new Error('An event UID is ambiguous across multiple calendar resources.');
 		const existing = existingByUid.get(uid);
 		if (!uid || !existing) throw new Error('An update or delete referenced an event that is not in the calendar.');
 		if (touched.has(uid)) throw new Error('A plan cannot update or delete the same event twice.');
@@ -125,27 +141,33 @@ export function parseCalendarAiPlan(
 	};
 }
 
-function contextFor(events: CalendarEvent[], calendar: CalendarSummary): string {
-	const rows = events
-		.slice()
-		.sort((left, right) => left.start.localeCompare(right.start))
-		.slice(0, 120)
-		.map((event) => ({
-			uid: event.uid,
-			title: event.title,
-			start: event.start,
-			end: event.end,
-			allDay: event.allDay,
-			location: event.location ?? '',
-			description: event.description ?? '',
-			kind: event.kind ?? 'event',
-		}));
-	return [
+export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSummary): string {
+	const header = [
 		`Current time: ${new Date().toISOString()}`,
 		`Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
-		`Calendar: ${calendar.displayName} (${calendar.id})`,
-		`Existing events JSON:\n${JSON.stringify(rows)}`,
+		`Calendar: ${calendar.displayName.slice(0, 512)} (${calendar.id.slice(0, 512)})`,
+		'Existing events JSON:',
 	].join('\n');
+	let rows = '[';
+	for (const event of events
+		.slice()
+		.sort((left, right) => left.start.localeCompare(right.start))
+		.slice(0, 120)) {
+		const encoded = JSON.stringify({
+			uid: event.uid.slice(0, 512),
+			title: event.title.slice(0, 1_000),
+			start: event.start.slice(0, 64),
+			end: event.end.slice(0, 64),
+			allDay: event.allDay,
+			location: (event.location ?? '').slice(0, 1_000),
+			description: (event.description ?? '').slice(0, 4_000),
+			kind: event.kind ?? 'event',
+		});
+		const separator = rows.length === 1 ? '' : ',';
+		if (header.length + 1 + rows.length + separator.length + encoded.length + 1 > MAX_AI_CONTEXT_CHARACTERS) break;
+		rows += separator + encoded;
+	}
+	return `${header}\n${rows}]`;
 }
 
 function operationMarkup(operation: CalendarAiOperation): string {
@@ -179,7 +201,13 @@ async function applyPlan(
 	let failed = 0;
 	for (const operation of plan.operations) {
 		try {
-			if (operation.action === 'delete') await api.deleteEvent(calendar.id, operation.uid);
+			if (operation.action === 'delete')
+				await api.deleteEvent(
+					calendar.id,
+					operation.uid,
+					operation.event.etag,
+					(operation.event as CalendarEvent & { resourceName?: string }).resourceName,
+				);
 			else await api.putEvent(calendar.id, operation.event);
 			applied += 1;
 		} catch {
@@ -264,7 +292,7 @@ export async function openCalendarAi(
 					model: aiModelForAction('calendar'),
 					action: 'calendar',
 					text: request,
-					context: contextFor(events, calendar),
+					context: calendarAiContext(events, calendar),
 				},
 				(token) => (answer += token),
 				requestController.signal,

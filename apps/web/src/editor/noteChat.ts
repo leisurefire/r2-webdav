@@ -5,6 +5,7 @@ import {
 	aiChatMode,
 	aiModelForAction,
 	api,
+	ApiError,
 	availableAiModels,
 	saveAiChatMode,
 	saveAiModelForAction,
@@ -29,6 +30,7 @@ import { markNewContent, showEditorHighlight } from './editorHighlights';
 import { clearAiReview, showAiReview, type AiReviewSegment } from './markdownAiReview';
 import { renderMarkdown } from './markdownRenderer';
 import { buildAiReviewPreview } from './textDiff';
+import { createStreamRenderBatch } from './streamRenderBatch';
 
 type Locale = 'en' | 'zh';
 
@@ -45,6 +47,86 @@ export interface NoteChatOptions {
 }
 
 let activeNoteChatClose: (() => void) | null = null;
+
+export const MAX_NOTE_CHAT_CONTEXT_CHARACTERS = 90_000;
+
+export function buildNumberedNoteContext(
+	text: string,
+	startLine = 1,
+	sourceTruncated = false,
+): { editableContext: string; numberedContext: string; truncated: boolean } {
+	let editableContext = '';
+	let numberedContext = '';
+	let cursor = 0;
+	let lineNumber = startLine;
+	let first = true;
+	let truncated = sourceTruncated;
+	while (cursor <= text.length) {
+		const newline = text.indexOf('\n', cursor);
+		const end = newline < 0 ? text.length : newline;
+		const line = text.slice(cursor, end);
+		const separator = first ? '' : '\n';
+		const prefix = `${lineNumber}: `;
+		const available = Math.min(
+			MAX_NOTE_CHAT_CONTEXT_CHARACTERS - editableContext.length - separator.length,
+			MAX_NOTE_CHAT_CONTEXT_CHARACTERS - numberedContext.length - separator.length - prefix.length,
+		);
+		if (available < line.length || available < 0) {
+			if (available > 0) {
+				editableContext += separator + line.slice(0, available);
+				numberedContext += separator + prefix + line.slice(0, available);
+			}
+			truncated = true;
+			break;
+		}
+		editableContext += separator + line;
+		numberedContext += separator + prefix + line;
+		first = false;
+		if (newline < 0) break;
+		cursor = newline + 1;
+		lineNumber += 1;
+	}
+	if (truncated) {
+		const marker = '\n[Context truncated; select a smaller range to include the omitted text.]';
+		numberedContext = numberedContext.slice(0, MAX_NOTE_CHAT_CONTEXT_CHARACTERS - marker.length) + marker;
+	}
+	return { editableContext, numberedContext, truncated };
+}
+
+export async function updateLatestChangeWithRetry(
+	noteId: string,
+	chatId: string,
+	latestChange: NoteChatChange | null,
+	update: typeof api.updateNoteAiChat = api.updateNoteAiChat.bind(api),
+	delay: (milliseconds: number) => Promise<void> = (milliseconds) =>
+		new Promise((resolve) => window.setTimeout(resolve, milliseconds)),
+): Promise<NoteChatSession> {
+	for (let attempt = 0; ; attempt += 1) {
+		try {
+			// The streaming endpoint archives messages. This patch owns only the
+			// review state so concurrent archive completion cannot duplicate turns.
+			return await update(noteId, chatId, { latestChange });
+		} catch (error) {
+			if (!(error instanceof ApiError) || ![404, 409].includes(error.status) || attempt >= 3) throw error;
+			await delay(100 * 2 ** attempt);
+		}
+	}
+}
+
+export function citationExcerptFromContext(
+	context: string,
+	contextStartLine: number,
+	citation: Pick<AiCitation, 'startLine' | 'endLine'>,
+): string {
+	const first = citation.startLine - contextStartLine;
+	const last = citation.endLine - contextStartLine;
+	if (first < 0 || last < first) return '';
+	return context
+		.split('\n')
+		.slice(first, last + 1)
+		.join('\n')
+		.trim();
+}
 
 export function bindNoteContextChat(
 	view: EditorView,
@@ -131,23 +213,31 @@ export function bindNoteContextChat(
 		}
 		activeNoteChatClose?.();
 		activeNoteChatClose = close;
-		const documentText = view.state.doc.toString();
 		const selection = view.state.selection.main;
 		const hasSelection = !selection.empty;
-		let contextText = hasSelection ? view.state.sliceDoc(selection.from, selection.to) : documentText;
-		const startLine = hasSelection ? view.state.doc.lineAt(selection.from).number : 1;
+		const documentLength = view.state.doc.length;
+		const contextFrom = hasSelection ? selection.from : 0;
+		const contextTo = hasSelection ? selection.to : documentLength;
+		const sampledTo = Math.min(contextTo, contextFrom + MAX_NOTE_CHAT_CONTEXT_CHARACTERS + 1);
+		const initialContext = buildNumberedNoteContext(
+			view.state.sliceDoc(contextFrom, sampledTo),
+			hasSelection ? view.state.doc.lineAt(selection.from).number : 1,
+			sampledTo < contextTo,
+		);
+		let contextText = initialContext.editableContext;
+		let numberedContext = initialContext.numberedContext;
+		let contextTruncated = initialContext.truncated;
+		let contextStartLine = hasSelection ? view.state.doc.lineAt(selection.from).number : 1;
+		const startLine = contextStartLine;
 		const endLine = hasSelection
 			? view.state.doc.lineAt(Math.max(selection.from, selection.to - 1)).number
 			: view.state.doc.lines;
-		let numberedContext = contextText
-			.split('\n')
-			.map((line, index) => `${startLine + index}: ${line}`)
-			.join('\n');
-		const contextLabel = hasSelection
+		const baseContextLabel = hasSelection
 			? t(`已选 ${endLine - startLine + 1} 行`, `${endLine - startLine + 1} selected lines`)
 			: options.noteTitle?.() || t('当前便签', 'Current note');
-		const contextKey = `${selection.from}:${selection.to}:${documentText.length}:${contextText.slice(0, 80)}`;
-		chatRange = hasSelection ? { from: selection.from, to: selection.to } : { from: 0, to: documentText.length };
+		const contextLabel = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
+		const contextKey = `${selection.from}:${selection.to}:${documentLength}:${contextText.slice(0, 80)}`;
+		chatRange = hasSelection ? { from: selection.from, to: selection.to } : { from: 0, to: documentLength };
 		const welcomeHtml = () => `<section class="note-ai-chat-welcome">
 			<span class="note-ai-welcome-mark"><i data-lucide="sparkles"></i></span>
 			<h2>${t('听候差遣', 'At your service')}</h2>
@@ -174,7 +264,11 @@ export function bindNoteContextChat(
 			session.latestChange = change ?? undefined;
 			if (!sessions.some((item) => item.id === session.id)) return;
 			session.updatedAt = new Date().toISOString();
-			return api.saveNoteAiChat(noteId, session);
+			return updateLatestChangeWithRetry(noteId, session.id, change).then((saved) => {
+				session = saved;
+				sessions = [saved, ...sessions.filter((item) => item.id !== saved.id)];
+				return saved;
+			});
 		};
 		panel = document.createElement('aside');
 		panel.className = 'note-ai-chat-panel workspace-rail workspace-rail-right';
@@ -262,13 +356,6 @@ export function bindNoteContextChat(
 			);
 			historyDropdown?.refresh();
 		};
-		const citationExcerpt = (citation: AiCitation): string => {
-			const lines = documentText.split('\n');
-			return lines
-				.slice(citation.startLine - 1, citation.endLine)
-				.join('\n')
-				.trim();
-		};
 		const jumpToCitation = (citation: AiCitation) => {
 			const firstLine = view.state.doc.line(Math.min(view.state.doc.lines, citation.startLine));
 			const lastLine = view.state.doc.line(Math.min(view.state.doc.lines, citation.endLine));
@@ -277,13 +364,13 @@ export function bindNoteContextChat(
 			});
 			showEditorHighlight(view, firstLine.from, lastLine.to, 'transient');
 		};
-		const openCitations = (citations: AiCitation[]) => {
+		const openCitations = (citations: AiCitation[], snapshot: { context: string; startLine: number }) => {
 			const dialog = createModalDialog('medium', 'note-ai-citations-dialog');
 			dialog.setAttribute('aria-labelledby', 'note-ai-citations-title');
 			dialog.innerHTML = `<div class="note-ai-citations-shell"><header><div><h2 id="note-ai-citations-title">${t('引用内容', 'Sources')}</h2><p>${t(`${citations.length} 处原文`, `${citations.length} source${citations.length === 1 ? '' : 's'}`)}</p></div>${iconButtonMarkup({ icon: 'x', label: t('关闭', 'Close'), attributes: { 'data-citations-close': true } })}</header><div class="note-ai-citations"></div></div>`;
 			const sources = dialog.querySelector<HTMLElement>('.note-ai-citations')!;
 			for (const citation of citations) {
-				const excerpt = citationExcerpt(citation);
+				const excerpt = citationExcerptFromContext(snapshot.context, snapshot.startLine, citation);
 				if (!excerpt) continue;
 				const button = document.createElement('button');
 				button.type = 'button';
@@ -297,7 +384,11 @@ export function bindNoteContextChat(
 			paintIcons(dialog);
 			dialog.querySelector('[data-citations-close]')?.addEventListener('click', () => dialog.close());
 		};
-		const renderAnswer = (node: HTMLElement, answer: string) => {
+		const renderAnswer = (
+			node: HTMLElement,
+			answer: string,
+			snapshot = { context: contextText, startLine: contextStartLine },
+		) => {
 			const envelope = parseChatAiEnvelope(answer);
 			if (envelope.kind === 'edit') {
 				node.innerHTML = `<div class="ai-review-note">${t('AI 已生成待检查的修改。', 'AI prepared edits for review.')}</div>`;
@@ -322,7 +413,7 @@ export function bindNoteContextChat(
 			trigger.type = 'button';
 			trigger.className = 'note-ai-citations-trigger';
 			trigger.innerHTML = `<i data-lucide="quote"></i><span>${t('查看引用', 'View sources')} · ${parsed.citations.length}</span>`;
-			trigger.addEventListener('click', () => openCitations(parsed.citations));
+			trigger.addEventListener('click', () => openCitations(parsed.citations, snapshot));
 			node.append(trigger);
 			paintIcons(trigger);
 		};
@@ -567,20 +658,37 @@ export function bindNoteContextChat(
 			bar.querySelector('[data-review-accept]')?.addEventListener('click', acceptChatReview);
 		};
 		/** Re-read the submitted range in edit mode so each turn builds on the current document. */
-		const refreshEditContext = () => {
+		const refreshEditContext = (): boolean => {
 			if (review) acceptChatReview();
-			contextText = view.state.sliceDoc(chatRange.from, chatRange.to);
+			const contextTo = Math.min(chatRange.to, view.state.doc.length);
+			const sampledTo = Math.min(contextTo, chatRange.from + MAX_NOTE_CHAT_CONTEXT_CHARACTERS + 1);
 			const firstLine = view.state.doc.lineAt(chatRange.from).number;
-			numberedContext = contextText
-				.split('\n')
-				.map((line, index) => `${firstLine + index}: ${line}`)
-				.join('\n');
+			contextStartLine = firstLine;
+			const built = buildNumberedNoteContext(
+				view.state.sliceDoc(chatRange.from, sampledTo),
+				firstLine,
+				sampledTo < contextTo,
+			);
+			contextText = built.editableContext;
+			numberedContext = built.numberedContext;
+			contextTruncated = built.truncated;
+			return !contextTruncated;
 		};
 		const submit = async () => {
 			const question = input.value.trim();
 			if (!question || controller) return;
 			const requestMode = chatMode;
-			if (requestMode === 'edit') refreshEditContext();
+			if (requestMode === 'edit' && !refreshEditContext()) {
+				options.onError(
+					new Error(
+						t(
+							`编辑上下文超过 ${MAX_NOTE_CHAT_CONTEXT_CHARACTERS.toLocaleString()} 个字符，请先选择较小的范围。`,
+							`The editable context exceeds ${MAX_NOTE_CHAT_CONTEXT_CHARACTERS.toLocaleString()} characters. Select a smaller range first.`,
+						),
+					),
+				);
+				return;
+			}
 			input.value = '';
 			input.style.height = '';
 			// Drop the empty-state prompts as soon as a real turn starts.
@@ -601,6 +709,11 @@ export function bindNoteContextChat(
 			controller = requestController;
 			setGenerating(true);
 			let answer = '';
+			const citationSnapshot = { context: contextText, startLine: contextStartLine };
+			const answerRender = createStreamRenderBatch((value) => {
+				renderAnswer(answerNode, value, citationSnapshot);
+				messagesNode.scrollTop = messagesNode.scrollHeight;
+			});
 			try {
 				await api.ai(
 					{
@@ -609,7 +722,7 @@ export function bindNoteContextChat(
 						mode: requestMode,
 						text: question,
 						context: numberedContext,
-						editableContext: contextText,
+						...(requestMode === 'edit' ? { editableContext: contextText } : {}),
 						noteId,
 						conversationId: session.id,
 						contextKey,
@@ -621,11 +734,11 @@ export function bindNoteContextChat(
 					},
 					(token) => {
 						answer += token;
-						renderAnswer(answerNode, answer);
-						messagesNode.scrollTop = messagesNode.scrollHeight;
+						answerRender.update(answer);
 					},
 					requestController.signal,
 				);
+				answerRender.flush();
 				if (!answer.trim()) throw new Error(t('AI 没有返回内容', 'AI returned no content'));
 				conversation.push({
 					role: 'assistant',
@@ -637,9 +750,10 @@ export function bindNoteContextChat(
 				});
 				sessions = [session, ...sessions.filter((item) => item.id !== session.id)];
 				paintHistory();
-				renderAnswer(answerNode, answer);
+				renderAnswer(answerNode, answer, citationSnapshot);
 				if (requestMode === 'edit' && !requestController.signal.aborted) addReviewActions(answerNode, answer);
 			} catch (error) {
+				answerRender.cancel();
 				if (requestController.signal.aborted) {
 					answerNode.innerHTML = `<div class="ai-review-note">${t('已停止生成', 'Generation stopped')}</div>`;
 					return;

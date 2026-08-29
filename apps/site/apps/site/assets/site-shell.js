@@ -5,12 +5,23 @@ const githubIcon = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="tr
 const appIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
 const menuIcon = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>`;
 
-function normalizeBase(value, fallback) {
-	const base = value || fallback;
-	let next = String(base).trim().replace(/\\/g, '/');
+function parseBase(value) {
+	let next = String(value).trim().replace(/\\/g, '/');
 	if (!next.startsWith('/')) next = `/${next}`;
 	if (next !== '/') next = next.replace(/\/+$/, '');
+	if (next !== '/') {
+		const segments = next.slice(1).split('/');
+		if (
+			!/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(next) ||
+			segments.some((segment) => segment === '.' || segment === '..')
+		)
+			return null;
+	}
 	return next === '/' ? '/' : `${next}/`;
+}
+
+export function normalizeBase(value, fallback) {
+	return parseBase(value || fallback) ?? parseBase(fallback) ?? '/';
 }
 
 function detectSiteBase() {

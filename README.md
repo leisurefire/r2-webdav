@@ -26,7 +26,7 @@ WebDAV clients still see `/`; the internal `fs/default` prefix is never exposed 
 
 ## Local development
 
-Requirements: Node.js 22 and an R2 bucket for production deployment. The pinned Wrangler version requires Node.js 22 or newer; use the repository's `.node-version` locally and set `NODE_VERSION=22` in Cloudflare Builds.
+Requirements: Node.js 22.22.2+ within the 22.x line, Node.js 24.15.0+ within the 24.x line, or Node.js 26+, plus an R2 bucket for production deployment. These versions satisfy the complete locked toolchain; use the repository's `.node-version` locally and set `NODE_VERSION=22.22.2` in Cloudflare Builds.
 
 ```bash
 npm install
@@ -81,6 +81,8 @@ Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do n
 
 WebDAV and CalDAV accept Basic credentials or a random Bearer session token. Browser API routes accept the session through an HttpOnly cookie or `Authorization: Bearer` header. Worker and Pages must bind the same `NOTES_DB` so Pages Functions can validate sessions.
 
+WebDAV file-to-file `COPY`/`MOVE` overwrite is an atomic conditional replacement. Overwriting an existing collection returns `409`: R2 has no multi-object transaction, so deleting a populated destination before copying could otherwise lose the original collection on a partial failure. Copy or move to a new path, verify it, and delete the old collection explicitly.
+
 ## AI calendar changes
 
 The calendar assistant uses the existing Pages AI function to produce a bounded JSON plan. The browser validates the plan, shows every create/update/delete operation for confirmation, and only then calls the existing calendar endpoints:
@@ -90,7 +92,7 @@ The calendar assistant uses the existing Pages AI function to produce a bounded 
 
 There is no second calendar store or AI-only mutation endpoint: browser edits, AI-assisted edits, and CalDAV clients continue to read and write the same `.ics` objects. Update and delete operations must reference an event UID already present in the supplied calendar context, duplicate mutations are rejected, and a single plan is limited to 20 operations.
 
-The feature uses the same Pages `API_KEY` secret as the Notes AI tools. Configure the calendar model in **Settings → AI assistant → Calendar planning**.
+The feature uses the same Pages `API_KEY` secret as the Notes AI tools. AI generation sends the submitted selection/request and relevant note, chat, or calendar context to the fixed third-party upstream `https://newapi.127631.xyz/v1`; deployers should review that provider's privacy and retention boundary, disclose the transfer to users, and use a scoped, revocable key. Configure the calendar model in **Settings → AI assistant → Calendar planning**.
 
 ## Verification
 
@@ -98,7 +100,7 @@ The feature uses the same Pages `API_KEY` secret as the Notes AI tools. Configur
 npm run verify
 ```
 
-The release gate checks formatting, every workspace's TypeScript types and tests, and the production site plus SPA builds. Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. CI additionally runs the WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites. See [quality-review.md](quality-review.md) for the product review matrix and manual accessibility checklist.
+The release gate checks formatting, every workspace's TypeScript types (including the VitePress Vue SFCs) and tests, all three supported site builds (standalone root, GitHub Pages subpath, and Web-app embed), and the SPA build. Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. GitHub Actions runs this gate and rejects high-severity npm advisories for pushes and pull requests. The WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites still require a deployed staging endpoint and remain a pre-release checklist rather than part of the current CI workflow. See [quality-review.md](quality-review.md) for the product review matrix and manual accessibility checklist.
 
 ## Deployment
 

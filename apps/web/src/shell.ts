@@ -139,6 +139,7 @@ export function refreshIcons(): void {
 }
 
 const toastQueue: string[] = [];
+const MAX_TOAST_QUEUE = 5;
 let toastVisible = false;
 
 function showNextToast(): void {
@@ -161,6 +162,7 @@ function showNextToast(): void {
 
 export function toast(message: string): void {
 	if (!message || toastQueue.at(-1) === message || document.querySelector('.toast')?.textContent === message) return;
+	while (toastQueue.length >= MAX_TOAST_QUEUE) toastQueue.shift();
 	toastQueue.push(message);
 	showNextToast();
 }
@@ -393,9 +395,7 @@ export async function confirmLogout(): Promise<void> {
 			: 'Logging out permanently deletes the local test workspace data in this browser. Continue?'
 		: t('logoutConfirm');
 	if (!(await confirmAction(t('logout'), message, t('logout')))) return;
-	const { flushAllNoteCommits, prepareNotesForSessionEnd } = await import('./notes/commits');
-	await flushAllNoteCommits();
-	prepareNotesForSessionEnd();
+	await beforeLogout();
 	try {
 		await api.logout();
 	} catch {
@@ -407,6 +407,11 @@ export async function confirmLogout(): Promise<void> {
 
 export type Render = () => Promise<void>;
 let renderImpl: Render = async () => {};
+let beforeLogout: () => Promise<void> = async () => {};
+
+export function registerBeforeLogout(next: () => Promise<void>): void {
+	beforeLogout = next;
+}
 export function registerRender(next: Render): void {
 	renderImpl = next;
 }

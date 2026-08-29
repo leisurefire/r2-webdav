@@ -4,7 +4,7 @@ import './styles/tree.css';
 import './styles/responsive.css';
 import './styles/commands.css';
 import { hasSession, listenForSessionLifecycle } from './api/client';
-import { pageFromPath, registerRender } from './shell';
+import { pageFromPath, registerBeforeLogout, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
 import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { flushAllNoteCommits, hasUnsyncedNoteChanges, prepareNotesForSessionEnd } from './notes/commits';
@@ -54,6 +54,10 @@ async function render(): Promise<void> {
 }
 
 registerRender(render);
+registerBeforeLogout(async () => {
+	await flushAllNoteCommits();
+	prepareNotesForSessionEnd();
+});
 installViewportSync();
 installCommandSystem();
 document.addEventListener('truespace:open-settings', () => void openSettings());

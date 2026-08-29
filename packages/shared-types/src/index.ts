@@ -42,17 +42,30 @@ export async function mapConcurrent<T, R>(
 	concurrency: number,
 	worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
+	if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+		throw new RangeError('concurrency must be a positive safe integer');
+	}
 	if (items.length === 0) return [];
 	const results = new Array<R>(items.length);
 	let nextIndex = 0;
+	let failed = false;
+	let firstError: unknown;
 	const run = async () => {
-		while (nextIndex < items.length) {
+		while (!failed && nextIndex < items.length) {
 			const index = nextIndex;
 			nextIndex += 1;
-			results[index] = await worker(items[index], index);
+			try {
+				results[index] = await worker(items[index], index);
+			} catch (error) {
+				if (!failed) {
+					failed = true;
+					firstError = error;
+				}
+			}
 		}
 	};
-	await Promise.all(Array.from({ length: Math.min(items.length, Math.max(1, Math.floor(concurrency))) }, run));
+	await Promise.all(Array.from({ length: Math.min(items.length, concurrency) }, run));
+	if (failed) throw firstError;
 	return results;
 }
 
@@ -60,34 +73,75 @@ export type BodyReadResult<T> = { ok: true; value: T } | { ok: false; tooLarge: 
 
 type BodySource = Pick<Request, 'body' | 'headers'>;
 
+async function rejectBody(source: BodySource, tooLarge: boolean): Promise<BodyReadResult<never>> {
+	try {
+		await source.body?.cancel();
+	} catch {
+		// A body already locked or failed by the runtime cannot be cancelled here.
+	}
+	return { ok: false, tooLarge };
+}
+
 /** Read a request body without allowing a missing or forged Content-Length to bypass the limit. */
 export async function readTextBody(source: BodySource, maxBytes: number): Promise<BodyReadResult<string>> {
+	if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+		throw new RangeError('maxBytes must be a non-negative safe integer');
+	}
 	const contentLength = source.headers.get('Content-Length');
 	if (contentLength !== null) {
+		if (!/^\d+$/.test(contentLength)) return rejectBody(source, false);
 		const length = Number(contentLength);
-		if (!Number.isFinite(length) || length < 0) return { ok: false, tooLarge: false };
-		if (length > maxBytes) return { ok: false, tooLarge: true };
+		if (!Number.isSafeInteger(length)) return rejectBody(source, true);
+		if (length > maxBytes) return rejectBody(source, true);
 	}
 	if (!source.body) return { ok: true, value: '' };
 
 	const reader = source.body.getReader();
-	const decoder = new TextDecoder();
+	const decoder = new TextDecoder('utf-8', { fatal: true });
 	let bytes = 0;
-	let value = '';
-	while (true) {
-		const chunk = await reader.read();
-		if (chunk.value) {
-			bytes += chunk.value.byteLength;
-			if (bytes > maxBytes) {
-				await reader.cancel();
-				return { ok: false, tooLarge: true };
+	const chunks: string[] = [];
+	const rejectInvalidEncoding = async (): Promise<BodyReadResult<never>> => {
+		try {
+			await reader.cancel();
+		} catch {
+			// Invalid UTF-8 remains a client error even if cancellation itself fails.
+		}
+		return { ok: false, tooLarge: false };
+	};
+	try {
+		while (true) {
+			const chunk = await reader.read();
+			if (chunk.done) {
+				let tail: string;
+				try {
+					tail = decoder.decode();
+				} catch {
+					return rejectInvalidEncoding();
+				}
+				if (tail) chunks.push(tail);
+				return { ok: true, value: chunks.join('') };
 			}
-			value += decoder.decode(chunk.value, { stream: !chunk.done });
+			if (chunk.value) {
+				bytes += chunk.value.byteLength;
+				if (bytes > maxBytes) {
+					try {
+						await reader.cancel();
+					} catch {
+						// The size classification is still valid if the upstream cancel hook fails.
+					}
+					return { ok: false, tooLarge: true };
+				}
+				let decoded: string;
+				try {
+					decoded = decoder.decode(chunk.value, { stream: true });
+				} catch {
+					return rejectInvalidEncoding();
+				}
+				if (decoded) chunks.push(decoded);
+			}
 		}
-		if (chunk.done) {
-			value += decoder.decode();
-			return { ok: true, value };
-		}
+	} finally {
+		reader.releaseLock();
 	}
 }
 
@@ -125,6 +179,8 @@ export interface CalendarSummary {
 
 export interface CalendarEvent {
 	uid: string;
+	/** Stable CalDAV object filename; unlike UID this value is safe to use as a storage path segment. */
+	resourceName?: string;
 	title: string;
 	start: string;
 	end: string;

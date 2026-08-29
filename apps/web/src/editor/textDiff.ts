@@ -120,7 +120,12 @@ export function diffText(before: string, after: string): DiffOp[] {
 	const bMid = after.slice(prefix, after.length - suffix);
 	const ops: DiffOp[] = [];
 	if (prefix) ops.push({ type: 'equal', text: before.slice(0, prefix) });
-	if (aMid.length * bMid.length > 1_500_000) {
+	// `myers` snapshots a diagonal vector for every edit depth. A product-only
+	// guard misses extremely asymmetric inputs (for example 1 x 1,500,000),
+	// whose trace would otherwise attempt terabytes of allocation.
+	const editSpan = aMid.length + bMid.length;
+	const worstCaseTraceCells = (editSpan + 1) * (2 * editSpan + 1);
+	if (aMid.length * bMid.length > 1_500_000 || worstCaseTraceCells > 2_000_000) {
 		if (aMid) ops.push({ type: 'delete', text: aMid });
 		if (bMid) ops.push({ type: 'insert', text: bMid });
 	} else {

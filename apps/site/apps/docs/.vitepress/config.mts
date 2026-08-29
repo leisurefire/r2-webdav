@@ -1,12 +1,18 @@
-import { defineConfig } from 'vitepress';
+import { defineConfig, type DefaultTheme } from 'vitepress';
 import { getDocsBase, getMainHome, getSiteBase } from '../../../scripts/site-base.mjs';
+
+interface ThemeConfig extends DefaultTheme.Config {
+	mainHome: string;
+	siteBase: string;
+	docsBase: string;
+}
 
 const siteBase = getSiteBase();
 const docsBase = getDocsBase();
 const mainHome = getMainHome();
 
 // https://vitepress.dev/reference/site-config
-export default defineConfig({
+export default defineConfig<ThemeConfig>({
 	title: 'TrueSpace 文档',
 	description: 'TrueSpace 部署、客户端连接、开发与 API 文档',
 	// 独立构建默认 /docs/；Web App 内嵌构建为 /about/docs/
@@ -25,6 +31,10 @@ export default defineConfig({
 	},
 	// 保留 unprefixed backdrop-filter（避免 lightningcss 只剩 -webkit-）
 	vite: {
+		server: {
+			host: '127.0.0.1',
+			port: 5173,
+		},
 		build: {
 			cssTarget: ['chrome99', 'firefox88', 'safari15', 'edge99'],
 		},
@@ -35,10 +45,6 @@ export default defineConfig({
 			dark: 'github-dark',
 		},
 	},
-	server: {
-		host: '127.0.0.1',
-		port: 5173,
-	},
 	head: [
 		['link', { rel: 'icon', type: 'image/png', href: `${siteBase || ''}/assets/images/logo.png` }],
 		['meta', { name: 'color-scheme', content: 'light dark' }],
@@ -46,15 +52,6 @@ export default defineConfig({
 		['meta', { name: 'theme-color', content: '#191919', media: '(prefers-color-scheme: dark)' }],
 		['style', {}, 'html,body{background:#fff}@media(prefers-color-scheme:dark){html,body{background:#191919}}'],
 		['script', { src: `${siteBase || ''}/assets/theme-init.js` }],
-		['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
-		['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
-		[
-			'link',
-			{
-				href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap',
-				rel: 'stylesheet',
-			},
-		],
 	],
 	themeConfig: {
 		docFooter: {

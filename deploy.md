@@ -13,7 +13,7 @@
 需要：
 
 - Cloudflare 账号
-- Node.js 20 或更高版本
+- Node.js 22.22.2+（22.x）、Node.js 24.15.0+（24.x），或 Node.js 26+
 - 已克隆的本仓库
 - 可选：托管在 Cloudflare 的域名
 
@@ -80,13 +80,15 @@ database_id = "0dcb94cd-c8b4-4dfa-8a32-4328ddae0aa3"
 npm run db:migrate -w @r2-webdav/dav-worker
 ```
 
-该命令会按顺序应用 `0001_sessions_and_notes.sql` 与 `0002_note_folders.sql`，建立会话、便签和便签目录表，并为既有便签补充 `folder_id`。Worker 运行时也会执行幂等初始化，但 Pages Functions 不负责建表，因此正式部署必须先应用 migration。
+该命令会按文件名顺序应用 `apps/dav-worker/migrations/` 中所有尚未执行的 migration；当前基线为 `0001`–`0008`：`0001`–`0004` 建立会话、便签、嵌套目录和 AI 对话数据，`0005` 重建目录表并约束同级目录名称，`0006`–`0007` 增加登录限流与稳定排序索引，`0008` 增加并发 lease、AI 限流、安全索引以及目录父级、循环和 100 层总深度校验 trigger。Worker 运行时的幂等初始化不能替代 migration，Pages Functions 也不负责建表，因此正式部署必须应用全部待处理文件。
 
-升级已有部署时，先迁移数据库，再部署 Worker 和 Pages。`0002` 只新增目录表、字段和索引，不会删除或改写既有便签；旧便签迁移后会显示在“未分类”中。可先查看待应用迁移：
+升级已有部署时，先创建可恢复的 D1 备份或导出，并确认旧版本仍可读取迁移后的 schema。由于 `0005` 会重建目录表、`0008` 会增加 trigger，不要在 migration 完成前部署依赖新 schema 的 Worker 或 Pages。先查看待应用项：
 
 ```bash
 npx wrangler d1 migrations list notes --remote --config wrangler.toml
 ```
+
+执行 migration 后再次运行 `migrations list`，确认 `0001`–`0008` 及以后新增的文件均已应用，再依次部署 Worker 和 Pages。
 
 ## 5. 首次部署 Worker
 
@@ -156,6 +158,12 @@ https://my-r2-webdav-ui.pages.dev/login
 ```
 
 使用第 3 步设置的 `USERNAME` 和 `PASSWORD` 登录。
+
+### 可选：启用 Notes / Calendar AI
+
+AI 功能需要在 Pages 项目中将 `API_KEY` 配置为加密 Secret；未配置时 AI 接口保持禁用。当前 Pages Function 使用固定的第三方上游 `https://newapi.127631.xyz/v1`。生成请求会把用户提交的选区、指令、相关笔记上下文（包括编辑上下文和近期对话）或日历请求及事件上下文发送给该上游，并以 Bearer 方式携带 `API_KEY`。
+
+启用前应评估第三方运营方的数据保留、隐私、合规和可用性边界，向实际用户披露该数据出站行为，并使用可撤销、权限受限且不与其他系统共用的密钥。不要把密码、访问令牌或其他不应离开部署边界的秘密提交给 AI 功能。
 
 若浏览器显示 CORS 错误，确认：
 
@@ -250,7 +258,7 @@ npm run format:check
 
 ## 11. 使用 Cloudflare 原生 Git 自动部署
 
-仓库不包含 GitHub Actions workflow；Worker 与 Pages 分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库。
+仓库的 GitHub Actions workflow 只运行无部署权限的 `npm run verify` 质量门禁和高危依赖审计；Worker 与 Pages 仍分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库完成部署。
 
 ### 11.1 连接 Worker
 
@@ -267,7 +275,7 @@ npm run format:check
 | Build command                 | `npm run typecheck -w @r2-webdav/dav-worker` |
 | Deploy command                | `npm run deploy:worker`                      |
 | Non-production deploy command | `npx wrangler versions upload`               |
-| Build variable                | `NODE_VERSION=22`                            |
+| Build variable                | `NODE_VERSION=22.22.2`                       |
 | Non-production branch deploys | 按需开启；生产环境建议先关闭                 |
 
 不要把 Root directory 设置为 `apps/dav-worker`。本项目使用 npm workspaces，并依赖仓库中的 `packages/shared-types`，构建必须从仓库根目录执行。
@@ -279,7 +287,7 @@ Worker 的 D1、R2 和普通变量由根目录 `wrangler.toml` 提供。登录�
 
 Cloudflare 原生 Builds 不需要在 GitHub 中保存 `CLOUDFLARE_API_TOKEN` 或 `CLOUDFLARE_ACCOUNT_ID`。Wrangler 与 Worker 配置位于仓库根目录，因此生产部署和 Cloudflare 默认的非生产版本上传命令都可以从 Root directory 直接运行。Build command 只做无副作用的类型检查，Deploy command 交给 Wrangler 完成打包和发布。不要在自动 Build command 中执行 D1 migration：远程迁移可能等待确认或 Cloudflare API 响应，使构建长时间停住。首次部署以及新增 migration 后，按第 4 节从本地显式执行一次 migration，再触发自动部署。
 
-当前锁定的 Wrangler 要求 Node.js 22 或更高版本，因此 Worker 项目的 **Settings > Builds > Variables and secrets** 中必须设置 `NODE_VERSION=22`。仓库根目录的 `.node-version` 和 `package.json#engines` 也会让本地及其他 CI 环境尽早发现版本不匹配。
+当前完整锁定工具链要求 Node.js 22.22.2+（22.x）、Node.js 24.15.0+（24.x）或 Node.js 26+，因此 Worker 项目的 **Settings > Builds > Variables and secrets** 中应设置 `NODE_VERSION=22.22.2`。如果平台只接受主版本 `22`，必须确认其实际解析到 22.22.2 或更新版本。仓库根目录的 `.node-version` 和 `package.json#engines` 也会让本地及其他 CI 环境尽早发现版本不匹配。
 
 ### 11.2 连接 Pages
 
@@ -302,7 +310,7 @@ Pages 也需要单独连接 GitHub：
 
 ```text
 VITE_API_BASE=https://r2-webdav-x.9694151.workers.dev
-NODE_VERSION=22
+NODE_VERSION=22.22.2
 ```
 
 `VITE_API_BASE` 末尾不要加 `/`。如果使用自定义 Worker 域名，应改成该域名。
@@ -332,4 +340,4 @@ git push origin main
 
 Cloudflare 会分别触发 Worker 与 Pages 构建。可在各自项目的 **Deployments** 页面查看日志或回滚。由于两个项目独立构建，首次配置时建议先成功部署 Worker，再启用 Pages 的生产构建。
 
-项目没有 GitHub Actions workflow；所有部署状态都来自 Cloudflare Git 集成。
+GitHub Actions 仅报告代码质量门禁；所有部署状态仍来自 Cloudflare Git 集成。

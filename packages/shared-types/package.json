@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": "./src/index.ts",
 	"scripts": {
+		"test": "node --experimental-strip-types --test --test-isolation=none test/*.test.mjs",
 		"typecheck": "tsc --noEmit"
 	}
 }

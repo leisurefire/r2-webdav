@@ -25,8 +25,16 @@ import {
 	verifyCredentials,
 } from '../auth';
 import { handleWebDav } from '../webdav';
-import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../shared/ical';
 import {
+	calendarEventMetadata,
+	calendarEventMetadataOverlaps,
+	createIcs,
+	isComplexCalendarEvent,
+	parseIcs,
+} from '../shared/ical';
+import { withMutationLease } from '../shared/lease';
+import {
+	cancelBody,
 	errorFromStatus,
 	failedReadIsNotModified,
 	jsonData,
@@ -48,13 +56,30 @@ const MAX_JSON_BYTES = 64 * 1024;
 const MAX_CALENDAR_RANGE_MS = 5 * 366 * 24 * 60 * 60_000;
 const MAX_FILE_LIST_ENTRIES = 5_000;
 const MAX_CALENDAR_OBJECTS = 10_000;
+const MAX_CALENDAR_LIST_OBJECTS = 400;
 const MAX_ICS_BYTES = 1024 * 1024;
+const MAX_CALENDAR_INPUT_BYTES = 8 * 1024 * 1024;
+const MAX_CALENDAR_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_CALENDAR_READ_OBJECTS = 400;
+const encoder = new TextEncoder();
+const SAFE_EVENT_RESOURCE_NAME = /^[A-Za-z0-9._@-]{1,204}\.ics$/;
+const SAFE_EVENT_UID_FILENAME = /^[A-Za-z0-9._@-]{1,200}$/;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
+
+function validEventUid(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0 && value.length <= 200 && !CONTROL_CHARACTERS.test(value);
+}
+
+function validEventResourceName(value: unknown): value is string {
+	return typeof value === 'string' && SAFE_EVENT_RESOURCE_NAME.test(value);
+}
 
 async function readObjectBody(
 	request: Request,
 	maxBytes = MAX_JSON_BYTES,
 ): Promise<Record<string, unknown> | Response> {
 	if (!/^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+		await cancelBody(request.body);
 		return jsonError('BAD_REQUEST', 'Content-Type must be application/json', 415);
 	}
 	const result = await readJsonBody(request, maxBytes);
@@ -89,9 +114,13 @@ async function davMutation(
 			body: method === 'PUT' ? request.body : undefined,
 		}),
 		env.bucket,
+		env.NOTES_DB,
 	);
 	if (!response.ok) return errorFromStatus(response.status, (await response.text()) || 'File operation failed');
-	return jsonData({ status: response.status }, { status: response.status === 204 ? 200 : response.status });
+	return jsonData(
+		{ status: response.status, etag: response.headers.get('ETag') ?? undefined },
+		{ status: response.status === 204 ? 200 : response.status },
+	);
 }
 
 async function listFiles(url: URL, env: Env): Promise<Response> {
@@ -155,7 +184,10 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 		}
 		return jsonError('PRECONDITION_FAILED', 'File precondition failed', 412);
 	}
-	if (object.customMetadata?.resourcetype === '<collection />') return jsonError('BAD_REQUEST', 'Path is a directory');
+	if (object.customMetadata?.resourcetype === '<collection />') {
+		await cancelBody(object.body);
+		return jsonError('BAD_REQUEST', 'Path is a directory');
+	}
 	if (url.searchParams.get('download') === '1') {
 		const { rangeOffset, rangeEnd, contentLength } = objectContentRange(object);
 		const fileName = path.split('/').at(-1)!;
@@ -174,6 +206,7 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 			},
 		});
 	}
+	await cancelBody(object.body);
 	return jsonData({
 		path,
 		name: path.split('/').at(-1),
@@ -188,7 +221,10 @@ async function getContent(request: Request, url: URL, env: Env): Promise<Respons
 async function getBookmarks(env: Env): Promise<Response> {
 	const object = await env.bucket.get(fileKey('bookmarkhub.json'));
 	if (object === null) return jsonError('NOT_FOUND', 'Bookmark backup not found', 404);
-	if (object.size > 5 * 1024 * 1024) return jsonError('PAYLOAD_TOO_LARGE', 'Bookmark backup is too large', 413);
+	if (object.size > 5 * 1024 * 1024) {
+		await cancelBody(object.body);
+		return jsonError('PAYLOAD_TOO_LARGE', 'Bookmark backup is too large', 413);
+	}
 	try {
 		const value = JSON.parse(await object.text()) as unknown;
 		const bookmarkHub: BookmarkHub | null = normalizeBookmarkHub(value);
@@ -213,7 +249,7 @@ async function listCalendars(env: Env): Promise<Response> {
 		const candidates = page.objects.filter(
 			(object) => object.key.split('/').length === 4 && object.customMetadata?.resourcetype?.includes('calendar'),
 		);
-		if (calendars.length + candidates.length > MAX_CALENDAR_OBJECTS)
+		if (calendars.length + candidates.length > MAX_CALENDAR_LIST_OBJECTS)
 			return jsonError('PAYLOAD_TOO_LARGE', 'Too many calendars to list', 413);
 		calendars.push(
 			...(await mapConcurrent(candidates, R2_READ_CONCURRENCY, async (object) => {
@@ -223,7 +259,7 @@ async function listCalendars(env: Env): Promise<Response> {
 					id,
 					displayName: meta?.displayName ?? id,
 					color: meta?.color ?? '#10a37f',
-					ctag: meta?.ctag ?? object.customMetadata?.ctag ?? '1',
+					ctag: object.customMetadata?.ctag ?? '1',
 				} satisfies CalendarSummary;
 			})),
 		);
@@ -306,26 +342,80 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 	if (objects.length > MAX_CALENDAR_OBJECTS) {
 		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar contains too many events', 413);
 	}
-	const eventObjects = objects.filter(
-		(object) =>
-			object.key.endsWith('.ics') &&
+	const eventPrefix = `${calendarKey(calendarId)}/`;
+	const eventObjects = objects.filter((object) => {
+		const resourceName = object.key.slice(eventPrefix.length);
+		return (
+			validEventResourceName(resourceName) &&
 			object.size <= MAX_ICS_BYTES &&
-			calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false,
-	);
-	const parsedEvents = await mapConcurrent(eventObjects, R2_READ_CONCURRENCY, async (object) => {
-		const body = await env.bucket.get(object.key);
-		if (body === null) return [];
-		try {
-			const event = parseIcs(await body.text(), calendarId);
-			event.etag = object.httpEtag;
-			if (event.recurrence === 'yearly') return recurringInstances(event);
-			return overlaps(event) ? [event] : [];
-		} catch {
-			// Malformed third-party resources remain accessible through CalDAV but are omitted from JSON views.
-			return [];
-		}
+			calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false
+		);
 	});
-	events.push(...parsedEvents.flat());
+	if (eventObjects.length > MAX_CALENDAR_READ_OBJECTS) {
+		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar contains too many matching events', 413);
+	}
+	if (eventObjects.reduce((total, object) => total + object.size, 0) > MAX_CALENDAR_INPUT_BYTES) {
+		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar event data is too large to list', 413);
+	}
+	let responseBytes = 2;
+	let actualInputBytes = 0;
+	for (let offset = 0; offset < eventObjects.length; offset += R2_READ_CONCURRENCY) {
+		const fetched = await mapConcurrent(
+			eventObjects.slice(offset, offset + R2_READ_CONCURRENCY),
+			R2_READ_CONCURRENCY,
+			async (object) => {
+				try {
+					return { body: await env.bucket.get(object.key), failed: false };
+				} catch {
+					return { body: null, failed: true };
+				}
+			},
+		);
+		const currentBodies = fetched.flatMap(({ body }) => (body === null ? [] : [body]));
+		if (fetched.some(({ failed }) => failed)) {
+			await Promise.all(currentBodies.map((body) => cancelBody(body.body)));
+			return jsonError('INTERNAL_ERROR', 'Calendar storage is unavailable', 503);
+		}
+		const currentBytes = currentBodies.reduce((total, body) => total + body.size, 0);
+		if (
+			currentBodies.some((body) => body.size > MAX_ICS_BYTES) ||
+			actualInputBytes + currentBytes > MAX_CALENDAR_INPUT_BYTES
+		) {
+			await Promise.all(currentBodies.map((body) => cancelBody(body.body)));
+			return jsonError('PAYLOAD_TOO_LARGE', 'Calendar event data is too large to list', 413);
+		}
+		actualInputBytes += currentBytes;
+		for (let index = 0; index < fetched.length; index += 1) {
+			const body = fetched[index].body;
+			if (body === null) continue;
+			let parsed: CalendarEvent[];
+			try {
+				const event = parseIcs(await body.text(), calendarId);
+				if (isComplexCalendarEvent(event)) {
+					parsed = [];
+					continue;
+				}
+				event.etag = body.httpEtag;
+				event.resourceName = eventObjects[offset + index].key.slice(eventPrefix.length);
+				parsed = event.recurrence === 'yearly' ? recurringInstances(event) : overlaps(event) ? [event] : [];
+			} catch {
+				// Malformed third-party resources remain accessible through CalDAV but are omitted from JSON views.
+				parsed = [];
+			}
+			for (const event of parsed) {
+				responseBytes += encoder.encode(JSON.stringify(event)).byteLength + (events.length ? 1 : 0);
+				if (responseBytes > MAX_CALENDAR_JSON_BYTES) {
+					await Promise.all(
+						fetched
+							.slice(index + 1)
+							.flatMap(({ body: remaining }) => (remaining === null ? [] : [cancelBody(remaining.body)])),
+					);
+					return jsonError('PAYLOAD_TOO_LARGE', 'Calendar response is too large', 413);
+				}
+				events.push(event);
+			}
+		}
+	}
 	events.sort((a, b) => a.start.localeCompare(b.start));
 	return jsonData(events);
 }
@@ -361,10 +451,28 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 	) {
 		return jsonError('BAD_REQUEST', 'Event dates are invalid');
 	}
-	if (input.uid !== undefined && typeof input.uid !== 'string') return jsonError('BAD_REQUEST', 'Invalid event UID');
-	const uid = input.uid?.trim() || crypto.randomUUID();
-	if (!/^[A-Za-z0-9._@-]{1,200}$/.test(uid))
-		return jsonError('BAD_REQUEST', 'Event UID contains unsupported characters');
+	if (input.uid !== undefined && !validEventUid(input.uid)) return jsonError('BAD_REQUEST', 'Invalid event UID');
+	if (input.resourceName !== undefined && !validEventResourceName(input.resourceName)) {
+		return jsonError('BAD_REQUEST', 'Invalid event resource name');
+	}
+	if (
+		input.etag !== undefined &&
+		(typeof input.etag !== 'string' || input.etag.length > 200 || CONTROL_CHARACTERS.test(input.etag))
+	)
+		return jsonError('BAD_REQUEST', 'Invalid event ETag');
+	const headerEtag = request.headers.get('If-Match');
+	const inputEtag = typeof input.etag === 'string' ? input.etag : null;
+	if (headerEtag !== null && inputEtag !== null && headerEtag !== inputEtag) {
+		return jsonError('BAD_REQUEST', 'Conflicting event ETags');
+	}
+	const expectedEtag = headerEtag ?? inputEtag;
+	const uid = typeof input.uid === 'string' ? input.uid : crypto.randomUUID();
+	const resourceName =
+		typeof input.resourceName === 'string'
+			? input.resourceName
+			: SAFE_EVENT_UID_FILENAME.test(uid)
+				? `${uid}.ics`
+				: `${crypto.randomUUID()}.ics`;
 	const lunarDate = isRecord(input.lunarDate) ? input.lunarDate : null;
 	const validLunarDate =
 		input.calendarSystem === 'lunar' &&
@@ -382,6 +490,7 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 		lunarDate.day <= 30;
 	const event: CalendarEvent = {
 		uid,
+		resourceName,
 		title,
 		start: new Date(input.start).toISOString(),
 		end: new Date(input.end).toISOString(),
@@ -416,175 +525,256 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 		}
 	}
 	if (event.kind === 'birthday') event.end = new Date(Date.parse(event.start) + 24 * 60 * 60_000).toISOString();
-	const key = calendarKey(calendarId, `${uid}.ics`);
-	const existing = await env.bucket.head(key);
-	await env.bucket.put(key, createIcs(event), {
-		httpMetadata: { contentType: 'text/calendar; charset=utf-8' },
-		customMetadata: calendarEventMetadata(event),
+	const key = calendarKey(calendarId, resourceName);
+	const source = createIcs(event);
+	const mutation = await withMutationLease(env.NOTES_DB, `caldav:${key}`, async () => {
+		const existing = await env.bucket.head(key);
+		if (existing !== null) {
+			const existingBody = await env.bucket.get(key, { onlyIf: { etagMatches: existing.etag } });
+			if (existingBody === null || !('body' in existingBody)) {
+				return jsonError('PRECONDITION_FAILED', 'The event changed concurrently', 412);
+			}
+			if (existingBody.size > MAX_ICS_BYTES) {
+				await cancelBody(existingBody.body);
+				return jsonError('CONFLICT', 'The existing calendar resource cannot be edited', 409);
+			}
+			try {
+				const storedEvent = parseIcs(await existingBody.text(), calendarId);
+				if (isComplexCalendarEvent(storedEvent)) {
+					return jsonError('CONFLICT', 'Complex recurring resources must be edited through CalDAV', 409);
+				}
+				if (storedEvent.uid !== uid) {
+					return jsonError('CONFLICT', 'The resource name belongs to a different event', 409);
+				}
+			} catch {
+				return jsonError('CONFLICT', 'The existing calendar resource cannot be edited', 409);
+			}
+		}
+		if (existing !== null && expectedEtag === null) {
+			return jsonError('CONFLICT', 'An ETag is required to update an existing event', 409);
+		}
+		if (existing === null && expectedEtag !== null) {
+			return jsonError('PRECONDITION_FAILED', 'The event no longer exists', 412);
+		}
+		const onlyIf = new Headers(existing === null ? { 'If-None-Match': '*' } : { 'If-Match': expectedEtag! });
+		const written = await env.bucket.put(key, source, {
+			onlyIf,
+			httpMetadata: { contentType: 'text/calendar; charset=utf-8' },
+			customMetadata: calendarEventMetadata(event),
+		});
+		if (written === null) return jsonError('PRECONDITION_FAILED', 'The event changed concurrently', 412);
+		await bumpCalendarCtag(env.bucket, calendarId);
+		event.etag = written.httpEtag;
+		return jsonData(event, { status: existing ? 200 : 201 });
 	});
-	await bumpCalendarCtag(env.bucket, calendarId);
-	return jsonData(event, { status: existing ? 200 : 201 });
+	return mutation.acquired ? mutation.value : jsonError('CONFLICT', 'Calendar event is busy; retry the request', 409);
 }
 
-async function deleteEvent(env: Env, calendarId: string, uid: string): Promise<Response> {
-	if (!/^[A-Za-z0-9._@-]{1,200}$/.test(uid)) return jsonError('BAD_REQUEST', 'Invalid event UID');
-	const key = calendarKey(calendarId, `${uid}.ics`);
-	if ((await env.bucket.head(key)) === null) return jsonError('NOT_FOUND', 'Event not found', 404);
-	await env.bucket.delete(key);
-	await bumpCalendarCtag(env.bucket, calendarId);
-	return jsonData({ deleted: true });
+async function deleteEvent(request: Request, env: Env, calendarId: string, uid: string): Promise<Response> {
+	if (!validEventUid(uid)) return jsonError('BAD_REQUEST', 'Invalid event UID');
+	const expectedEtag = request.headers.get('If-Match');
+	if (!expectedEtag) return jsonError('CONFLICT', 'If-Match is required to delete an event', 409);
+	if (expectedEtag.length > 200 || CONTROL_CHARACTERS.test(expectedEtag)) {
+		return jsonError('BAD_REQUEST', 'Invalid event ETag');
+	}
+	const requestedResourceName = new URL(request.url).searchParams.get('resourceName');
+	const resourceName = requestedResourceName ?? (SAFE_EVENT_UID_FILENAME.test(uid) ? `${uid}.ics` : null);
+	if (resourceName === null) {
+		return jsonError('BAD_REQUEST', 'resourceName is required for this event UID');
+	}
+	if (!validEventResourceName(resourceName)) return jsonError('BAD_REQUEST', 'Invalid event resource name');
+	const key = calendarKey(calendarId, resourceName);
+	const mutation = await withMutationLease(env.NOTES_DB, `caldav:${key}`, async () => {
+		const conditional = await env.bucket.get(key, { onlyIf: new Headers({ 'If-Match': expectedEtag }) });
+		if (conditional === null) return jsonError('NOT_FOUND', 'Event not found', 404);
+		if (!('body' in conditional)) return jsonError('PRECONDITION_FAILED', 'The event changed concurrently', 412);
+		if (conditional.size > MAX_ICS_BYTES) {
+			await cancelBody(conditional.body);
+			return jsonError('CONFLICT', 'The calendar resource cannot be deleted through the JSON API', 409);
+		}
+		try {
+			if (parseIcs(await conditional.text(), calendarId).uid !== uid) {
+				return jsonError('CONFLICT', 'The resource name belongs to a different event', 409);
+			}
+		} catch {
+			return jsonError('CONFLICT', 'The calendar resource cannot be deleted through the JSON API', 409);
+		}
+		const current = await env.bucket.head(key);
+		if (current?.etag !== conditional.etag) {
+			return jsonError('PRECONDITION_FAILED', 'The event changed concurrently', 412);
+		}
+		await env.bucket.delete(key);
+		await bumpCalendarCtag(env.bucket, calendarId);
+		return jsonData({ deleted: true });
+	});
+	return mutation.acquired ? mutation.value : jsonError('CONFLICT', 'Calendar event is busy; retry the request', 409);
 }
 
 export async function handleApi(request: Request, env: Env, session: SessionContext | null = null): Promise<Response> {
-	const url = new URL(request.url);
-	const path = url.pathname.slice('/api/v1'.length);
-	if (path === '/health') {
-		if (request.method === 'GET') return jsonData({ status: 'ok' });
-		return methodNotAllowed(['GET']);
-	}
-	if (path === '/auth/login') {
-		if (request.method !== 'POST') return methodNotAllowed(['POST']);
-		try {
-			const retryAfter = await loginRetryAfter(request, env);
-			if (retryAfter > 0) {
-				const response = jsonError('RATE_LIMITED', 'Too many login attempts. Try again later.', 429);
-				response.headers.set('Retry-After', String(retryAfter));
-				return response;
+	let bodyHandedToR2 = false;
+	try {
+		return await (async () => {
+			const url = new URL(request.url);
+			const path = url.pathname.slice('/api/v1'.length);
+			if (path === '/health') {
+				if (request.method === 'GET') return jsonData({ status: 'ok' });
+				return methodNotAllowed(['GET']);
 			}
-		} catch (error) {
-			console.error('Login rate-limit check failed', error);
-			return jsonError('INTERNAL_ERROR', 'Session database is unavailable', 500);
-		}
-		const credentials = await readObjectBody(request, 8 * 1024);
-		if (
-			credentials instanceof Response ||
-			typeof credentials.username !== 'string' ||
-			typeof credentials.password !== 'string' ||
-			credentials.username.length > 200 ||
-			credentials.password.length > 1_024 ||
-			!verifyCredentials(credentials.username, credentials.password, env)
-		) {
-			if (credentials instanceof Response) return credentials;
-			let retryAfter: number;
-			try {
-				retryAfter = await recordLoginFailure(request, env);
-			} catch (error) {
-				console.error('Login failure could not be recorded', error);
-				return jsonError('INTERNAL_ERROR', 'Session database is unavailable', 500);
+			if (path === '/auth/login') {
+				if (request.method !== 'POST') return methodNotAllowed(['POST']);
+				try {
+					const retryAfter = await loginRetryAfter(request, env);
+					if (retryAfter > 0) {
+						const response = jsonError('RATE_LIMITED', 'Too many login attempts. Try again later.', 429);
+						response.headers.set('Retry-After', String(retryAfter));
+						return response;
+					}
+				} catch (error) {
+					console.error('Login rate-limit check failed', error);
+					return jsonError('INTERNAL_ERROR', 'Session database is unavailable', 500);
+				}
+				const credentials = await readObjectBody(request, 8 * 1024);
+				if (
+					credentials instanceof Response ||
+					typeof credentials.username !== 'string' ||
+					typeof credentials.password !== 'string' ||
+					credentials.username.length > 200 ||
+					credentials.password.length > 1_024 ||
+					!verifyCredentials(credentials.username, credentials.password, env)
+				) {
+					if (credentials instanceof Response) return credentials;
+					let retryAfter: number;
+					try {
+						retryAfter = await recordLoginFailure(request, env);
+					} catch (error) {
+						console.error('Login failure could not be recorded', error);
+						return jsonError('INTERNAL_ERROR', 'Session database is unavailable', 500);
+					}
+					if (retryAfter > 0) {
+						const response = jsonError('RATE_LIMITED', 'Too many login attempts. Try again later.', 429);
+						response.headers.set('Retry-After', String(retryAfter));
+						return response;
+					}
+					return jsonError('UNAUTHORIZED', 'Invalid username or password', 401);
+				}
+				try {
+					await clearLoginFailures(request, env);
+					const created = await createSession(request, env);
+					return jsonData(
+						{ token: created.token, expiresAt: created.expiresAt },
+						{
+							headers: {
+								'Set-Cookie': sessionCookie(created.token),
+							},
+						},
+					);
+				} catch (error) {
+					console.error('Session creation failed', error);
+					return jsonError(
+						'INTERNAL_ERROR',
+						error instanceof DatabaseSetupError ? 'Session database is unavailable' : 'Unable to create a session',
+						500,
+					);
+				}
 			}
-			if (retryAfter > 0) {
-				const response = jsonError('RATE_LIMITED', 'Too many login attempts. Try again later.', 429);
-				response.headers.set('Retry-After', String(retryAfter));
-				return response;
+			if (path === '/auth/logout') {
+				if (request.method !== 'POST') return methodNotAllowed(['POST']);
+				await revokeRequestSession(request, env);
+				return jsonData(
+					{ loggedOut: true },
+					{ headers: { 'Set-Cookie': sessionCookie('', 0), 'Clear-Site-Data': '"cache"' } },
+				);
 			}
-			return jsonError('UNAUTHORIZED', 'Invalid username or password', 401);
-		}
-		try {
-			await clearLoginFailures(request, env);
-			const created = await createSession(request, env);
-			return jsonData(
-				{ token: created.token, expiresAt: created.expiresAt },
-				{
-					headers: {
-						'Set-Cookie': sessionCookie(created.token),
-					},
-				},
-			);
-		} catch (error) {
-			console.error('Session creation failed', error);
-			return jsonError(
-				'INTERNAL_ERROR',
-				error instanceof DatabaseSetupError ? 'Session database is unavailable' : 'Unable to create a session',
-				500,
-			);
-		}
+			if (path === '/auth/devices') {
+				if (request.method !== 'GET') return methodNotAllowed(['GET']);
+				if (session) return jsonData(await listSessions(env, session.id, session.userId));
+			}
+			const deviceMatch = path.match(/^\/auth\/devices\/([^/]+)$/);
+			if (deviceMatch) {
+				if (request.method !== 'DELETE') return methodNotAllowed(['DELETE']);
+				if (!session) return jsonError('UNAUTHORIZED', 'Authentication required', 401);
+				if (!isUuid(deviceMatch[1])) return jsonError('BAD_REQUEST', 'Invalid device session ID');
+				const deleted = await revokeSession(env, deviceMatch[1], session.userId);
+				if (!deleted) return jsonError('NOT_FOUND', 'Device session not found', 404);
+				const current = deviceMatch[1] === session.id;
+				return jsonData(
+					{ deleted: true, current },
+					current ? { headers: { 'Set-Cookie': sessionCookie('', 0) } } : undefined,
+				);
+			}
+			if (path === '/fs') {
+				if (request.method === 'GET') return listFiles(url, env);
+				if (request.method === 'DELETE') {
+					const filePath = normalizePath(url.searchParams.get('path'));
+					if (!filePath) return jsonError('BAD_REQUEST', 'A path is required');
+					return davMutation(request, env, 'DELETE', filePath);
+				}
+				return methodNotAllowed(['GET', 'DELETE']);
+			}
+			if (path === '/fs/content') {
+				if (request.method === 'GET') return getContent(request, url, env);
+				if (request.method === 'PUT') {
+					const filePath = normalizePath(url.searchParams.get('path'));
+					if (!filePath) return jsonError('BAD_REQUEST', 'A file path is required');
+					bodyHandedToR2 = true;
+					return await davMutation(request, env, 'PUT', filePath);
+				}
+				return methodNotAllowed(['GET', 'PUT']);
+			}
+			if (path === '/bookmarks') {
+				if (request.method === 'GET') return getBookmarks(env);
+				return methodNotAllowed(['GET']);
+			}
+			if (path === '/fs/mkdir') {
+				if (request.method !== 'POST') return methodNotAllowed(['POST']);
+				const body = await readObjectBody(request, 16 * 1024);
+				if (body instanceof Response) return body;
+				const filePath = normalizePath(typeof body.path === 'string' ? body.path : null);
+				if (!filePath) return jsonError('BAD_REQUEST', 'A directory path is required');
+				return davMutation(request, env, 'MKCOL', filePath);
+			}
+			if (path === '/fs/move') {
+				if (request.method !== 'POST') return methodNotAllowed(['POST']);
+				const body = await readObjectBody(request, 16 * 1024);
+				if (body instanceof Response) return body;
+				const from = normalizePath(typeof body.from === 'string' ? body.from : null);
+				const to = normalizePath(typeof body.to === 'string' ? body.to : null);
+				if (!from || !to) return jsonError('BAD_REQUEST', 'from and to paths are required');
+				if (body.overwrite !== undefined && typeof body.overwrite !== 'boolean') {
+					return jsonError('BAD_REQUEST', 'overwrite must be a boolean');
+				}
+				return davMutation(request, env, 'MOVE', from, {
+					Destination: pathUrl(to),
+					// Destructive replacement is opt-in. Omitted values must preserve the
+					// destination so a partial or older client request cannot erase it.
+					Overwrite: body.overwrite === true ? 'T' : 'F',
+				});
+			}
+			if (path === '/calendars') {
+				if (request.method === 'GET') return listCalendars(env);
+				return methodNotAllowed(['GET']);
+			}
+			const eventsMatch = path.match(/^\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
+			if (eventsMatch) {
+				let calendarId: string;
+				let uid: string | undefined;
+				try {
+					calendarId = decodeURIComponent(eventsMatch[1]);
+					uid = eventsMatch[2] ? decodeURIComponent(eventsMatch[2]) : undefined;
+				} catch {
+					return jsonError('BAD_REQUEST', 'Invalid calendar path');
+				}
+				if (!/^[A-Za-z0-9._-]{1,100}$/.test(calendarId)) return jsonError('BAD_REQUEST', 'Invalid calendar ID');
+				if (!uid && request.method === 'GET') return listEvents(url, env, calendarId);
+				if (!uid && request.method === 'POST') return putEvent(request, env, calendarId);
+				if (uid && request.method === 'DELETE') return deleteEvent(request, env, calendarId, uid);
+				return methodNotAllowed(uid ? ['DELETE'] : ['GET', 'POST']);
+			}
+			return jsonError('NOT_FOUND', 'API endpoint not found', 404);
+		})();
+	} finally {
+		// JSON endpoints either consume their input or reject it. The sole exception
+		// is the file-content PUT, whose stream ownership is transferred to R2.
+		if (!bodyHandedToR2) await cancelBody(request.body);
 	}
-	if (path === '/auth/logout') {
-		if (request.method !== 'POST') return methodNotAllowed(['POST']);
-		await revokeRequestSession(request, env);
-		return jsonData(
-			{ loggedOut: true },
-			{ headers: { 'Set-Cookie': sessionCookie('', 0), 'Clear-Site-Data': '"cache"' } },
-		);
-	}
-	if (path === '/auth/devices') {
-		if (request.method !== 'GET') return methodNotAllowed(['GET']);
-		if (session) return jsonData(await listSessions(env, session.id, session.userId));
-	}
-	const deviceMatch = path.match(/^\/auth\/devices\/([^/]+)$/);
-	if (deviceMatch) {
-		if (request.method !== 'DELETE') return methodNotAllowed(['DELETE']);
-		if (!session) return jsonError('UNAUTHORIZED', 'Authentication required', 401);
-		if (!isUuid(deviceMatch[1])) return jsonError('BAD_REQUEST', 'Invalid device session ID');
-		const deleted = await revokeSession(env, deviceMatch[1], session.userId);
-		if (!deleted) return jsonError('NOT_FOUND', 'Device session not found', 404);
-		const current = deviceMatch[1] === session.id;
-		return jsonData(
-			{ deleted: true, current },
-			current ? { headers: { 'Set-Cookie': sessionCookie('', 0) } } : undefined,
-		);
-	}
-	if (path === '/fs') {
-		if (request.method === 'GET') return listFiles(url, env);
-		if (request.method === 'DELETE') {
-			const filePath = normalizePath(url.searchParams.get('path'));
-			if (!filePath) return jsonError('BAD_REQUEST', 'A path is required');
-			return davMutation(request, env, 'DELETE', filePath);
-		}
-		return methodNotAllowed(['GET', 'DELETE']);
-	}
-	if (path === '/fs/content') {
-		if (request.method === 'GET') return getContent(request, url, env);
-		if (request.method === 'PUT') {
-			const filePath = normalizePath(url.searchParams.get('path'));
-			if (!filePath) return jsonError('BAD_REQUEST', 'A file path is required');
-			return davMutation(request, env, 'PUT', filePath);
-		}
-		return methodNotAllowed(['GET', 'PUT']);
-	}
-	if (path === '/bookmarks') {
-		if (request.method === 'GET') return getBookmarks(env);
-		return methodNotAllowed(['GET']);
-	}
-	if (path === '/fs/mkdir') {
-		if (request.method !== 'POST') return methodNotAllowed(['POST']);
-		const body = await readObjectBody(request, 16 * 1024);
-		if (body instanceof Response) return body;
-		const filePath = normalizePath(typeof body.path === 'string' ? body.path : null);
-		if (!filePath) return jsonError('BAD_REQUEST', 'A directory path is required');
-		return davMutation(request, env, 'MKCOL', filePath);
-	}
-	if (path === '/fs/move') {
-		if (request.method !== 'POST') return methodNotAllowed(['POST']);
-		const body = await readObjectBody(request, 16 * 1024);
-		if (body instanceof Response) return body;
-		const from = normalizePath(typeof body.from === 'string' ? body.from : null);
-		const to = normalizePath(typeof body.to === 'string' ? body.to : null);
-		if (!from || !to) return jsonError('BAD_REQUEST', 'from and to paths are required');
-		return davMutation(request, env, 'MOVE', from, {
-			Destination: pathUrl(to),
-			Overwrite: body.overwrite === false ? 'F' : 'T',
-		});
-	}
-	if (path === '/calendars') {
-		if (request.method === 'GET') return listCalendars(env);
-		return methodNotAllowed(['GET']);
-	}
-	const eventsMatch = path.match(/^\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
-	if (eventsMatch) {
-		let calendarId: string;
-		let uid: string | undefined;
-		try {
-			calendarId = decodeURIComponent(eventsMatch[1]);
-			uid = eventsMatch[2] ? decodeURIComponent(eventsMatch[2]) : undefined;
-		} catch {
-			return jsonError('BAD_REQUEST', 'Invalid calendar path');
-		}
-		if (!/^[A-Za-z0-9._-]{1,100}$/.test(calendarId)) return jsonError('BAD_REQUEST', 'Invalid calendar ID');
-		if (!uid && request.method === 'GET') return listEvents(url, env, calendarId);
-		if (!uid && request.method === 'POST') return putEvent(request, env, calendarId);
-		if (uid && request.method === 'DELETE') return deleteEvent(env, calendarId, uid);
-		return methodNotAllowed(uid ? ['DELETE'] : ['GET', 'POST']);
-	}
-	return jsonError('NOT_FOUND', 'API endpoint not found', 404);
 }

@@ -12,8 +12,21 @@ import {
 import { buildAiReviewPreview, diffText } from './textDiff';
 import { buildAiReviewMarkDecorations } from './markdownLivePreview';
 import { aiChatMode, groupAiModelsByProvider, saveAiChatMode } from '../api/client';
+import { boundedDocumentContext } from './aiContext';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('centers bounded AI background context near a cursor at the end of a large note', () => {
+	const text = `${'start'.repeat(30_000)}TAIL-CONTEXT`;
+	const context = boundedDocumentContext(
+		{ length: text.length, sliceString: (from, to) => text.slice(from, to) },
+		text.length,
+	);
+	expect(context?.length).toBeLessThanOrEqual(100_000);
+	expect(context).toContain('TAIL-CONTEXT');
+	expect(context).toContain('[Earlier document content omitted]');
+	expect(context).not.toContain('[Later document content omitted]');
+});
 
 describe('normalizeAiMarkdown / splitAiTitle', () => {
 	it('strips markdown fences and carriage returns', () => {
@@ -65,6 +78,15 @@ describe('character-level AI review preview', () => {
 		const preview = buildAiReviewPreview('same', 'same');
 		expect(preview.text).toBe('same');
 		expect(preview.segments).toEqual([]);
+	});
+
+	it('falls back before allocating a catastrophic asymmetric Myers trace', () => {
+		const after = 'y'.repeat(200_000);
+		const ops = diffText('x', after);
+		expect(ops).toEqual([
+			{ type: 'delete', text: 'x' },
+			{ type: 'insert', text: after },
+		]);
 	});
 });
 

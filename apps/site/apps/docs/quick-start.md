@@ -5,7 +5,7 @@
 ## 前置条件
 
 - Cloudflare 账号
-- Node.js 22 或更高版本
+- Node.js 22.22.2+（22.x）、Node.js 24.15.0+（24.x），或 Node.js 26+
 - 一个 R2 Bucket
 - 一个 D1 数据库
 - 本仓库源码

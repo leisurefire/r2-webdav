@@ -2,8 +2,28 @@ import type { Note } from '@r2-webdav/shared-types';
 import { locale } from '../i18n';
 import { noteSort } from './store';
 
+let collatorLocale = '';
+let noteTitleCollator: Intl.Collator | null = null;
+
+function titleCollator(): Intl.Collator {
+	const nextLocale = locale === 'zh' ? 'zh-CN' : 'en';
+	if (!noteTitleCollator || collatorLocale !== nextLocale) {
+		collatorLocale = nextLocale;
+		noteTitleCollator = new Intl.Collator(nextLocale, { numeric: true, sensitivity: 'base' });
+	}
+	return noteTitleCollator;
+}
+
 export function sortNotes(items: Note[]): void {
-	const collator = new Intl.Collator(locale === 'zh' ? 'zh-CN' : 'en', { numeric: true, sensitivity: 'base' });
+	const collator = titleCollator();
+	const parsedDates = new Map<string, number>();
+	const timestamp = (value: string): number => {
+		const cached = parsedDates.get(value);
+		if (cached !== undefined) return cached;
+		const parsed = Date.parse(value);
+		parsedDates.set(value, parsed);
+		return parsed;
+	};
 	items.sort((left, right) => {
 		const pinned = Number(right.pinned) - Number(left.pinned);
 		if (pinned) return pinned;
@@ -13,13 +33,13 @@ export function sortNotes(items: Note[]): void {
 			case 'name-desc':
 				return collator.compare(right.title, left.title);
 			case 'modified-asc':
-				return Date.parse(left.updatedAt) - Date.parse(right.updatedAt);
+				return timestamp(left.updatedAt) - timestamp(right.updatedAt);
 			case 'created-desc':
-				return Date.parse(right.createdAt) - Date.parse(left.createdAt);
+				return timestamp(right.createdAt) - timestamp(left.createdAt);
 			case 'created-asc':
-				return Date.parse(left.createdAt) - Date.parse(right.createdAt);
+				return timestamp(left.createdAt) - timestamp(right.createdAt);
 			default:
-				return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
+				return timestamp(right.updatedAt) - timestamp(left.updatedAt);
 		}
 	});
 }

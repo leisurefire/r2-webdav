@@ -2,6 +2,7 @@
 	"name": "@r2-webdav/site",
 	"private": true,
 	"version": "1.0.0",
+	"type": "module",
 	"description": "TrueSpace static site and VitePress documentation",
 	"scripts": {
 		"dev": "npm run build && node scripts/serve-site.mjs",
@@ -11,12 +12,16 @@
 		"docs:preview": "vitepress preview apps/docs --host 127.0.0.1 --port 5173",
 		"build": "node scripts/build-root.mjs",
 		"build:embed": "node scripts/build-embed.mjs",
-		"build:gh": "node scripts/build-gh.mjs"
+		"build:gh": "node scripts/build-gh.mjs",
+		"test": "node --test --test-isolation=none test/*.test.mjs",
+		"typecheck": "vue-tsc -p tsconfig.json --noEmit"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
 	},
 	"devDependencies": {
-		"vitepress": "^2.0.0-alpha.19"
+		"typescript": "^5.9.3",
+		"vue-tsc": "3.3.11",
+		"vitepress": "2.0.0-alpha.19"
 	}
 }

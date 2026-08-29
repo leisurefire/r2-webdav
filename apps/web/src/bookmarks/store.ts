@@ -13,9 +13,21 @@ export function setBookmarkChecked(next: boolean): void {
 	bookmarkChecked = next;
 }
 
+export const MAX_BOOKMARK_CACHE_BYTES = 5 * 1024 * 1024;
+
+function bookmarkCacheFits(value: string): boolean {
+	return (
+		value.length <= MAX_BOOKMARK_CACHE_BYTES && new TextEncoder().encode(value).byteLength <= MAX_BOOKMARK_CACHE_BYTES
+	);
+}
+
 export function readBookmarkCache(): BookmarkHub | null {
 	const stored = tryGetLocalStorage('r2_bookmarks_cache');
 	try {
+		if (stored && !bookmarkCacheFits(stored)) {
+			tryRemoveLocalStorage('r2_bookmarks_cache');
+			return null;
+		}
 		const normalized = normalizeBookmarkHub(JSON.parse(stored ?? 'null'));
 		if (stored && !normalized) tryRemoveLocalStorage('r2_bookmarks_cache');
 		return normalized;
@@ -29,8 +41,11 @@ export function cacheBookmarks(value: BookmarkHub | null): void {
 	setBookmarkHub(value);
 	setBookmarkChecked(true);
 	trySetLocalStorage('r2_bookmarks_checked', '1');
-	if (value) trySetLocalStorage('r2_bookmarks_cache', JSON.stringify(value));
-	else tryRemoveLocalStorage('r2_bookmarks_cache');
+	if (value) {
+		const serialized = JSON.stringify(value);
+		if (!bookmarkCacheFits(serialized) || !trySetLocalStorage('r2_bookmarks_cache', serialized))
+			tryRemoveLocalStorage('r2_bookmarks_cache');
+	} else tryRemoveLocalStorage('r2_bookmarks_cache');
 }
 
 export async function pullBookmarks(force = false): Promise<void> {

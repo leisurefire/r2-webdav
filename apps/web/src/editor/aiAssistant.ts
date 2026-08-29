@@ -1,6 +1,13 @@
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { aiModelForAction, api, type AiAction, type NoteChatChange, type NoteChatSession } from '../api/client';
+import {
+	aiModelForAction,
+	api,
+	MAX_AI_TEXT_CHARACTERS,
+	type AiAction,
+	type NoteChatChange,
+	type NoteChatSession,
+} from '../api/client';
 import { clearAiReview, showAiReview } from './markdownAiReview';
 import { toggleMarkdownWrap } from './markdownEditing';
 import { clearSelectionHold, holdSelectionHighlight, markNewContent } from './editorHighlights';
@@ -12,6 +19,8 @@ import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
 import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
 import { COMPACT_MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
+import { createStreamRenderBatch } from './streamRenderBatch';
+import { boundedDocumentContext } from './aiContext';
 
 export {
 	applyChatEditPatches,
@@ -352,6 +361,17 @@ export function bindMarkdownAiAssistant(
 			const selectedText = selectionAction ? requestText : '';
 			const request = selectionAction ? selectedText : input.value.trim() || requestText;
 			if (!request.trim()) return;
+			if (selectionAction && request.length > MAX_AI_TEXT_CHARACTERS) {
+				onError(
+					new Error(
+						t(
+							`所选内容超过 ${MAX_AI_TEXT_CHARACTERS.toLocaleString()} 个字符，请缩小选择范围。`,
+							`The selection exceeds ${MAX_AI_TEXT_CHARACTERS.toLocaleString()} characters. Select a smaller range.`,
+						),
+					),
+				);
+				return;
+			}
 			controller?.abort();
 			controller = new AbortController();
 			result = '';
@@ -359,12 +379,15 @@ export function bindMarkdownAiAssistant(
 			setStage('busy');
 			resultNode.innerHTML = `<div class="ai-thinking"><i data-lucide="sparkles"></i><span>${t('正在生成…', 'Writing…')}</span></div>`;
 			paintIcons(resultNode);
+			// Rewrite: keep a stable loading state (no token streaming in the panel).
+			const streamIntoPanel = action !== 'rewrite';
+			const streamRender = streamIntoPanel
+				? createStreamRenderBatch((value) => showResult(normalizeAiMarkdown(value)))
+				: null;
 			try {
-				// Rewrite: keep a stable loading state (no token streaming in the panel).
-				const streamIntoPanel = action !== 'rewrite';
 				// Generate (empty doc / blank line) may include the full note as background context.
 				// Summarize / polish / rewrite only submit the selected text.
-				const documentContext = selectionAction ? undefined : view.state.doc.toString() || undefined;
+				const documentContext = selectionAction ? undefined : boundedDocumentContext(view.state.doc, range.from);
 				await api.ai(
 					{
 						model: aiModelForAction(action),
@@ -379,10 +402,11 @@ export function bindMarkdownAiAssistant(
 					},
 					(token) => {
 						streamText += token;
-						if (streamIntoPanel) showResult(normalizeAiMarkdown(streamText));
+						streamRender?.update(streamText);
 					},
 					controller.signal,
 				);
+				streamRender?.flush();
 				// Panel may have been closed (abort) or the editor remounted while the stream finished.
 				if (destroyed || !panel?.isConnected || controller.signal.aborted) return;
 				let note = '';
@@ -424,6 +448,7 @@ export function bindMarkdownAiAssistant(
 				}
 				setStage('done');
 			} catch (error) {
+				streamRender?.cancel();
 				if (destroyed || !panel?.isConnected) return;
 				if (controller.signal.aborted) return;
 				resultNode.innerHTML = `<div class="ai-error"><span>${t('生成失败', 'Generation failed.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;

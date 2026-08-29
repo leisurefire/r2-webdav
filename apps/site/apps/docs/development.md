@@ -10,7 +10,7 @@ packages/shared-types/  前后端共享 API 类型
 
 ## 环境准备
 
-使用仓库固定的 Node.js 22：
+使用仓库固定的 Node.js 22.22.2（工具链也支持 Node.js 24.15.0+ 和 Node.js 26+）：
 
 ```bash
 npm install
@@ -70,7 +70,7 @@ Worker 的本地 R2 由 Wrangler 模拟。D1 schema 以 `apps/dav-worker/migrati
 npm run verify
 ```
 
-发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并构建产品站与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。WebDAV 协议变更还应在 CI 覆盖 `basic`、`copymove`、`props` 与 `locks` Litmus 套件；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
+发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并实际构建独立根路径站点、GitHub Pages 子路径站点、Web App 内嵌站点与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。GitHub Actions 会在 push 和 pull request 上运行该门禁，并拒绝 npm 的高危依赖公告。WebDAV 的 `basic`、`copymove`、`props` 与 `locks` Litmus 套件需要已部署的预发布端点，当前仍属于发布前检查而非 CI workflow；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
 
 ## 模块边界
 

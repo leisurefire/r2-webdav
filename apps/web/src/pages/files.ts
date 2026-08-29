@@ -38,13 +38,19 @@ export { canPreview, fileExtension, previewContentType, previewLimit } from './f
 
 export let currentPath = '';
 const fileCache = new Map<string, FileListing>();
+const fileCacheWeights = new Map<string, { entries: number; characters: number }>();
 const validatedFilePaths = new Set<string>();
 const fileValidatedAt = new Map<string, number>();
 const MAX_FILE_CACHE_ENTRIES = 100;
+export const MAX_FILE_CACHE_TOTAL_LISTING_ENTRIES = 20_000;
+export const MAX_FILE_CACHE_CHARACTERS = 4 * 1024 * 1024;
+let fileCacheTotalListingEntries = 0;
+let fileCacheCharacters = 0;
 const FILE_REVALIDATE_AFTER_MS = 30_000;
 const fileExpandedPaths = new Set<string>(['']);
 const fileTreeLoadingPaths = new Set<string>();
 let directoryLoadCleanup: (() => void) | null = null;
+let filesRenderRequest = 0;
 let fileTreeExpansionPending: string | null = null;
 let fileTreeHighlightPending: string | null = null;
 export interface FileUploadProgress {
@@ -195,19 +201,72 @@ export function fileCacheKey(path: string): string {
 	return `r2_files_${encodeURIComponent(path || 'root')}`;
 }
 
+const filePathEncoder = new TextEncoder();
+
+function canonicalFilePath(path: string, allowRoot: boolean): boolean {
+	if (
+		(!allowRoot && !path) ||
+		path.length > 4_096 ||
+		path !== path.trim() ||
+		path.startsWith('/') ||
+		path.endsWith('/') ||
+		filePathEncoder.encode(path ? `files/${path}` : 'files').byteLength > 1024
+	)
+		return false;
+	if (!path) return true;
+	const parts = path.split('/');
+	return parts.every(
+		(part) =>
+			part.length > 0 &&
+			part.length <= 255 &&
+			filePathEncoder.encode(part).byteLength <= 255 &&
+			part !== '.' &&
+			part !== '..' &&
+			!/[\\\u0000-\u001f\u007f-\u009f]/.test(part),
+	);
+}
+
+export function validFileName(name: string): boolean {
+	return (
+		name.length > 0 &&
+		name !== '.' &&
+		name !== '..' &&
+		name.length <= 255 &&
+		!name.includes('/') &&
+		!/[\\\u0000-\u001f\u007f-\u009f]/.test(name) &&
+		filePathEncoder.encode(name).byteLength <= 255
+	);
+}
+
+export function pdfPreviewMarkup(objectUrl: string, name: string): string {
+	return `<iframe class="file-pdf-preview" sandbox src="${html(objectUrl)}" title="${html(name)}"></iframe>`;
+}
+
 export function normalizeCachedFileListing(value: unknown, expectedPath: string): FileListing | null {
-	if (!isRecord(value) || value.path !== expectedPath || !Array.isArray(value.entries)) return null;
+	if (
+		!canonicalFilePath(expectedPath, true) ||
+		!isRecord(value) ||
+		value.path !== expectedPath ||
+		!Array.isArray(value.entries)
+	)
+		return null;
 	if (value.entries.length > 5_000) return null;
 	const entries: FileEntry[] = [];
+	const names = new Set<string>();
+	const paths = new Set<string>();
 	for (const item of value.entries) {
 		if (
 			!isRecord(item) ||
 			typeof item.name !== 'string' ||
 			!item.name ||
 			item.name.length > 1_024 ||
+			!canonicalFilePath(item.name, false) ||
+			item.name.includes('/') ||
 			typeof item.path !== 'string' ||
 			!item.path ||
 			item.path.length > 4_096 ||
+			!canonicalFilePath(item.path, false) ||
+			item.path !== (expectedPath ? `${expectedPath}/${item.name}` : item.name) ||
 			(item.type !== 'file' && item.type !== 'directory') ||
 			typeof item.size !== 'number' ||
 			!Number.isFinite(item.size) ||
@@ -219,6 +278,9 @@ export function normalizeCachedFileListing(value: unknown, expectedPath: string)
 			(item.contentType !== undefined && (typeof item.contentType !== 'string' || item.contentType.length > 1_024))
 		)
 			return null;
+		if (names.has(item.name) || paths.has(item.path)) return null;
+		names.add(item.name);
+		paths.add(item.path);
 		entries.push({
 			name: item.name,
 			path: item.path,
@@ -232,18 +294,65 @@ export function normalizeCachedFileListing(value: unknown, expectedPath: string)
 	return { path: expectedPath, entries };
 }
 
-function rememberFileListing(listing: FileListing): void {
+function fileListingCharacters(listing: FileListing): number {
+	let characters = listing.path.length + 32;
+	for (const entry of listing.entries)
+		characters +=
+			entry.name.length +
+			entry.path.length +
+			entry.modifiedAt.length +
+			entry.etag.length +
+			(entry.contentType?.length ?? 0) +
+			64;
+	return characters;
+}
+
+function forgetFileListing(path: string): void {
+	fileCache.delete(path);
+	const weight = fileCacheWeights.get(path);
+	if (weight) {
+		fileCacheTotalListingEntries -= weight.entries;
+		fileCacheCharacters -= weight.characters;
+		fileCacheWeights.delete(path);
+	}
+	validatedFilePaths.delete(path);
+	fileValidatedAt.delete(path);
+	fileTreeLoadingPaths.delete(path);
+	if (path && path !== currentPath && !currentPath.startsWith(`${path}/`)) fileExpandedPaths.delete(path);
+	tryRemoveLocalStorage(fileCacheKey(path));
+	tryRemoveLocalStorage(`${fileCacheKey(path)}_time`);
+}
+
+function rememberFileListing(listing: FileListing): boolean {
+	const previous = fileCacheWeights.get(listing.path);
+	if (previous) {
+		fileCacheTotalListingEntries -= previous.entries;
+		fileCacheCharacters -= previous.characters;
+	}
 	fileCache.delete(listing.path);
+	const weight = { entries: listing.entries.length, characters: fileListingCharacters(listing) };
 	fileCache.set(listing.path, listing);
-	while (fileCache.size > MAX_FILE_CACHE_ENTRIES) {
+	fileCacheWeights.set(listing.path, weight);
+	fileCacheTotalListingEntries += weight.entries;
+	fileCacheCharacters += weight.characters;
+	while (
+		fileCache.size > MAX_FILE_CACHE_ENTRIES ||
+		fileCacheTotalListingEntries > MAX_FILE_CACHE_TOTAL_LISTING_ENTRIES ||
+		fileCacheCharacters > MAX_FILE_CACHE_CHARACTERS
+	) {
 		const oldestPath = fileCache.keys().next().value as string | undefined;
 		if (oldestPath === undefined) break;
-		fileCache.delete(oldestPath);
-		validatedFilePaths.delete(oldestPath);
-		fileValidatedAt.delete(oldestPath);
-		tryRemoveLocalStorage(fileCacheKey(oldestPath));
-		tryRemoveLocalStorage(`${fileCacheKey(oldestPath)}_time`);
+		forgetFileListing(oldestPath);
 	}
+	return fileCache.has(listing.path);
+}
+
+export function fileCacheStats(): { directories: number; entries: number; characters: number } {
+	return {
+		directories: fileCache.size,
+		entries: fileCacheTotalListingEntries,
+		characters: fileCacheCharacters,
+	};
 }
 
 export function cachedFiles(path: string): FileListing | null {
@@ -255,6 +364,7 @@ export function cachedFiles(path: string): FileListing | null {
 	try {
 		const cacheKey = fileCacheKey(path);
 		const stored = tryGetLocalStorage(cacheKey);
+		if (stored && stored.length > MAX_FILE_CACHE_CHARACTERS) throw new Error('File cache exceeds its size limit');
 		const listing = normalizeCachedFileListing(JSON.parse(stored ?? 'null') as unknown, path);
 		if (listing) {
 			rememberFileListing(listing);
@@ -273,10 +383,17 @@ export function cachedFiles(path: string): FileListing | null {
 }
 
 export function cacheFiles(listing: FileListing): void {
-	rememberFileListing(listing);
-	fileValidatedAt.set(listing.path, Date.now());
-	trySetLocalStorage(fileCacheKey(listing.path), JSON.stringify(listing));
-	trySetLocalStorage(`${fileCacheKey(listing.path)}_time`, String(Date.now()));
+	const normalized = normalizeCachedFileListing(listing, listing.path);
+	if (!normalized || !rememberFileListing(normalized)) return;
+	const timestamp = Date.now();
+	fileValidatedAt.set(normalized.path, timestamp);
+	const serialized = JSON.stringify(normalized);
+	if (serialized.length > MAX_FILE_CACHE_CHARACTERS || !trySetLocalStorage(fileCacheKey(normalized.path), serialized)) {
+		tryRemoveLocalStorage(fileCacheKey(normalized.path));
+		tryRemoveLocalStorage(`${fileCacheKey(normalized.path)}_time`);
+		return;
+	}
+	trySetLocalStorage(`${fileCacheKey(normalized.path)}_time`, String(timestamp));
 }
 
 export async function openFilePreview(entry: FileEntry): Promise<void> {
@@ -291,6 +408,8 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 	const body = dialog.querySelector<HTMLElement>('.file-preview-body')!;
 	let objectUrl: string | null = null;
 	let dirty = false;
+	let closed = false;
+	const previewAbort = new AbortController();
 	const requestClose = async () => {
 		if (
 			dirty &&
@@ -319,17 +438,24 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 	window.addEventListener('beforeunload', beforeUnload);
 	showModalDialog(dialog, {
 		onClose: () => {
+			closed = true;
+			previewAbort.abort();
 			window.removeEventListener('beforeunload', beforeUnload);
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			if (objectUrl) {
+				URL.revokeObjectURL(objectUrl);
+				objectUrl = null;
+			}
 		},
 	});
 	refreshIcons();
 	try {
-		const blob = await api.previewFile(entry.path, entry.etag, previewLimit(entry));
+		const blob = await api.previewFile(entry.path, entry.etag, previewLimit(entry), previewAbort.signal);
+		if (closed) return;
 		const type = previewContentType(entry);
 		const ext = fileExtension(entry.path);
 		if (ext === 'txt' || ext === 'json') {
 			let value = await blob.text();
+			if (closed) return;
 			if (ext === 'json') {
 				try {
 					value = JSON.stringify(JSON.parse(value), null, 2);
@@ -349,14 +475,14 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 				button.disabled = true;
 				status.textContent = locale === 'zh' ? '保存中…' : 'Saving…';
 				try {
-					await api.saveTextFile(
+					const committedEtag = await api.saveTextFile(
 						entry.path,
 						body.querySelector<HTMLTextAreaElement>('.file-text-source')!.value,
 						type,
 						entry.etag,
 					);
 					status.textContent = locale === 'zh' ? '已保存' : 'Saved';
-					entry.etag = (await api.fileInfo(entry.path)).etag;
+					entry.etag = committedEtag;
 					savedValue = source.value;
 					dirty = false;
 				} catch (error) {
@@ -367,9 +493,13 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			});
 		} else if (ext === 'md' || type === 'text/markdown') {
 			const value = await blob.text();
+			if (closed) return;
 			const { renderMarkdown } = await import('../editor/markdownRenderer');
+			if (closed) return;
 			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '迁移到便签' : 'Move to notes', icon: 'file-down', tone: 'primary', attributes: { 'data-migrate-md': true } })}</div>`;
-			body.querySelector('[data-migrate-md]')?.addEventListener('click', async () => {
+			body.querySelector<HTMLButtonElement>('[data-migrate-md]')?.addEventListener('click', async (clickEvent) => {
+				const migrateButton = clickEvent.currentTarget as HTMLButtonElement;
+				if (migrateButton.disabled) return;
 				if (
 					!(await confirmAction(
 						locale === 'zh' ? '迁移 Markdown 文件？' : 'Move Markdown file?',
@@ -380,11 +510,13 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					))
 				)
 					return;
+				migrateButton.disabled = true;
 				const migrationKey = `r2_markdown_migration_${encodeURIComponent(entry.path)}_${encodeURIComponent(entry.etag)}`;
 				try {
 					let migration: { noteId: string; created: boolean };
 					try {
-						const stored = JSON.parse(tryGetLocalStorage(migrationKey) ?? 'null') as typeof migration | null;
+						const raw = tryGetLocalStorage(migrationKey);
+						const stored = JSON.parse(raw && raw.length <= 512 ? raw : 'null') as typeof migration | null;
 						migration =
 							stored && isUuid(stored.noteId) && typeof stored.created === 'boolean'
 								? stored
@@ -392,24 +524,32 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					} catch {
 						migration = { noteId: crypto.randomUUID(), created: false };
 					}
-					trySetLocalStorage(migrationKey, JSON.stringify(migration));
-					if (!migration.created) {
-						try {
-							await api.createNote(
-								entry.name.replace(/\.md$/i, '') || 'Untitled note',
-								value,
-								undefined,
-								migration.noteId,
-							);
-						} catch (error) {
-							// A retry after a lost response can report that the deterministic note id already exists.
-							if (!(error instanceof ApiError && error.status === 409)) throw error;
-						}
-						migration.created = true;
+					const noteTitle = entry.name.replace(/\.md$/i, '') || 'Untitled note';
+					let verified = false;
+					for (let attempt = 0; attempt < 3 && !verified; attempt += 1) {
 						trySetLocalStorage(migrationKey, JSON.stringify(migration));
+						if (!migration.created) {
+							try {
+								await api.createNote(noteTitle, value, undefined, migration.noteId);
+							} catch (error) {
+								// A lost create response is safe only after the deterministic
+								// destination is fetched and its complete content is verified.
+								if (!(error instanceof ApiError && error.status === 409)) throw error;
+							}
+						}
+						try {
+							const destination = await api.getNote(migration.noteId);
+							verified = destination.title === noteTitle && destination.content === value;
+						} catch (error) {
+							if (!(error instanceof ApiError && error.status === 404)) throw error;
+						}
+						if (!verified) migration = { noteId: crypto.randomUUID(), created: false };
 					}
+					if (!verified) throw new Error('Unable to verify the migrated note; the source file was kept.');
+					migration.created = true;
+					trySetLocalStorage(migrationKey, JSON.stringify(migration));
 					try {
-						await api.deleteFile(entry.path);
+						await api.deleteFile(entry.path, entry.etag);
 					} catch (error) {
 						toast(
 							locale === 'zh'
@@ -425,6 +565,8 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					navigate('/notes');
 				} catch (error) {
 					toast(errorMessage(error));
+				} finally {
+					if (migrateButton.isConnected) migrateButton.disabled = false;
 				}
 			});
 		} else if (type.startsWith('image/')) {
@@ -438,7 +580,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			body.innerHTML = `<div class="file-binary-preview"><video controls src="${objectUrl}"></video></div>`;
 		} else if (type === 'application/pdf') {
 			objectUrl = URL.createObjectURL(blob);
-			body.innerHTML = `<iframe class="file-pdf-preview" src="${objectUrl}" title="${html(entry.name)}"></iframe>`;
+			body.innerHTML = pdfPreviewMarkup(objectUrl, entry.name);
 		} else {
 			body.innerHTML = `${emptyStateMarkup(
 				locale === 'zh'
@@ -452,6 +594,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 		}
 		refreshIcons();
 	} catch (error) {
+		if (closed) return;
 		body.innerHTML = errorBannerMarkup(errorMessage(error));
 	}
 }
@@ -578,44 +721,72 @@ export function paintFiles(listing: FileListing): void {
 		);
 	content.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
 		item.addEventListener('click', async () => {
+			if (item.dataset.busy === 'true') return;
+			item.dataset.busy = 'true';
 			const source = item.dataset.rename!;
-			const name = await openTextDialog(
-				locale === 'zh' ? '重命名' : 'Rename',
-				locale === 'zh' ? '名称' : 'Name',
-				source.split('/').at(-1),
-			);
-			if (!name || name.includes('/')) return;
-			const parent = source.split('/').slice(0, -1).join('/');
 			try {
-				await api.move(source, parent ? `${parent}/${name}` : name);
+				const name = await openTextDialog(
+					locale === 'zh' ? '重命名' : 'Rename',
+					locale === 'zh' ? '名称' : 'Name',
+					source.split('/').at(-1),
+				);
+				if (!name) return;
+				if (!validFileName(name)) {
+					toast(locale === 'zh' ? '文件名无效或超过 255 字节' : 'The file name is invalid or exceeds 255 bytes');
+					return;
+				}
+				const parent = source.split('/').slice(0, -1).join('/');
+				const destination = parent ? `${parent}/${name}` : name;
+				const sourceEntry = listing.entries.find((entry) => entry.path === source);
+				if (!sourceEntry) return;
+				const destinationEntry = listing.entries.find((entry) => entry.path === destination);
+				let overwrite = false;
+				if (destinationEntry && destinationEntry.path !== source) {
+					overwrite = await confirmAction(
+						locale === 'zh' ? '覆盖现有项目？' : 'Replace existing item?',
+						locale === 'zh'
+							? `${destinationEntry.name} 将被重命名项目覆盖。`
+							: `${destinationEntry.name} will be replaced by the renamed item.`,
+						locale === 'zh' ? '覆盖' : 'Replace',
+					);
+					if (!overwrite) return;
+				}
+				await api.move(source, destination, sourceEntry.etag, overwrite);
 				await api.clearFilePreview(source);
 				toast(locale === 'zh' ? '已重命名' : 'Renamed');
 				await renderFiles(true);
 			} catch (error) {
 				toast(errorMessage(error));
+			} finally {
+				delete item.dataset.busy;
 			}
 		}),
 	);
 	content.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
 		item.addEventListener('click', async () => {
+			if (item.dataset.busy === 'true') return;
+			item.dataset.busy = 'true';
 			const path = item.dataset.delete!;
-			if (
-				!(await confirmAction(
-					locale === 'zh' ? '删除此项目？' : 'Delete item?',
-					locale === 'zh'
-						? `${path.split('/').at(-1)} 将被永久删除。`
-						: `${path.split('/').at(-1)} will be permanently deleted.`,
-					t('delete'),
-				))
-			)
-				return;
 			try {
-				await api.deleteFile(path);
+				if (
+					!(await confirmAction(
+						locale === 'zh' ? '删除此项目？' : 'Delete item?',
+						locale === 'zh'
+							? `${path.split('/').at(-1)} 将被永久删除。`
+							: `${path.split('/').at(-1)} will be permanently deleted.`,
+						t('delete'),
+					))
+				)
+					return;
+				const entry = listing.entries.find((candidate) => candidate.path === path);
+				await api.deleteFile(path, entry?.etag);
 				await api.clearFilePreview(path);
 				toast(locale === 'zh' ? '已删除' : 'Deleted');
 				await renderFiles(true);
 			} catch (error) {
 				toast(errorMessage(error));
+			} finally {
+				delete item.dataset.busy;
 			}
 		}),
 	);
@@ -630,7 +801,10 @@ export function paintFiles(listing: FileListing): void {
 			locale === 'zh' ? '新建文件夹' : 'New folder',
 			locale === 'zh' ? '文件夹名称' : 'Folder name',
 		);
-		if (!name || name.includes('/')) return;
+		if (!name || !validFileName(name)) {
+			toast(locale === 'zh' ? '文件夹名无效或超过 255 字节' : 'The folder name is invalid or exceeds 255 bytes');
+			return;
+		}
 		try {
 			await api.mkdir(currentPath ? `${currentPath}/${name}` : name);
 			await renderFiles(true);
@@ -646,11 +820,45 @@ export function paintFiles(listing: FileListing): void {
 		content.querySelector<HTMLInputElement>('#file-input')?.click();
 	});
 	content.querySelector<HTMLInputElement>('#file-input')?.addEventListener('change', async (event) => {
+		if (activeUpload) return;
 		const input = event.target as HTMLInputElement;
 		const files = [...(input.files ?? [])];
 		input.value = '';
 		if (!files.length) return;
+		if (files.length > 1_000) {
+			toast(locale === 'zh' ? '一次最多上传 1000 个文件' : 'Upload at most 1,000 files at once');
+			return;
+		}
+		if (files.some((file) => !validFileName(file.name))) {
+			toast(locale === 'zh' ? '所选文件包含无效或过长的名称' : 'A selected file has an invalid or oversized name');
+			return;
+		}
+		const selectedNames = new Set(files.map((file) => file.name));
+		if (selectedNames.size !== files.length) {
+			toast(locale === 'zh' ? '所选文件包含重复名称' : 'The selected files contain duplicate names');
+			return;
+		}
 		const targetPath = currentPath;
+		const existingByName = new Map(listing.entries.map((entry) => [entry.name, entry]));
+		const existingTargets = files.flatMap((file) => {
+			const entry = existingByName.get(file.name);
+			return entry ? [entry] : [];
+		});
+		if (existingTargets.some((entry) => entry.type === 'directory')) {
+			toast(locale === 'zh' ? '同名文件夹不能被上传覆盖' : 'An upload cannot replace a same-named folder');
+			return;
+		}
+		if (
+			existingTargets.length &&
+			!(await confirmAction(
+				locale === 'zh' ? '覆盖现有文件？' : 'Replace existing files?',
+				locale === 'zh'
+					? `${existingTargets.length} 个同名文件将被覆盖。`
+					: `${existingTargets.length} same-named files will be replaced.`,
+				locale === 'zh' ? '覆盖' : 'Replace',
+			))
+		)
+			return;
 		activeUpload = {
 			targetPath,
 			names: files.map((file) => file.name),
@@ -662,11 +870,16 @@ export function paintFiles(listing: FileListing): void {
 		await mapConcurrent(files, 3, async (file, index) => {
 			const path = targetPath ? `${targetPath}/${file.name}` : file.name;
 			try {
-				await api.upload(path, file, (value) => {
-					if (!activeUpload || activeUpload.targetPath !== targetPath) return;
-					activeUpload.progress[index] = value;
-					paintUploadStatus();
-				});
+				await api.upload(
+					path,
+					file,
+					(value) => {
+						if (!activeUpload || activeUpload.targetPath !== targetPath) return;
+						activeUpload.progress[index] = value;
+						paintUploadStatus();
+					},
+					existingByName.get(file.name)?.etag,
+				);
 			} catch (error) {
 				activeUpload?.errors.push(`${file.name}: ${errorMessage(error)}`);
 			} finally {
@@ -699,6 +912,7 @@ export function paintFiles(listing: FileListing): void {
 
 export async function renderFiles(forceSync = false): Promise<void> {
 	if (pageFromPath() !== 'files') return;
+	const request = ++filesRenderRequest;
 	const filesNavigationActive = Boolean(document.querySelector('.nav-button.active[data-route="/files"]'));
 	if (!filesNavigationActive || !document.querySelector('#page-content')) shell('files');
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
@@ -718,12 +932,16 @@ export async function renderFiles(forceSync = false): Promise<void> {
 	const requestedPath = currentPath;
 	validatedFilePaths.add(requestedPath);
 	try {
-		const listing = await api.listFiles(requestedPath);
+		const response = await api.listFiles(requestedPath);
+		if (request !== filesRenderRequest || pageFromPath() !== 'files') return;
+		const listing = normalizeCachedFileListing(response, requestedPath);
+		if (!listing) throw new ApiError('The server returned an invalid file listing', 502, 'INTERNAL_ERROR');
 		cacheFiles(listing);
 		validatedFilePaths.add(requestedPath);
 		finishDirectoryLoading();
 		paintFiles(listing);
 	} catch (error) {
+		if (request !== filesRenderRequest || requestedPath !== currentPath || pageFromPath() !== 'files') return;
 		validatedFilePaths.delete(requestedPath);
 		finishDirectoryLoading();
 		if (!cached) content.innerHTML = errorBannerMarkup(errorMessage(error));

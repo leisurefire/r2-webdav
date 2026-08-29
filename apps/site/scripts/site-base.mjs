@@ -17,7 +17,11 @@ export function normalizeSiteBase(raw) {
 	let s = String(raw).trim().replace(/\\/g, '/');
 	if (!s.startsWith('/')) s = `/${s}`;
 	s = s.replace(/\/+$/, '');
-	if (!/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(s) || s.split('/').includes('..')) {
+	const segments = s.slice(1).split('/');
+	if (
+		!/^\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(s) ||
+		segments.some((segment) => segment === '.' || segment === '..')
+	) {
 		throw new Error(`Invalid SITE_BASE: ${raw}`);
 	}
 	return s;

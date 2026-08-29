@@ -8,6 +8,15 @@ import type {
 	NoteFolder,
 	NotePage,
 } from '@r2-webdav/shared-types';
+import { isRecord, isUuid } from '@r2-webdav/shared-types';
+import { normalizeCalendarEvent, validCalendarId } from '../calendarValidation';
+import {
+	MAX_NOTE_BODY_CHARACTERS,
+	normalizeNote,
+	normalizeNoteFolders,
+	noteMutationRequestFits,
+	validNoteLabel,
+} from '../notes/validation';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 export const TEST_ACCOUNT_USERNAME = 'test';
@@ -31,10 +40,133 @@ interface LocalData {
 	folders: NoteFolder[];
 }
 
+export const MAX_LOCAL_TEST_DATA_CHARACTERS = 4 * 1024 * 1024;
+export const MAX_LOCAL_TEST_FILES = 1_000;
+export const MAX_LOCAL_TEST_EVENTS = 2_000;
+export const MAX_LOCAL_TEST_NOTES = 2_000;
+export const MAX_LOCAL_TEST_FOLDERS = 500;
+const MAX_LOCAL_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_LOCAL_FILE_KEY_BYTES = 1024;
+const textEncoder = new TextEncoder();
+
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
-const cleanPath = (path: string) => path.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+function cleanPath(path: string, allowRoot = true): string {
+	const normalized = path.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+	const parts = normalized ? normalized.split('/') : [];
+	if (
+		path !== normalized ||
+		(!allowRoot && !normalized) ||
+		normalized.length > 4_096 ||
+		parts.some(
+			(part) =>
+				!part ||
+				part === '.' ||
+				part === '..' ||
+				part.length > 255 ||
+				textEncoder.encode(part).byteLength > 255 ||
+				/[\u0000-\u001f\u007f-\u009f\\]/.test(part),
+		) ||
+		textEncoder.encode(normalized ? `files/${normalized}` : 'files').byteLength > MAX_LOCAL_FILE_KEY_BYTES
+	)
+		throw new Error('Invalid local workspace path');
+	return normalized;
+}
 const parentPath = (path: string) => path.split('/').slice(0, -1).join('/');
+
+function validDate(value: unknown): value is string {
+	return typeof value === 'string' && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+
+function normalizeLocalFile(value: unknown): LocalFile | null {
+	if (
+		!isRecord(value) ||
+		typeof value.path !== 'string' ||
+		(value.type !== 'file' && value.type !== 'directory') ||
+		typeof value.content !== 'string' ||
+		textEncoder.encode(value.content).byteLength > MAX_LOCAL_FILE_BYTES ||
+		typeof value.contentType !== 'string' ||
+		value.contentType.length > 1_024 ||
+		!validDate(value.modifiedAt)
+	)
+		return null;
+	let path: string;
+	try {
+		path = cleanPath(value.path, false);
+	} catch {
+		return null;
+	}
+	return {
+		path,
+		type: value.type,
+		content: value.type === 'directory' ? '' : value.content,
+		contentType: value.type === 'directory' ? '' : value.contentType,
+		modifiedAt: value.modifiedAt,
+	};
+}
+
+const normalizeLocalEvent = normalizeCalendarEvent;
+
+export function normalizeLocalTestData(value: unknown): LocalData | null {
+	if (
+		!isRecord(value) ||
+		!Array.isArray(value.files) ||
+		value.files.length > MAX_LOCAL_TEST_FILES ||
+		!Array.isArray(value.events) ||
+		value.events.length > MAX_LOCAL_TEST_EVENTS ||
+		!Array.isArray(value.notes) ||
+		value.notes.length > MAX_LOCAL_TEST_NOTES ||
+		!Array.isArray(value.folders) ||
+		value.folders.length > MAX_LOCAL_TEST_FOLDERS
+	)
+		return null;
+	const files = value.files.map(normalizeLocalFile);
+	const events = value.events.map((event) => normalizeLocalEvent(event));
+	const notes = value.notes.map(normalizeNote);
+	const folders = normalizeNoteFolders(value.folders, MAX_LOCAL_TEST_FOLDERS);
+	if (files.some((item) => !item) || events.some((item) => !item) || notes.some((item) => !item) || folders === null)
+		return null;
+	if (new Set(files.map((file) => file!.path)).size !== files.length) return null;
+	if (
+		new Set(
+			events.map((event) => `${event!.calendarId}\0${event!.resourceName ?? `uid:${event!.uid}`}\0${event!.start}`),
+		).size !== events.length
+	)
+		return null;
+	if (new Set(notes.map((note) => note!.id)).size !== notes.length) return null;
+	if (new Set(folders.map((folder) => folder.id)).size !== folders.length) return null;
+	const fileByPath = new Map((files as LocalFile[]).map((file) => [file.path, file]));
+	for (const file of files as LocalFile[]) {
+		const parent = parentPath(file.path);
+		if (parent && fileByPath.get(parent)?.type !== 'directory') return null;
+	}
+	const folderById = new Map(folders.map((folder) => [folder.id, folder]));
+	const siblingNames = new Set<string>();
+	for (const folder of folders) {
+		if (folder.parentId !== null && !folderById.has(folder.parentId)) return null;
+		const siblingKey = `${folder.parentId ?? ''}\0${folder.name.toLocaleLowerCase()}`;
+		if (siblingNames.has(siblingKey)) return null;
+		siblingNames.add(siblingKey);
+	}
+	const folderStates = new Map<string, 1 | 2>();
+	const visitFolder = (folder: NoteFolder): boolean => {
+		const state = folderStates.get(folder.id);
+		if (state === 1) return false;
+		if (state === 2) return true;
+		folderStates.set(folder.id, 1);
+		if (folder.parentId && !visitFolder(folderById.get(folder.parentId)!)) return false;
+		folderStates.set(folder.id, 2);
+		return true;
+	};
+	if (!folders.every(visitFolder)) return null;
+	if ((notes as Note[]).some(({ folderId }) => folderId != null && !folderById.has(folderId))) return null;
+	return {
+		files: files as LocalFile[],
+		events: events as CalendarEvent[],
+		notes: notes as Note[],
+		folders,
+	};
+}
 
 function seedData(): LocalData {
 	const timestamp = now();
@@ -70,26 +202,43 @@ function seedData(): LocalData {
 function load(): LocalData {
 	try {
 		const value = tryGetLocalStorage(TEST_DATA_KEY);
-		if (value) return JSON.parse(value) as LocalData;
+		if (value && value.length <= MAX_LOCAL_TEST_DATA_CHARACTERS) {
+			const normalized = normalizeLocalTestData(JSON.parse(value));
+			if (normalized) return normalized;
+		}
 	} catch {
 		// Reset malformed test data to the bundled local seed.
 	}
+	tryRemoveLocalStorage(TEST_DATA_KEY);
 	const data = seedData();
 	save(data);
 	return data;
 }
 
 function save(data: LocalData): void {
-	trySetLocalStorage(TEST_DATA_KEY, JSON.stringify(data));
+	const normalized = normalizeLocalTestData(data);
+	if (!normalized) throw new Error('Local test workspace data is invalid or exceeds its item limits');
+	const serialized = JSON.stringify(normalized);
+	if (serialized.length > MAX_LOCAL_TEST_DATA_CHARACTERS)
+		throw new Error('Local test workspace storage limit exceeded');
+	if (!trySetLocalStorage(TEST_DATA_KEY, serialized)) throw new Error('Unable to persist the local test workspace');
 }
 
 function etag(value: LocalFile): string {
+	return `"local-${stableHash(`${value.path}\0${value.content}\0${value.modifiedAt}`)}"`;
+}
+
+function stableHash(value: string): string {
 	let hash = 2166136261;
-	for (const character of `${value.path}\0${value.content}\0${value.modifiedAt}`) {
+	for (const character of value) {
 		hash ^= character.charCodeAt(0);
 		hash = Math.imul(hash, 16777619);
 	}
-	return `"local-${(hash >>> 0).toString(16)}"`;
+	return (hash >>> 0).toString(16);
+}
+
+function timestampAfter(value: string): string {
+	return new Date(Math.max(Date.now(), Date.parse(value) + 1)).toISOString();
 }
 
 function fileEntry(file: LocalFile): FileEntry {
@@ -102,6 +251,12 @@ function fileEntry(file: LocalFile): FileEntry {
 		modifiedAt: file.modifiedAt,
 		etag: etag(file),
 	};
+}
+
+function requireParentDirectory(data: LocalData, path: string): void {
+	const parent = parentPath(path);
+	if (parent && data.files.find((file) => file.path === parent)?.type !== 'directory')
+		throw new Error('Parent directory not found');
 }
 
 export function isTestSession(): boolean {
@@ -131,7 +286,7 @@ export function logoutTestAccount(): void {
 export const localTestApi = {
 	listFiles(path: string): FileListing {
 		const data = load();
-		const directory = cleanPath(path);
+		const directory = cleanPath(path, true);
 		const entries = data.files
 			.filter((file) => parentPath(file.path) === directory)
 			.map(fileEntry)
@@ -139,62 +294,134 @@ export const localTestApi = {
 		return { path: directory, entries };
 	},
 	fileInfo(path: string) {
-		const file = load().files.find((item) => item.path === cleanPath(path) && item.type === 'file');
+		const file = load().files.find((item) => item.path === cleanPath(path, false) && item.type === 'file');
 		if (!file) throw new Error('File not found');
 		return { downloadUrl: '', contentType: file.contentType, size: new Blob([file.content]).size, etag: etag(file) };
 	},
 	previewFile(path: string): Blob {
-		const file = load().files.find((item) => item.path === cleanPath(path) && item.type === 'file');
+		const file = load().files.find((item) => item.path === cleanPath(path, false) && item.type === 'file');
 		if (!file) throw new Error('File not found');
 		return new Blob([file.content], { type: file.contentType });
 	},
-	saveTextFile(path: string, content: string, contentType: string): void {
+	saveTextFile(path: string, content: string, contentType: string, expectedEtag?: string): string {
 		const data = load();
-		const normalized = cleanPath(path);
+		const normalized = cleanPath(path, false);
+		if (textEncoder.encode(content).byteLength > MAX_LOCAL_FILE_BYTES) throw new Error('Local test file is too large');
+		if (!contentType || contentType.length > 1_024) throw new Error('Invalid local test file content type');
 		const existing = data.files.find((item) => item.path === normalized);
+		if (existing?.type === 'directory') throw new Error('A directory already exists at this path');
+		if ((existing && (!expectedEtag || etag(existing) !== expectedEtag)) || (!existing && expectedEtag))
+			throw new Error('File changed in another session');
+		requireParentDirectory(data, normalized);
+		if (!existing && data.files.length >= MAX_LOCAL_TEST_FILES)
+			throw new Error('Local test workspace file limit reached');
 		const file = { path: normalized, type: 'file' as const, content, contentType, modifiedAt: now() };
 		if (existing) Object.assign(existing, file);
 		else data.files.push(file);
 		save(data);
+		return etag(file);
 	},
-	upload(path: string, file: File): Promise<void> {
-		return file.text().then((content) => this.saveTextFile(path, content, file.type || 'application/octet-stream'));
+	async upload(path: string, file: File, expectedEtag?: string): Promise<void> {
+		if (file.size > MAX_LOCAL_FILE_BYTES) return Promise.reject(new Error('Local test file is too large'));
+		if (
+			!file.type.startsWith('text/') &&
+			file.type !== 'application/json' &&
+			file.type !== 'application/xml' &&
+			!file.name.toLocaleLowerCase().endsWith('.md')
+		)
+			throw new Error('Binary uploads are not supported by the local test account');
+		let content: string;
+		try {
+			content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+		} catch {
+			throw new Error('Binary uploads are not supported by the local test account');
+		}
+		const normalized = cleanPath(path, false);
+		const existing = load().files.find((item) => item.path === normalized);
+		if ((existing && (!expectedEtag || etag(existing) !== expectedEtag)) || (!existing && expectedEtag))
+			throw new Error('File changed in another session');
+		this.saveTextFile(normalized, content, file.type || 'application/octet-stream', expectedEtag);
 	},
 	download(path: string): void {
-		const normalized = cleanPath(path);
+		const normalized = cleanPath(path, false);
 		const blob = this.previewFile(normalized);
 		const anchor = document.createElement('a');
 		const url = URL.createObjectURL(blob);
 		anchor.href = url;
 		anchor.download = normalized.split('/').at(-1) ?? 'download';
-		anchor.click();
-		URL.revokeObjectURL(url);
+		anchor.hidden = true;
+		document.body.append(anchor);
+		try {
+			anchor.click();
+		} catch (error) {
+			anchor.remove();
+			URL.revokeObjectURL(url);
+			throw error;
+		}
+		setTimeout(() => {
+			anchor.remove();
+			URL.revokeObjectURL(url);
+		}, 1_000);
 	},
 	mkdir(path: string): void {
 		const data = load();
-		const normalized = cleanPath(path);
-		if (!data.files.some((item) => item.path === normalized))
+		const normalized = cleanPath(path, false);
+		const existing = data.files.find((item) => item.path === normalized);
+		if (existing?.type === 'file') throw new Error('A file already exists at this path');
+		requireParentDirectory(data, normalized);
+		if (!existing) {
+			if (data.files.length >= MAX_LOCAL_TEST_FILES) throw new Error('Local test workspace file limit reached');
 			data.files.push({ path: normalized, type: 'directory', content: '', contentType: '', modifiedAt: now() });
-		save(data);
-	},
-	move(from: string, to: string): void {
-		const data = load();
-		const source = cleanPath(from);
-		const destination = cleanPath(to);
-		for (const file of data.files) {
-			if (file.path === source || file.path.startsWith(`${source}/`))
-				file.path = `${destination}${file.path.slice(source.length)}`;
 		}
 		save(data);
 	},
-	deleteFile(path: string): void {
+	move(from: string, to: string, expectedEtag?: string, overwrite = false): void {
 		const data = load();
-		const normalized = cleanPath(path);
+		const source = cleanPath(from, false);
+		const destination = cleanPath(to, false);
+		if (source === destination) throw new Error('Source and destination must differ');
+		if (destination.startsWith(`${source}/`)) throw new Error('A path cannot be moved inside itself');
+		const moving = data.files.filter((file) => file.path === source || file.path.startsWith(`${source}/`));
+		if (!moving.length) throw new Error('File not found');
+		const sourceEntry = moving.find((file) => file.path === source)!;
+		if (expectedEtag && etag(sourceEntry) !== expectedEtag) throw new Error('File changed in another session');
+		const movingPaths = new Set(moving.map((file) => file.path));
+		const destinations = new Set(moving.map((file) => `${destination}${file.path.slice(source.length)}`));
+		const conflicts = data.files.filter((file) => !movingPaths.has(file.path) && destinations.has(file.path));
+		if (conflicts.length && !overwrite) throw new Error('Destination already exists');
+		if (overwrite) {
+			const destinationRoots = new Set(conflicts.map((file) => file.path));
+			data.files = data.files.filter(
+				(file) =>
+					movingPaths.has(file.path) ||
+					![...destinationRoots].some((root) => file.path === root || file.path.startsWith(`${root}/`)),
+			);
+		}
+		for (const file of data.files) {
+			if (file.path === source || file.path.startsWith(`${source}/`))
+				file.path = cleanPath(`${destination}${file.path.slice(source.length)}`, false);
+		}
+		if (!normalizeLocalTestData(data)) throw new Error('Move would create an invalid file tree');
+		save(data);
+	},
+	deleteFile(path: string, expectedEtag?: string): void {
+		const data = load();
+		const normalized = cleanPath(path, false);
+		const existing = data.files.find((file) => file.path === normalized);
+		if (!existing) throw new Error('File not found');
+		if (existing && expectedEtag && etag(existing) !== expectedEtag) throw new Error('File changed in another session');
 		data.files = data.files.filter((file) => file.path !== normalized && !file.path.startsWith(`${normalized}/`));
 		save(data);
 	},
 	calendars(): CalendarSummary[] {
-		return [{ id: 'default', displayName: 'Local calendar', color: '#0f6fec', ctag: String(load().events.length + 1) }];
+		const revision = stableHash(
+			JSON.stringify(
+				load()
+					.events.filter((event) => event.calendarId === 'default')
+					.sort((a, b) => a.uid.localeCompare(b.uid)),
+			),
+		);
+		return [{ id: 'default', displayName: 'Local calendar', color: '#0f6fec', ctag: revision }];
 	},
 	events(calendarId: string, from: string, to: string): CalendarEvent[] {
 		const start = Date.parse(from);
@@ -203,40 +430,82 @@ export const localTestApi = {
 			(event) => event.calendarId === calendarId && Date.parse(event.end) > start && Date.parse(event.start) < end,
 		);
 	},
-	putEvent(calendarId: string, changes: Partial<CalendarEvent>): CalendarEvent {
+	putEvent(calendarId: string, changes: Partial<CalendarEvent> & { resourceName?: string }): CalendarEvent {
 		const data = load();
-		const uid = changes.uid ?? id();
-		const existing = data.events.find((event) => event.uid === uid && event.calendarId === calendarId);
-		const event: CalendarEvent = {
+		if (!validCalendarId(calendarId)) throw new Error('Invalid calendar identifier');
+		const existing = data.events.find(
+			(event) =>
+				event.calendarId === calendarId &&
+				(changes.resourceName
+					? (event as CalendarEvent & { resourceName?: string }).resourceName === changes.resourceName
+					: event.uid === changes.uid),
+		);
+		if (existing && changes.resourceName && changes.uid !== undefined && existing.uid !== changes.uid)
+			throw new Error('Calendar resource UID does not match');
+		if (!existing && changes.etag) throw new Error('Calendar event changed in another session');
+		const uid = changes.uid ?? existing?.uid ?? id();
+		if (existing && (!changes.etag || changes.etag !== existing.etag))
+			throw new Error('Calendar event changed in another session');
+		const candidate: CalendarEvent = {
 			uid,
 			title: changes.title?.trim() || '(Untitled)',
 			start: changes.start ?? now(),
 			end: changes.end ?? changes.start ?? now(),
 			allDay: changes.allDay ?? false,
-			calendarId,
 			...changes,
+			calendarId,
 		};
+		const event = normalizeLocalEvent(candidate);
+		if (!event || Date.parse(event.end) <= Date.parse(event.start)) throw new Error('Invalid local calendar event');
+		(event as CalendarEvent & { resourceName?: string }).resourceName = changes.resourceName ?? `local-${id()}.ics`;
+		event.etag = `"local-event-${stableHash(JSON.stringify({ ...event, etag: undefined }))}"`;
 		if (existing) Object.assign(existing, event);
-		else data.events.push(event);
+		else {
+			if (data.events.length >= MAX_LOCAL_TEST_EVENTS) throw new Error('Local calendar event limit reached');
+			data.events.push(event);
+		}
 		save(data);
 		return event;
 	},
-	deleteEvent(calendarId: string, uid: string): void {
+	deleteEvent(calendarId: string, uid: string, expectedEtag?: string, resourceName?: string): void {
 		const data = load();
-		data.events = data.events.filter((event) => event.calendarId !== calendarId || event.uid !== uid);
+		const existing = data.events.find(
+			(event) =>
+				event.calendarId === calendarId &&
+				(resourceName
+					? (event as CalendarEvent & { resourceName?: string }).resourceName === resourceName
+					: event.uid === uid),
+		);
+		if (!existing) throw new Error('Calendar event not found');
+		if (resourceName && existing.uid !== uid) throw new Error('Calendar resource UID does not match');
+		if (existing && (!expectedEtag || existing.etag !== expectedEtag))
+			throw new Error('Calendar event changed in another session');
+		data.events = data.events.filter((event) => event !== existing);
 		save(data);
 	},
 	notes(page = 1, archived = false, folderId?: string | null, limit = 50, includeContent = true): NotePage {
+		const safePage = Number.isSafeInteger(page) ? Math.max(1, page) : 1;
+		const safeLimit = Number.isSafeInteger(limit) ? Math.min(50, Math.max(1, limit)) : 50;
+		if (folderId !== undefined && folderId !== null && !isUuid(folderId)) throw new Error('Invalid note folder');
 		const matching = load()
 			.notes.filter(
 				(note) => note.archived === archived && (folderId === undefined || (note.folderId ?? null) === folderId),
 			)
-			.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
-		const offset = (page - 1) * limit;
+			.sort(
+				(a, b) =>
+					Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id),
+			);
+		const offset = (safePage - 1) * safeLimit;
 		const items = matching
-			.slice(offset, offset + limit)
+			.slice(offset, offset + safeLimit)
 			.map((note) => ({ ...note, content: includeContent ? note.content : '' }));
-		return { items, page, pageSize: limit, total: matching.length, hasMore: offset + limit < matching.length };
+		return {
+			items,
+			page: safePage,
+			pageSize: safeLimit,
+			total: matching.length,
+			hasMore: offset + safeLimit < matching.length,
+		};
 	},
 	getNote(noteId: string): Note {
 		const note = load().notes.find((item) => item.id === noteId);
@@ -245,38 +514,137 @@ export const localTestApi = {
 	},
 	noteFolders(): NoteFolder[] {
 		const data = load();
+		const noteCounts = new Map<string, number>();
+		for (const note of data.notes) {
+			if (note.archived || !note.folderId) continue;
+			noteCounts.set(note.folderId, (noteCounts.get(note.folderId) ?? 0) + 1);
+		}
 		return data.folders.map((folder) => ({
 			...folder,
-			noteCount: data.notes.filter((note) => note.folderId === folder.id && !note.archived).length,
+			noteCount: noteCounts.get(folder.id) ?? 0,
 		}));
 	},
 	createNoteFolder(name: string, parentId: string | null): NoteFolder {
 		const data = load();
+		if (data.folders.length >= MAX_LOCAL_TEST_FOLDERS) throw new Error('Local note folder limit reached');
+		const normalizedName = name.replace(/\s+/g, ' ').trim();
+		if (!validNoteLabel(name, 100) || !normalizedName) throw new Error('Invalid note folder name');
+		if (parentId !== null && !isUuid(parentId)) throw new Error('Invalid parent folder');
+		if (parentId !== null && !data.folders.some((folder) => folder.id === parentId))
+			throw new Error('Parent folder not found');
+		if (
+			data.folders.some(
+				(folder) =>
+					folder.parentId === parentId && folder.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+			)
+		)
+			throw new Error('A folder with this name already exists here');
 		const timestamp = now();
-		const folder = { id: id(), name: name.trim(), parentId, noteCount: 0, createdAt: timestamp, updatedAt: timestamp };
+		const folder = {
+			id: id(),
+			name: normalizedName,
+			parentId,
+			noteCount: 0,
+			createdAt: timestamp,
+			updatedAt: timestamp,
+		};
 		data.folders.push(folder);
 		save(data);
 		return folder;
 	},
-	updateNoteFolder(folderId: string, changes: { name?: string; parentId?: string | null }): NoteFolder {
+	updateNoteFolder(
+		folderId: string,
+		changes: { name?: string; parentId?: string | null },
+		expectedUpdatedAt: string,
+	): NoteFolder {
 		const data = load();
+		if (!isUuid(folderId)) throw new Error('Invalid note folder');
+		if (changes.parentId !== undefined && changes.parentId !== null && !isUuid(changes.parentId))
+			throw new Error('Invalid parent folder');
 		const folder = data.folders.find((item) => item.id === folderId);
 		if (!folder) throw new Error('Folder not found');
-		Object.assign(folder, changes, { updatedAt: now() });
+		if (folder.updatedAt !== expectedUpdatedAt) throw new Error('Note folder changed in another session');
+		const name = changes.name === undefined ? folder.name : changes.name.replace(/\s+/g, ' ').trim();
+		const parentId = changes.parentId === undefined ? folder.parentId : changes.parentId;
+		if (!validNoteLabel(changes.name ?? folder.name, 100) || !name) throw new Error('Invalid note folder name');
+		if (parentId !== null && !data.folders.some((candidate) => candidate.id === parentId))
+			throw new Error('Parent folder not found');
+		for (let currentId = parentId; currentId; ) {
+			if (currentId === folderId) throw new Error('A folder cannot contain itself or a descendant');
+			currentId = data.folders.find((candidate) => candidate.id === currentId)?.parentId ?? null;
+		}
+		if (
+			data.folders.some(
+				(candidate) =>
+					candidate.id !== folderId &&
+					candidate.parentId === parentId &&
+					candidate.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+			)
+		)
+			throw new Error('A folder with this name already exists here');
+		Object.assign(
+			folder,
+			{ name, parentId },
+			{
+				updatedAt: timestampAfter(folder.updatedAt),
+			},
+		);
 		save(data);
 		return folder;
 	},
-	deleteNoteFolder(folderId: string): { deleted: boolean } {
+	deleteNoteFolder(folderId: string, expectedUpdatedAt: string): { deleted: boolean } {
 		const data = load();
+		const existing = data.folders.find((folder) => folder.id === folderId);
+		if (!existing) throw new Error('Folder not found');
+		if (existing.updatedAt !== expectedUpdatedAt) throw new Error('Note folder changed in another session');
+		const childNames = new Set<string>();
+		for (const child of data.folders.filter((folder) => folder.parentId === folderId)) {
+			const key = child.name.toLocaleLowerCase();
+			if (
+				childNames.has(key) ||
+				data.folders.some(
+					(sibling) =>
+						sibling.id !== folderId &&
+						sibling.parentId === existing.parentId &&
+						sibling.name.toLocaleLowerCase() === key,
+				)
+			)
+				throw new Error('Move or rename conflicting subfolders before deleting this folder');
+			childNames.add(key);
+		}
 		data.folders = data.folders.filter((folder) => folder.id !== folderId);
-		for (const note of data.notes) if (note.folderId === folderId) note.folderId = null;
+		for (const folder of data.folders) {
+			if (folder.parentId !== folderId) continue;
+			folder.parentId = existing.parentId;
+			folder.updatedAt = timestampAfter(folder.updatedAt);
+		}
+		for (const note of data.notes) {
+			if (note.folderId !== folderId) continue;
+			note.folderId = existing.parentId;
+			note.updatedAt = timestampAfter(note.updatedAt);
+		}
 		save(data);
 		return { deleted: true };
 	},
 	createNote(title: string, content: string, folderId?: string | null, requestedId?: string): Note {
 		const data = load();
+		if (data.notes.length >= MAX_LOCAL_TEST_NOTES) throw new Error('Local note limit reached');
+		if (
+			!validNoteLabel(title, 200) ||
+			content.length > MAX_NOTE_BODY_CHARACTERS ||
+			!noteMutationRequestFits({
+				title,
+				content,
+				...(folderId ? { folderId } : {}),
+				...(requestedId ? { id: requestedId } : {}),
+			})
+		)
+			throw new Error('Local note is too large');
+		if (folderId !== undefined && folderId !== null && !isUuid(folderId)) throw new Error('Invalid note folder');
+		if (requestedId !== undefined && !isUuid(requestedId)) throw new Error('Invalid note identifier');
+		if (requestedId && data.notes.some((note) => note.id === requestedId)) throw new Error('Note already exists');
 		const timestamp = now();
-		const note: Note = {
+		const candidate: Note = {
 			id: requestedId ?? id(),
 			title: title.trim() || 'Untitled note',
 			content,
@@ -287,6 +655,8 @@ export const localTestApi = {
 			updatedAt: timestamp,
 			accessedAt: timestamp,
 		};
+		const note = normalizeNote(candidate);
+		if (!note) throw new Error('Invalid local note');
 		data.notes.unshift(note);
 		save(data);
 		return note;
@@ -294,16 +664,29 @@ export const localTestApi = {
 	updateNote(
 		noteId: string,
 		changes: Partial<Pick<Note, 'title' | 'content' | 'pinned' | 'archived' | 'folderId'>>,
+		expectedUpdatedAt?: string,
 	): Note {
 		const data = load();
+		if (!isUuid(noteId)) throw new Error('Invalid note identifier');
 		const note = data.notes.find((item) => item.id === noteId);
 		if (!note) throw new Error('Note not found');
-		Object.assign(note, changes, { updatedAt: now(), accessedAt: now() });
+		if (expectedUpdatedAt !== undefined && note.updatedAt !== expectedUpdatedAt)
+			throw new Error('Note changed in another session');
+		if (!noteMutationRequestFits({ ...changes, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) }))
+			throw new Error('Local note is too large');
+		const timestamp = timestampAfter(note.updatedAt);
+		const accessedAt = changes.title !== undefined || changes.content !== undefined ? timestamp : note.accessedAt;
+		const normalized = normalizeNote({ ...note, ...changes, updatedAt: timestamp, accessedAt });
+		if (!normalized) throw new Error('Invalid local note update');
+		Object.assign(note, normalized);
 		save(data);
 		return note;
 	},
-	deleteNote(noteId: string): { deleted: boolean } {
+	deleteNote(noteId: string, expectedUpdatedAt: string): { deleted: boolean } {
 		const data = load();
+		const existing = data.notes.find((note) => note.id === noteId);
+		if (!existing) throw new Error('Note not found');
+		if (existing && existing.updatedAt !== expectedUpdatedAt) throw new Error('Note changed in another session');
 		data.notes = data.notes.filter((note) => note.id !== noteId);
 		save(data);
 		return { deleted: true };

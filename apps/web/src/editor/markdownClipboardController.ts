@@ -10,6 +10,131 @@ export type MarkdownClipboardOptions = {
 
 type PendingImageRange = { from: number; to: number; empty: boolean };
 
+const HTML_LINE_BREAK_ELEMENTS = new Set([
+	'ADDRESS',
+	'ARTICLE',
+	'ASIDE',
+	'BLOCKQUOTE',
+	'DIV',
+	'DL',
+	'DT',
+	'DD',
+	'FIGCAPTION',
+	'FIGURE',
+	'FOOTER',
+	'H1',
+	'H2',
+	'H3',
+	'H4',
+	'H5',
+	'H6',
+	'HEADER',
+	'LI',
+	'MAIN',
+	'NAV',
+	'OL',
+	'P',
+	'PRE',
+	'SECTION',
+	'TABLE',
+	'TR',
+	'UL',
+]);
+const HTML_IGNORED_ELEMENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED']);
+export const MAX_CLIPBOARD_HTML_CHARACTERS = 4 * 1024 * 1024;
+export const MAX_CLIPBOARD_HTML_NODES = 100_000;
+export const MAX_CLIPBOARD_TEXT_CHARACTERS = 4 * 1024 * 1024;
+export const MAX_CLIPBOARD_HTML_DEPTH = 512;
+const HTML_VOID_ELEMENTS = new Set([
+	'area',
+	'base',
+	'br',
+	'col',
+	'embed',
+	'hr',
+	'img',
+	'input',
+	'link',
+	'meta',
+	'param',
+	'source',
+	'track',
+	'wbr',
+]);
+const HTML_AUTO_CLOSE_SAME = new Set(['p', 'li', 'dt', 'dd', 'tr', 'th', 'td', 'option']);
+
+function clipboardHtmlDepthWithinLimit(html: string): boolean {
+	const stack: string[] = [];
+	const tags = /<\s*(\/?)\s*([A-Za-z][\w:-]*)\b[^>]*>/g;
+	for (let match = tags.exec(html); match; match = tags.exec(html)) {
+		const tag = match[2]!.toLocaleLowerCase();
+		if (match[1]) {
+			if (stack.at(-1) === tag) stack.pop();
+			else {
+				const opening = stack.lastIndexOf(tag);
+				if (opening >= 0) stack.length = opening;
+			}
+			continue;
+		}
+		if (HTML_VOID_ELEMENTS.has(tag) || /\/\s*>$/.test(match[0])) continue;
+		if (HTML_AUTO_CLOSE_SAME.has(tag) && stack.at(-1) === tag) stack.pop();
+		if (stack.length >= MAX_CLIPBOARD_HTML_DEPTH) return false;
+		stack.push(tag);
+	}
+	return true;
+}
+
+/** Extract text from an inert template without ever mounting attacker-controlled elements. */
+export function htmlClipboardText(html: string): string {
+	if (html.length > MAX_CLIPBOARD_HTML_CHARACTERS || !clipboardHtmlDepthWithinLimit(html)) return '';
+	const template = document.createElement('template');
+	template.innerHTML = html;
+	let result = '';
+	let visitedNodes = 0;
+	const append = (value: string): boolean => {
+		if (result.length + value.length > MAX_CLIPBOARD_TEXT_CHARACTERS) return false;
+		result += value;
+		return true;
+	};
+	const lineBreak = (): boolean => !result || result.endsWith('\n') || append('\n');
+	type Work = { node: Node; closeBlock?: boolean };
+	const work: Work[] = [...template.content.childNodes].reverse().map((node) => ({ node }));
+	while (work.length) {
+		const { node, closeBlock } = work.pop()!;
+		if (closeBlock) {
+			if (!lineBreak()) return '';
+			continue;
+		}
+		visitedNodes += 1;
+		if (visitedNodes > MAX_CLIPBOARD_HTML_NODES) return '';
+		if (node.nodeType === Node.TEXT_NODE) {
+			if (!append(node.textContent ?? '')) return '';
+			continue;
+		}
+		if (node instanceof HTMLElement) {
+			if (HTML_IGNORED_ELEMENTS.has(node.tagName)) continue;
+			if (node.tagName === 'BR') {
+				if (!lineBreak()) return '';
+				continue;
+			}
+			const block = HTML_LINE_BREAK_ELEMENTS.has(node.tagName);
+			if (block && !lineBreak()) return '';
+			if (block) work.push({ node, closeBlock: true });
+		}
+		for (let index = node.childNodes.length - 1; index >= 0; index -= 1) work.push({ node: node.childNodes[index]! });
+	}
+	return normalizeClipboardText(result.replace(/\n+$/, ''));
+}
+
+export function markdownImageAlt(name: string): string {
+	const normalized = (name || 'image')
+		.replace(/[\r\n]+/g, ' ')
+		.replace(/[\u0000-\u001f\u007f]/g, '')
+		.trim()
+		.slice(0, 255);
+	return (normalized || 'image').replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]');
+}
+
 function clipboardText(event: ClipboardEvent): string {
 	const data = event.clipboardData;
 	if (!data) return '';
@@ -17,10 +142,7 @@ function clipboardText(event: ClipboardEvent): string {
 	if (text) return text;
 	const html = data.getData('text/html');
 	if (!html) return '';
-	const fragment = document.createElement('div');
-	fragment.innerHTML = html;
-	fragment.querySelectorAll('br').forEach((breakNode) => breakNode.replaceWith('\n'));
-	return normalizeClipboardText(fragment.innerText || fragment.textContent || '');
+	return htmlClipboardText(html);
 }
 
 class MarkdownClipboardController {
@@ -101,8 +223,7 @@ class MarkdownClipboardController {
 		const range = this.pendingRanges.get(id);
 		this.releaseImagePaste(id);
 		if (!range || !this.view.dom.isConnected) return;
-		const alt = image.name || 'image';
-		const markdown = `![${alt.replaceAll(']', '\\]')}](${dataUrl})`;
+		const markdown = `![${markdownImageAlt(image.name)}](${dataUrl})`;
 		this.view.dispatch({
 			changes: { from: range.from, to: range.to, insert: markdown },
 			selection: { anchor: range.from + markdown.length },
