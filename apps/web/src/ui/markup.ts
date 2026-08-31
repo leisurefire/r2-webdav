@@ -33,19 +33,53 @@ export interface IconButtonOptions {
 	attributes?: Record<string, MarkupAttributeValue>;
 }
 
-export function iconButtonMarkup(options: IconButtonOptions): string {
-	const attributes = markupAttributes({
-		...options.attributes,
-		type: 'button',
-		class: options.className ?? 'row-action',
-		title: options.label,
-		'aria-label': options.label,
-	});
-	return `<button ${attributes}><i data-lucide="${html(options.icon)}" aria-hidden="true"></i></button>`;
-}
-
 export type ButtonTone = 'neutral' | 'primary' | 'danger';
 export type ButtonType = 'button' | 'submit' | 'reset';
+
+export interface ControlButtonOptions {
+	/** Trusted child markup. Dynamic text must be escaped before it is passed here. */
+	content: string;
+	type?: ButtonType;
+	className?: string;
+	title?: string;
+	label?: string;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+/**
+ * Render the native button at the root of every Light DOM command component.
+ * Keeping the native element as the interaction root preserves form, focus,
+ * event delegation, and accessibility behavior without a wrapper or shadow tree.
+ */
+export function controlButtonMarkup(options: ControlButtonOptions): string {
+	const attributes = markupAttributes({
+		...options.attributes,
+		type: options.type ?? 'button',
+		class: classNames('ui-control', options.className),
+		title: options.title,
+		'aria-label': options.label,
+	});
+	return `<button ${attributes}>${options.content}</button>`;
+}
+
+export function iconButtonMarkup(options: IconButtonOptions): string {
+	return controlButtonMarkup({
+		content: iconMarkup(options.icon),
+		className: options.className ?? 'row-action',
+		title: options.label,
+		label: options.label,
+		attributes: options.attributes,
+	});
+}
+
+export function iconMarkup(icon: string, className?: string): string {
+	const attributes = markupAttributes({
+		class: className,
+		'data-lucide': icon,
+		'aria-hidden': true,
+	});
+	return `<i ${attributes}></i>`;
+}
 
 export interface ButtonOptions {
 	label: string;
@@ -60,15 +94,15 @@ export interface ButtonOptions {
 
 /** Build a standard text command. Page code supplies behavior, not button structure. */
 export function buttonMarkup(options: ButtonOptions): string {
-	const attributes = markupAttributes({
-		...options.attributes,
-		type: options.type ?? 'button',
-		class: classNames('button', options.tone && options.tone !== 'neutral' ? options.tone : '', options.className),
-		title: options.title,
-	});
-	const icon = options.icon ? `<i data-lucide="${html(options.icon)}" aria-hidden="true"></i>` : '';
+	const icon = options.icon ? iconMarkup(options.icon) : '';
 	const label = `<span>${html(options.label)}</span>`;
-	return `<button ${attributes}>${options.iconPosition === 'end' ? `${label}${icon}` : `${icon}${label}`}</button>`;
+	return controlButtonMarkup({
+		content: options.iconPosition === 'end' ? `${label}${icon}` : `${icon}${label}`,
+		type: options.type,
+		className: classNames('button', options.tone && options.tone !== 'neutral' ? options.tone : '', options.className),
+		title: options.title,
+		attributes: options.attributes,
+	});
 }
 
 export function iconToolbarMarkup(buttons: IconButtonOptions[], className = 'sidebar-context-tools'): string {
@@ -93,15 +127,16 @@ export function navigationButtonMarkup(options: NavigationButtonOptions): string
 					: options.path === '/links'
 						? 'navigate.links'
 						: undefined;
-	const attributes = markupAttributes({
-		type: 'button',
-		class: classNames('nav-button', options.active && 'active'),
-		'data-route': options.path,
+	return controlButtonMarkup({
+		content: `${iconMarkup(options.icon)}<span>${html(options.label)}</span>`,
+		className: classNames('nav-button', options.active && 'active'),
 		title: options.label,
-		'aria-current': options.active ? 'page' : undefined,
-		'data-command-id': commandId,
+		attributes: {
+			'data-route': options.path,
+			'aria-current': options.active ? 'page' : undefined,
+			'data-command-id': commandId,
+		},
 	});
-	return `<button ${attributes}><i data-lucide="${html(options.icon)}" aria-hidden="true"></i><span>${html(options.label)}</span></button>`;
 }
 
 export interface MenuItemOptions {
@@ -114,13 +149,13 @@ export interface MenuItemOptions {
 }
 
 export function menuItemMarkup(options: MenuItemOptions): string {
-	const attributes = markupAttributes({
-		...options.attributes,
-		type: 'button',
-		class: options.className,
-		role: 'menuitem',
+	return controlButtonMarkup({
+		content: `${options.icon ? iconMarkup(options.icon) : ''}<span>${html(options.label)}</span>${
+			options.trailingIcon ? iconMarkup(options.trailingIcon, options.trailingIconClassName) : ''
+		}`,
+		className: options.className,
+		attributes: { ...options.attributes, role: 'menuitem' },
 	});
-	return `<button ${attributes}>${options.icon ? `<i data-lucide="${html(options.icon)}" aria-hidden="true"></i>` : ''}<span>${html(options.label)}</span>${options.trailingIcon ? `<i${options.trailingIconClassName ? ` class="${html(options.trailingIconClassName)}"` : ''} data-lucide="${html(options.trailingIcon)}" aria-hidden="true"></i>` : ''}</button>`;
 }
 
 export interface AssistantActionButtonOptions {
@@ -182,6 +217,64 @@ export interface FormFieldOptions {
 	className?: string;
 }
 
+export interface InputOptions {
+	type?: string;
+	className?: string;
+	value?: string | number;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+export function inputMarkup(options: InputOptions = {}): string {
+	const attributes = markupAttributes({
+		...options.attributes,
+		type: options.type,
+		class: classNames('ui-input', options.className),
+		value: options.value,
+	});
+	return `<input ${attributes}>`;
+}
+
+export interface TextareaOptions {
+	value?: string;
+	className?: string;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+export function textareaMarkup(options: TextareaOptions = {}): string {
+	const attributes = markupAttributes({ ...options.attributes, class: classNames('ui-input', options.className) });
+	return `<textarea ${attributes}>${html(options.value)}</textarea>`;
+}
+
+export interface SelectOptions {
+	/** Trusted option or optgroup markup. */
+	options?: string;
+	className?: string;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+export function selectMarkup(options: SelectOptions = {}): string {
+	const attributes = markupAttributes({ ...options.attributes, class: classNames('ui-input', options.className) });
+	return `<select ${attributes}>${options.options ?? ''}</select>`;
+}
+
+export interface OptionMarkupOptions {
+	label: string;
+	value: string | number;
+	selected?: boolean;
+	disabled?: boolean;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+export function optionMarkup(options: OptionMarkupOptions): string {
+	const attributes = markupAttributes({
+		...options.attributes,
+		value: options.value,
+		selected: options.selected,
+		disabled: options.disabled,
+	});
+	return `<option ${attributes}>${html(options.label)}</option>`;
+}
+
 /** Wrap a trusted control markup fragment in the shared field layout. */
 export function formFieldMarkup(options: FormFieldOptions): string {
 	const className = classNames('field', options.className);
@@ -215,14 +308,15 @@ export function segmentControlMarkup(options: SegmentControlOptions): string {
 	});
 	const items = options.items
 		.map((item) => {
-			const itemAttributes = markupAttributes({
-				...item.attributes,
-				type: 'button',
-				class: item.active ? 'active' : undefined,
-				disabled: item.disabled,
-				'aria-pressed': item.active ?? false,
+			return controlButtonMarkup({
+				content: `<span>${html(item.label)}</span>`,
+				className: item.active ? 'active' : undefined,
+				attributes: {
+					...item.attributes,
+					disabled: item.disabled,
+					'aria-pressed': item.active ?? false,
+				},
 			});
-			return `<button ${itemAttributes}><span>${html(item.label)}</span></button>`;
 		})
 		.join('');
 	return `<div ${attributes}>${items}</div>`;

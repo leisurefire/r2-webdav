@@ -4,7 +4,7 @@ import { aiModelForAction, api, MAX_AI_CONTEXT_CHARACTERS } from '../api/client'
 import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
-import { buttonMarkup, iconButtonMarkup } from '../ui/markup';
+import { buttonMarkup, controlButtonMarkup, iconButtonMarkup, textareaMarkup } from '../ui/markup';
 
 export type CalendarAiOperation =
 	| { action: 'create'; event: CalendarEvent }
@@ -232,10 +232,17 @@ export async function openCalendarAi(
 	const panel = document.createElement('aside');
 	panel.className = 'calendar-ai-panel note-ai-chat-panel workspace-rail workspace-rail-right';
 	panel.setAttribute('aria-labelledby', 'calendar-ai-title');
+	const suggestions = (
+		zh
+			? ['整理本周日程', '找出时间冲突', '安排两个专注时段']
+			: ['Tidy this week', 'Find time conflicts', 'Schedule two focus blocks']
+	)
+		.map((item) => controlButtonMarkup({ content: html(item), attributes: { 'data-ai-suggestion': item } }))
+		.join('');
 	panel.innerHTML = `<div class="calendar-ai-shell">
 		<header class="calendar-ai-head note-ai-chat-head workspace-rail-head"><span class="calendar-ai-mark"><i data-lucide="sparkles"></i></span><div><h2 id="calendar-ai-title">${zh ? 'AI 日程助手' : 'AI schedule assistant'}</h2><p>${zh ? '描述想做的调整，确认后才会写入日历。' : 'Describe a change. Nothing is saved until you confirm.'}</p></div>${iconButtonMarkup({ icon: 'x', label: zh ? '关闭' : 'Close', attributes: { 'data-ai-close': true } })}</header>
-		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${zh ? '你想怎样调整日程？' : 'How should your schedule change?'}</label><textarea class="input" id="calendar-ai-prompt" rows="4" placeholder="${zh ? '例如：把明天下午的项目评审延后到 4 点，并在周五上午 10 点增加一小时复盘。' : 'For example: Move tomorrow’s project review to 4 PM and add a one-hour retrospective Friday at 10 AM.'}"></textarea>
-		<div class="calendar-ai-suggestions">${(zh ? ['整理本周日程', '找出时间冲突', '安排两个专注时段'] : ['Tidy this week', 'Find time conflicts', 'Schedule two focus blocks']).map((item) => `<button type="button" data-ai-suggestion="${html(item)}">${html(item)}</button>`).join('')}</div>
+		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${zh ? '你想怎样调整日程？' : 'How should your schedule change?'}</label>${textareaMarkup({ className: 'input', attributes: { id: 'calendar-ai-prompt', rows: 4, placeholder: zh ? '例如：把明天下午的项目评审延后到 4 点，并在周五上午 10 点增加一小时复盘。' : 'For example: Move tomorrow’s project review to 4 PM and add a one-hour retrospective Friday at 10 AM.' } })}
+		<div class="calendar-ai-suggestions">${suggestions}</div>
 		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite" data-bottom-sheet-scroll><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${zh ? 'AI 生成的修改会在这里逐项预览。' : 'Proposed changes will appear here for review.'}</p></div></div></div>
 		<footer class="calendar-ai-actions"><span><i data-lucide="shield-check"></i>${zh ? '使用现有 CalDAV 数据，不会自动执行' : 'Uses existing CalDAV data · never auto-applies'}</span>${buttonMarkup({ label: zh ? '生成预览' : 'Generate preview', attributes: { 'data-ai-generate': true } })}${buttonMarkup({ label: zh ? '确认并应用' : 'Confirm and apply', tone: 'primary', attributes: { 'data-ai-apply': true, disabled: true } })}</footer>
 	</div>`;

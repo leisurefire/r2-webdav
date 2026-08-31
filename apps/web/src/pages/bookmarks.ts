@@ -4,12 +4,16 @@ import { html, pageFromPath, refreshIcons, shell, sidebarContext } from '../shel
 import { locale } from '../i18n';
 import {
 	collapseTreeBranch,
+	controlButtonMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	expandTreeBranch,
 	iconToolbarMarkup,
+	inputMarkup,
+	optionMarkup,
 	renderTreeNodes,
 	showTreePathHighlight,
+	selectMarkup,
 	treeLeadingMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
@@ -52,13 +56,21 @@ export function bookmarkPathMarkup(folder: BookmarkFolder): string {
 	const path = folder.path;
 	const rootLabel = locale === 'zh' ? '全部书签' : 'All bookmarks';
 	const crumbs = [
-		`<button type="button" class="bookmark-path-item ${path.length ? '' : 'current'}" data-bookmark-path="">${rootLabel}</button>`,
+		controlButtonMarkup({
+			content: rootLabel,
+			className: `bookmark-path-item ${path.length ? '' : 'current'}`,
+			attributes: { 'data-bookmark-path': '' },
+		}),
 	];
 	path.forEach((name, index) => {
 		const target = folder.pathKeys[index];
 		crumbs.push('<span class="bookmark-path-separator" aria-hidden="true">/</span>');
 		crumbs.push(
-			`<button type="button" class="bookmark-path-item ${index === path.length - 1 ? 'current' : ''}" data-bookmark-path="${html(target)}">${html(name)}</button>`,
+			controlButtonMarkup({
+				content: html(name),
+				className: `bookmark-path-item ${index === path.length - 1 ? 'current' : ''}`,
+				attributes: { 'data-bookmark-path': target },
+			}),
 		);
 	});
 	return `<nav class="collection-path bookmark-path ${path.length ? '' : 'is-root'}" aria-label="${locale === 'zh' ? '当前书签路径' : 'Current bookmark path'}">${crumbs.join('')}</nav>`;
@@ -87,7 +99,12 @@ export function bookmarkFolderTreeMarkup(root: BookmarkFolder, selectedKey: stri
 			const hasChildren = folder.folders.length > 0;
 			const active = folder.key === selectedKey;
 			const expanded = hasChildren && bookmarkExpandedFolders.has(folder.key);
-			return `<div class="note-tree-node note-folder-card ${active ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}"><button type="button" class="collection-tree-row" data-bookmark-folder="${html(folder.key)}" data-bookmark-has-children="${hasChildren}">${treeLeadingMarkup(expanded ? 'folder-open' : 'folder', expanded)}<span>${html(folder.name)}</span></button>${expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
+			const row = controlButtonMarkup({
+				content: `${treeLeadingMarkup(expanded ? 'folder-open' : 'folder', expanded)}<span>${html(folder.name)}</span>`,
+				className: 'collection-tree-row',
+				attributes: { 'data-bookmark-folder': folder.key, 'data-bookmark-has-children': hasChildren },
+			});
+			return `<div class="note-tree-node note-folder-card ${active ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}">${row}${expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
 		},
 		0,
 		(folder) => bookmarkExpandedFolders.has(folder.key),
@@ -129,16 +146,19 @@ export function paintBookmarkView(): void {
 	const selectedFolderKey = folder.key;
 	if (selectedFolderKey) expandBookmarkAncestors(folder);
 	const folderOptions = bookmarkFolderOptions(root)
-		.map(
-			(item) =>
-				`<option value="${html(item.key)}" ${item.key === selectedFolderKey ? 'selected' : ''}>${html(item.path.length ? item.path.join(' / ') : item.name)}</option>`,
+		.map((item) =>
+			optionMarkup({
+				value: item.key,
+				selected: item.key === selectedFolderKey,
+				label: item.path.length ? item.path.join(' / ') : item.name,
+			}),
 		)
 		.join('');
 	const folderTree = bookmarkFolderTreeMarkup(root, selectedFolderKey);
 	const refreshLabel = locale === 'zh' ? '刷新书签' : 'Refresh bookmarks';
 	content.innerHTML = `<div class="links-layout">
-		<div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap"><select class="input bookmark-folder-select" aria-label="${locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder'}">${folderOptions}</select></div></div>
-		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar">${bookmarkPathMarkup(folder)}<label class="bookmark-search"><span class="visually-hidden">${locale === 'zh' ? '搜索书签' : 'Search bookmarks'}</span><input class="input" type="search" data-links-search data-command-id="links.search" value="${html(bookmarkSearchQuery)}" placeholder="${locale === 'zh' ? '搜索书签…' : 'Search bookmarks…'}"></label></div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
+		<div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder' } })}</div></div>
+		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar">${bookmarkPathMarkup(folder)}<label class="bookmark-search"><span class="visually-hidden">${locale === 'zh' ? '搜索书签' : 'Search bookmarks'}</span>${inputMarkup({ type: 'search', className: 'input', value: bookmarkSearchQuery, attributes: { 'data-links-search': true, 'data-command-id': 'links.search', placeholder: locale === 'zh' ? '搜索书签…' : 'Search bookmarks…' } })}</label></div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
 	</div>`;
 	const context = sidebarContext();
 	if (context)
@@ -151,7 +171,7 @@ export function paintBookmarkView(): void {
 					attributes: { 'data-links-refresh': true, 'data-command-id': 'links.refresh' },
 				},
 			]),
-			body: `<div class="note-tree-node note-folder-card ${folder === root ? 'active' : ''} expanded"><button type="button" class="collection-tree-row" data-bookmark-folder="" data-bookmark-has-children="${root.folders.length > 0}" style="--tree-depth:0">${treeLeadingMarkup('bookmark', true)}<span>${locale === 'zh' ? '全部书签' : 'All bookmarks'}</span></button>${folderTree ? `<div class="notes-tree-children">${folderTree}</div>` : ''}</div>`,
+			body: `<div class="note-tree-node note-folder-card ${folder === root ? 'active' : ''} expanded">${controlButtonMarkup({ content: `${treeLeadingMarkup('bookmark', true)}<span>${locale === 'zh' ? '全部书签' : 'All bookmarks'}</span>`, className: 'collection-tree-row', attributes: { 'data-bookmark-folder': '', 'data-bookmark-has-children': root.folders.length > 0, style: '--tree-depth:0' } })}${folderTree ? `<div class="notes-tree-children">${folderTree}</div>` : ''}</div>`,
 		});
 	refreshIcons();
 	const folderSelect = content.querySelector<HTMLSelectElement>('.bookmark-folder-select');

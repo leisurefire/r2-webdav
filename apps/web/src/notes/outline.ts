@@ -1,6 +1,7 @@
 import type { EditorView } from '@codemirror/view';
 import type { MarkdownHeading } from '../editor/markdownRenderer';
 import { showEditorHighlight } from '../editor/editorHighlights';
+import { createButtonElement } from '../ui/elements';
 
 export interface NoteOutlineOptions {
 	outline: HTMLElement;
@@ -122,9 +123,7 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 		};
 
 		for (const heading of headings) {
-			const mark = document.createElement('button');
-			mark.type = 'button';
-			mark.className = 'note-outline-mark';
+			const mark = createButtonElement({ className: 'note-outline-mark' });
 			mark.dataset.headingId = heading.id;
 			mark.style.setProperty('--outline-level', String(heading.level));
 			mark.title = heading.text;
@@ -140,9 +139,7 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 			markButtons.push(mark);
 			rail.append(mark);
 
-			const item = document.createElement('button');
-			item.type = 'button';
-			item.className = 'note-outline-item';
+			const item = createButtonElement({ className: 'note-outline-item' });
 			item.dataset.headingId = heading.id;
 			item.style.setProperty('--outline-level', String(heading.level));
 			item.setAttribute('role', 'menuitem');

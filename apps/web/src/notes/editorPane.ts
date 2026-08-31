@@ -4,10 +4,13 @@ import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
 	assistantActionButtonMarkup,
+	controlButtonMarkup,
 	iconButtonMarkup,
+	iconMarkup,
 	menuItemMarkup,
 	openFolderDialog,
 	showTreePathHighlight,
+	textareaMarkup,
 } from '../ui/helpers';
 import { onDisconnect } from '../ui/lifecycle';
 import { flushNoteCommit, noteCommitStates } from './commits';
@@ -34,7 +37,12 @@ export function notePathMarkup(note: Note): string {
 	for (const folder of noteFolderPath(noteFolders, note.folderId)) {
 		if (crumbs.length) crumbs.push('<span class="note-path-separator" aria-hidden="true">/</span>');
 		crumbs.push(
-			`<button type="button" class="note-path-item" data-note-path-folder="${html(folder.id)}" title="${html(folder.name)}">${html(folder.name)}</button>`,
+			controlButtonMarkup({
+				content: html(folder.name),
+				className: 'note-path-item',
+				title: folder.name,
+				attributes: { 'data-note-path-folder': folder.id },
+			}),
 		);
 	}
 	if (crumbs.length) crumbs.push('<span class="note-path-separator" aria-hidden="true">/</span>');
@@ -183,16 +191,22 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const fullWidthLabel = locale === 'zh' ? '全宽' : 'Full width';
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
 	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${new Date(selected.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</time>`;
+	const fontChoice = (font: 'sans' | 'serif', label: string) =>
+		controlButtonMarkup({
+			content: `<span class="note-font-preview note-font-preview-${font}">Aa</span><span class="note-font-choice-label">${label}</span>`,
+			className: 'note-font-choice',
+			title: label,
+			label,
+			attributes: {
+				'data-note-font': font,
+				role: 'menuitemradio',
+				'aria-checked': preferences.font === font,
+			},
+		});
 	const menuItems = `${mobile ? `<div class="mobile-note-meta">${lastModifiedMarkup}</div>` : ''}
 		<div class="note-font-card" role="group" aria-label="${fontLabel}">
-			<button type="button" class="note-font-choice" data-note-font="sans" role="menuitemradio" aria-checked="${preferences.font === 'sans'}" title="${sansLabel}" aria-label="${sansLabel}">
-				<span class="note-font-preview note-font-preview-sans">Aa</span>
-				<span class="note-font-choice-label">${sansLabel}</span>
-			</button>
-			<button type="button" class="note-font-choice" data-note-font="serif" role="menuitemradio" aria-checked="${preferences.font === 'serif'}" title="${serifLabel}" aria-label="${serifLabel}">
-				<span class="note-font-preview note-font-preview-serif">Aa</span>
-				<span class="note-font-choice-label">${serifLabel}</span>
-			</button>
+			${fontChoice('sans', sansLabel)}
+			${fontChoice('serif', serifLabel)}
 		</div>
 		${menuItemMarkup({ icon: selected.pinned ? 'pin-off' : 'pin', label: pinLabel, attributes: { 'data-note-pin-menu': true } })}
 		${mobile ? menuItemMarkup({ icon: 'file-down', label: exportLabel, className: 'mobile-note-export', attributes: { 'data-note-export': true } }) : ''}
@@ -271,21 +285,49 @@ export function noteToolbarMarkup(selected: Note): string {
 
 export function noteEditorMarkup(selected: Note, mobile = false): string {
 	const preferences = noteViewPreferences(selected.id);
+	const titleDisplay = controlButtonMarkup({
+		content: html(selected.title),
+		className: 'note-title-display',
+		title: selected.title,
+		attributes: { 'data-note-title-display': true },
+	});
+	const titleEditor = textareaMarkup({
+		value: selected.title,
+		attributes: {
+			'data-note-title': true,
+			rows: 1,
+			maxlength: 200,
+			placeholder: locale === 'zh' ? '无标题便签' : 'Untitled note',
+			'aria-label': locale === 'zh' ? '便签标题' : 'Note title',
+		},
+	});
+	const formatButton = (format: string, marker: string, icon: string, label: string) =>
+		controlButtonMarkup({
+			content: iconMarkup(icon),
+			title: label,
+			label,
+			attributes: { 'data-mobile-format': format, 'data-marker': marker },
+		});
+	const mobileAiButton = (action: string, label: string) =>
+		controlButtonMarkup({
+			content: `${iconMarkup('sparkles')}<span>${label}</span>`,
+			attributes: { 'data-mobile-ai-action': action },
+		});
 	return `<section class="note-editor ${mobile ? 'note-editor-mobile' : 'note-editor-desktop'} ${preferences.fullWidth ? 'note-width-full' : ''} ${preferences.font === 'serif' ? 'note-font-serif' : ''}" data-note-editor-id="${html(selected.id)}">
 		${!mobile ? noteToolbarMarkup(selected) : ''}
 		<form data-note-form>
 			${mobile ? `<div class="note-editor-head">${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '返回' : 'Back', className: 'row-action note-mobile-back', attributes: { 'data-note-close': true } })}${notePathMarkup(selected)}${noteActionControlsMarkup(selected, false, true)}</div>` : ''}
-			<div class="note-compose" data-note-compose><div class="note-document"><div class="note-source note-source-pending" data-note-source aria-label="${t('markdown')}" aria-busy="true"><div class="note-heading"><button type="button" class="note-title-display" data-note-title-display title="${html(selected.title)}">${html(selected.title)}</button><textarea data-note-title rows="1" maxlength="200" placeholder="${locale === 'zh' ? '无标题便签' : 'Untitled note'}" aria-label="${locale === 'zh' ? '便签标题' : 'Note title'}">${html(selected.title)}</textarea></div></div></div><aside class="note-outline" data-note-outline aria-label="${locale === 'zh' ? '章节位置' : 'Section positions'}"></aside></div>
+			<div class="note-compose" data-note-compose><div class="note-document"><div class="note-source note-source-pending" data-note-source aria-label="${t('markdown')}" aria-busy="true"><div class="note-heading">${titleDisplay}${titleEditor}</div></div></div><aside class="note-outline" data-note-outline aria-label="${locale === 'zh' ? '章节位置' : 'Section positions'}"></aside></div>
 			${
 				mobile
 					? `<div class="note-mobile-edit-tools" data-mobile-editor-tools aria-label="${locale === 'zh' ? '编辑工具' : 'Editing tools'}">
-				<button type="button" data-mobile-format="bold" data-marker="**" title="${locale === 'zh' ? '粗体' : 'Bold'}" aria-label="${locale === 'zh' ? '粗体' : 'Bold'}"><i data-lucide="bold"></i></button>
-				<button type="button" data-mobile-format="italic" data-marker="*" title="${locale === 'zh' ? '斜体' : 'Italic'}" aria-label="${locale === 'zh' ? '斜体' : 'Italic'}"><i data-lucide="italic"></i></button>
-				<button type="button" data-mobile-format="code" data-marker="\u0060" title="${locale === 'zh' ? '行内代码' : 'Inline code'}" aria-label="${locale === 'zh' ? '行内代码' : 'Inline code'}"><i data-lucide="code"></i></button>
+				${formatButton('bold', '**', 'bold', locale === 'zh' ? '粗体' : 'Bold')}
+				${formatButton('italic', '*', 'italic', locale === 'zh' ? '斜体' : 'Italic')}
+				${formatButton('code', '\u0060', 'code', locale === 'zh' ? '行内代码' : 'Inline code')}
 				<span class="note-mobile-tool-divider"></span>
-				<button type="button" data-mobile-ai-action="summarize"><i data-lucide="sparkles"></i><span>${locale === 'zh' ? '总结' : 'Summarize'}</span></button>
-				<button type="button" data-mobile-ai-action="polish"><i data-lucide="sparkles"></i><span>${locale === 'zh' ? '润色' : 'Polish'}</span></button>
-				<button type="button" data-mobile-ai-action="rewrite"><i data-lucide="sparkles"></i><span>${locale === 'zh' ? '修改' : 'Edit'}</span></button>
+				${mobileAiButton('summarize', locale === 'zh' ? '总结' : 'Summarize')}
+				${mobileAiButton('polish', locale === 'zh' ? '润色' : 'Polish')}
+				${mobileAiButton('rewrite', locale === 'zh' ? '修改' : 'Edit')}
 			</div>`
 					: ''
 			}

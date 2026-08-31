@@ -56,6 +56,12 @@
 	box-shadow: none;
 }
 
+.note-editor {
+	--note-ai-panel-width: 360px;
+	container-name: note-workspace;
+	container-type: inline-size;
+}
+
 .note-folder-actions {
 	position: absolute;
 	top: 3px;
@@ -232,12 +238,11 @@
 }
 
 .note-editor .note-ai-chat-panel.workspace-rail {
-	--note-ai-panel-width: min(360px, 32vw);
 	position: absolute;
 	top: 0;
 	right: 0;
 	bottom: 0;
-	width: var(--note-ai-panel-width);
+	width: min(var(--note-ai-panel-width), 100%);
 	height: auto;
 	min-height: 0;
 	max-height: none;
@@ -247,7 +252,21 @@
 
 .note-editor.note-ai-sidebar-open > .notes-inner-toolbar,
 .note-editor.note-ai-sidebar-open > form {
-	margin-right: min(360px, 32vw);
+	margin-right: var(--note-ai-panel-width);
+}
+
+/* Preserve the document's readable width: medium workspaces use an overlay rail. */
+@media (min-width: 761px) {
+	@container note-workspace (max-width: 1040px) {
+		.note-editor.note-ai-sidebar-open > .notes-inner-toolbar,
+		.note-editor.note-ai-sidebar-open > form {
+			margin-right: 0;
+		}
+
+		.note-editor .note-ai-chat-panel.workspace-rail {
+			box-shadow: -16px 0 40px rgb(15 15 15 / 0.14);
+		}
+	}
 }
 
 .note-editor > .notes-inner-toolbar,
@@ -2119,10 +2138,6 @@ details.markdown-callout > .markdown-callout-title::marker {
 		display: flex;
 	}
 
-	.notes-mobile-sidebar .notes-search {
-		background: var(--panel-bg);
-	}
-
 	.note-folder-actions,
 	.notes-tree-children .note-card-actions {
 		opacity: 1;
@@ -2201,16 +2216,238 @@ details.markdown-callout > .markdown-callout-title::marker {
 .notes-tree-children .note-card-actions {
 	background: transparent;
 }
-.notes-search {
-	display: block;
-	position: sticky;
-	top: 0;
-	z-index: 3;
-	padding: 4px 6px 8px;
-	background: var(--sidebar-bg);
+.notes-search-trigger.selected,
+.notes-search-trigger[data-search-active='true'] {
+	background: color-mix(in srgb, var(--accent) 13%, transparent);
+	color: var(--accent-text);
 }
 
-.notes-search .input {
+.notes-search-dropdown {
+	position: fixed;
+	z-index: 120;
+	box-sizing: border-box;
+	display: flex;
+	border: 1px solid var(--line);
+	border-radius: var(--overlay-radius);
+	background: var(--elevated-bg);
+	color: var(--ink);
+	box-shadow: var(--overlay-shadow);
+	overflow: hidden;
+	animation: ui-menu-in var(--motion-base) both;
+}
+
+.notes-search-surface {
+	min-width: 0;
+	min-height: 0;
 	width: 100%;
-	height: var(--control-height);
+	display: flex;
+	flex-direction: column;
+	background: var(--elevated-bg);
+}
+
+.notes-search-surface-head {
+	min-height: 42px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 6px 8px 4px 14px;
+}
+
+.notes-search-surface-head strong {
+	font-size: 13px;
+	font-weight: 650;
+}
+
+.notes-search-surface-head .row-action,
+.notes-search-input-row > .row-action {
+	width: var(--compact-icon-control-size);
+	height: var(--compact-icon-control-size);
+	min-width: var(--compact-icon-control-size);
+	min-height: var(--compact-icon-control-size);
+	border-radius: 50%;
+}
+
+.notes-search-input-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 10px 10px;
+	border-bottom: 1px solid var(--line);
+}
+
+.notes-search-field {
+	position: relative;
+	min-width: 0;
+	flex: 1;
+}
+
+.notes-search-field > svg {
+	position: absolute;
+	top: 50%;
+	left: 10px;
+	width: 15px;
+	height: 15px;
+	color: var(--quiet);
+	pointer-events: none;
+	transform: translateY(-50%);
+}
+
+.notes-search-field .input {
+	width: 100%;
+	height: 34px;
+	padding-right: 10px;
+	padding-left: 32px;
+	background: var(--search-bg);
+}
+
+.notes-search-results {
+	min-height: 112px;
+	flex: 1;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 6px;
+	scrollbar-width: thin;
+}
+
+.notes-search-empty {
+	min-height: 104px;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 9px;
+	padding: 18px;
+	color: var(--quiet);
+	font-size: 12px;
+	line-height: 1.45;
+	text-align: center;
+}
+
+.notes-search-empty svg {
+	width: 20px;
+	height: 20px;
+}
+
+.notes-search-result-status {
+	padding: 3px 8px 7px;
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+.notes-search-result-list {
+	display: grid;
+	gap: 2px;
+}
+
+.notes-search-result {
+	width: 100%;
+	min-height: 52px;
+	display: grid;
+	grid-template-columns: 22px minmax(0, 1fr);
+	align-items: start;
+	gap: 8px;
+	padding: 8px;
+	border: 0;
+	border-radius: var(--control-radius);
+	background: transparent;
+	color: var(--ink);
+	text-align: left;
+}
+
+.notes-search-result:hover,
+.notes-search-result:focus-visible {
+	outline: 0;
+	background: var(--hover-bg);
+}
+
+.notes-search-result-icon {
+	display: grid;
+	place-items: center;
+	padding-top: 2px;
+	color: var(--quiet);
+}
+
+.notes-search-result-icon svg {
+	width: 15px;
+	height: 15px;
+}
+
+.notes-search-result-copy {
+	min-width: 0;
+	display: grid;
+	gap: 2px;
+}
+
+.notes-search-result-copy strong,
+.notes-search-result-copy small,
+.notes-search-result-copy > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.notes-search-result-copy strong {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.notes-search-result-copy small {
+	color: var(--accent-text);
+	font-size: 10px;
+}
+
+.notes-search-result-copy > span {
+	color: var(--muted);
+	font-size: 11px;
+}
+
+.notes-search-dialog.ui-modal--medium {
+	width: min(480px, calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 20px));
+	max-height: min(
+		620px,
+		calc(var(--visual-viewport-height, 100dvh) - var(--safe-area-top) - var(--safe-area-bottom) - 20px)
+	);
+	overflow: hidden;
+}
+
+.notes-search-dialog .notes-search-results {
+	min-height: min(300px, 42dvh);
+}
+
+.notes-search-dialog .notes-search-surface {
+	max-height: inherit;
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.notes-search-dialog.ui-modal--medium {
+		width: calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 16px);
+		max-height: calc(var(--visual-viewport-height, 100dvh) - var(--safe-area-top) - var(--safe-area-bottom) - 16px);
+		border-radius: 16px;
+	}
+
+	.notes-search-surface-head {
+		min-height: 52px;
+		padding-left: 16px;
+	}
+
+	.notes-search-surface-head .row-action,
+	.notes-search-input-row > .row-action {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.notes-search-input-row {
+		padding: 4px 10px 12px;
+	}
+
+	.notes-search-field .input {
+		height: 44px;
+	}
+
+	.notes-search-result {
+		min-height: 58px;
+		padding-block: 10px;
+	}
 }

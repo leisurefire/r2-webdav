@@ -1,5 +1,6 @@
 import { onDisconnect } from './lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from './viewport';
+import { createButtonElement } from './elements';
 
 export interface BottomSheetHandle {
 	requestClose: () => void;
@@ -44,9 +45,7 @@ export function mountBottomSheet(
 		if (mobile && history.state?.bottomSheetId === sheetId) history.back();
 		else onClose();
 	};
-	const backdrop = document.createElement('button');
-	backdrop.type = 'button';
-	backdrop.className = 'bottom-sheet-backdrop';
+	const backdrop = createButtonElement({ className: 'bottom-sheet-backdrop' });
 	backdrop.setAttribute(
 		'aria-label',
 		options.closeLabel ?? (document.documentElement.lang.startsWith('zh') ? '关闭' : 'Close'),

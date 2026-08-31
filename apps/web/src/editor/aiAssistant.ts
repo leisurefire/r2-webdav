@@ -17,7 +17,8 @@ import { markdownMarkerCoverage } from './markdownFormatting';
 import { normalizeAiMarkdown, splitAiTitle, splitRewriteSummary } from './aiParsing';
 import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
-import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
+import { createButtonElement } from '../ui/elements';
+import { buttonMarkup, controlButtonMarkup, html, iconButtonMarkup, iconMarkup, textareaMarkup } from '../ui/markup';
 import { COMPACT_MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { createStreamRenderBatch } from './streamRenderBatch';
 import { boundedDocumentContext } from './aiContext';
@@ -174,8 +175,8 @@ export function bindMarkdownAiAssistant(
 				${iconButtonMarkup({ icon: 'x', label: t('关闭', 'Close'), attributes: { 'data-ai-close': true } })}
 			</header>
 			<div class="ai-instruction-row" data-ai-form>
-				<textarea class="ai-instruction" data-ai-instruction rows="1" aria-label="${t('告诉 AI 你想写什么', 'Tell AI what you want')}" placeholder="${t('告诉 AI 你想做什么…', 'Tell AI what to do…')}"></textarea>
-				<button class="ai-send" type="button" aria-label="${t('生成', 'Generate')}" title="${t('生成', 'Generate')}"><i data-lucide="arrow-up"></i></button>
+				${textareaMarkup({ className: 'ai-instruction', attributes: { 'data-ai-instruction': true, rows: 1, 'aria-label': t('告诉 AI 你想写什么', 'Tell AI what you want'), placeholder: t('告诉 AI 你想做什么…', 'Tell AI what to do…') } })}
+				${iconButtonMarkup({ icon: 'arrow-up', label: t('生成', 'Generate'), className: 'ai-send' })}
 			</div>
 			<div class="ai-result" data-ai-result hidden></div>
 			<footer class="ai-panel-actions" data-ai-actions hidden>
@@ -714,17 +715,21 @@ export function bindMarkdownAiAssistant(
 		}
 		toolbar = document.createElement('div');
 		toolbar.className = 'ai-selection-menu';
-		const formatButtons = FORMAT_BUTTONS.map(
-			(button) =>
-				`<button type="button" data-format="${button.id}" data-marker="${button.marker}" title="${t(button.zh, button.en)}" aria-label="${t(button.zh, button.en)}" aria-pressed="false"><i data-lucide="${button.icon}"></i></button>`,
+		const formatButtons = FORMAT_BUTTONS.map((button) =>
+			controlButtonMarkup({
+				content: iconMarkup(button.icon),
+				title: t(button.zh, button.en),
+				label: t(button.zh, button.en),
+				attributes: { 'data-format': button.id, 'data-marker': button.marker, 'aria-pressed': false },
+			}),
 		).join('');
 		toolbar.innerHTML = `
 			${formatButtons}
 			<span class="ai-menu-divider"></span>
 			<span class="ai-menu-badge"><i data-lucide="sparkles"></i></span>
-			<button type="button" data-action="summarize">${t('总结', 'Summarize')}</button>
-			<button type="button" data-action="polish" aria-haspopup="menu" aria-expanded="false">${t('润色', 'Polish')}</button>
-			<button type="button" data-action="rewrite">${t('修改', 'Edit')}</button>`;
+			${controlButtonMarkup({ content: t('总结', 'Summarize'), attributes: { 'data-action': 'summarize' } })}
+			${controlButtonMarkup({ content: t('润色', 'Polish'), attributes: { 'data-action': 'polish', 'aria-haspopup': 'menu', 'aria-expanded': false } })}
+			${controlButtonMarkup({ content: t('修改', 'Edit'), attributes: { 'data-action': 'rewrite' } })}`;
 		if (coords) {
 			toolbar.style.left = `${Math.max(8, Math.min(coords.left, innerWidth - 340))}px`;
 			toolbar.style.top = `${Math.max(8, coords.top - 48)}px`;
@@ -774,10 +779,20 @@ export function bindMarkdownAiAssistant(
 					const rect = button.getBoundingClientRect();
 					menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - 140))}px`;
 					menu.style.top = `${Math.min(innerHeight - 140, rect.bottom + 6)}px`;
-					menu.innerHTML = `
-						<button type="button" role="menuitem" data-polish="formal">${t('正式', 'Formal')}</button>
-						<button type="button" role="menuitem" data-polish="concise">${t('简洁', 'Concise')}</button>
-						<button type="button" role="menuitem" data-polish="witty">${t('风趣', 'Witty')}</button>`;
+					menu.innerHTML = [
+						controlButtonMarkup({
+							content: t('正式', 'Formal'),
+							attributes: { role: 'menuitem', 'data-polish': 'formal' },
+						}),
+						controlButtonMarkup({
+							content: t('简洁', 'Concise'),
+							attributes: { role: 'menuitem', 'data-polish': 'concise' },
+						}),
+						controlButtonMarkup({
+							content: t('风趣', 'Witty'),
+							attributes: { role: 'menuitem', 'data-polish': 'witty' },
+						}),
+					].join('');
 					document.body.append(menu);
 					const selection = trackedSelection;
 					menu.querySelectorAll<HTMLButtonElement>('[data-polish]').forEach((item) => {
@@ -840,10 +855,8 @@ export function bindMarkdownAiAssistant(
 	window.addEventListener('scroll', removeToolbar, { capture: true, passive: true });
 
 	// Empty-document prompt: placeholder text plus a space shortcut that opens the AI panel.
-	const emptyPrompt = document.createElement('button');
-	emptyPrompt.type = 'button';
-	emptyPrompt.className = 'ai-empty-prompt';
-	emptyPrompt.innerHTML = `<i data-lucide="sparkles"></i><span>${t('开始创作', 'Start writing')}</span><span class="ai-empty-shortcut">${t('，或按空格键唤起 AI 输入框', ', or press Space to ask AI')}</span>`;
+	const emptyPrompt = createButtonElement({ className: 'ai-empty-prompt' });
+	emptyPrompt.innerHTML = `${iconMarkup('sparkles')}<span>${t('开始创作', 'Start writing')}</span><span class="ai-empty-shortcut">${t('，或按空格键唤起 AI 输入框', ', or press Space to ask AI')}</span>`;
 	host.append(emptyPrompt);
 	paintIcons(emptyPrompt);
 	syncEmptyPrompt = () => emptyPrompt.classList.toggle('visible', view.state.doc.length === 0 && !panel);

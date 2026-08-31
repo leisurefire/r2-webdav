@@ -16,3 +16,84 @@
 	outline: 2px solid var(--calendar-accent);
 	outline-offset: -2px;
 }
+
+/*
+ * The calendar needs a readable grid before it needs a permanently docked
+ * assistant. Wide workspaces reserve a rail; medium workspaces keep the rail
+ * as a drawer and give the toolbar a second row instead of crushing its title.
+ */
+@media (min-width: 761px) {
+	@container calendar-workspace (max-width: 1080px) {
+		.calendar-ai-sidebar-open > .calendar-toolbar,
+		.calendar-ai-sidebar-open > .calendar-workbench {
+			margin-right: 0;
+		}
+
+		.calendar-ai-panel.note-ai-chat-panel.workspace-rail {
+			z-index: 92;
+			box-shadow: -16px 0 40px rgb(15 15 15 / 0.14);
+		}
+	}
+
+	@container calendar-workspace (max-width: 980px) {
+		.calendar-app .calendar-toolbar {
+			min-height: 112px;
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: minmax(38px, auto) 36px;
+			align-content: center;
+			gap: 6px;
+			padding-block: 10px;
+		}
+
+		.calendar-heading {
+			min-width: 0;
+			grid-column: 1;
+			grid-row: 1;
+			align-self: center;
+		}
+
+		.calendar-heading > div,
+		.calendar-heading > small {
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.calendar-app .calendar-toolbar h2 {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.calendar-toolbar-spacer {
+			display: none;
+		}
+
+		.calendar-toolbar-actions {
+			width: 100%;
+			min-width: 0;
+			grid-column: 1;
+			grid-row: 2;
+			align-self: center;
+			gap: 6px;
+		}
+
+		.calendar-view-switch {
+			min-width: 220px;
+			flex: 1 1 320px;
+		}
+	}
+
+	@container calendar-workspace (max-width: 700px) {
+		.calendar-toolbar .sync-status,
+		.calendar-toolbar #cal-today {
+			display: none;
+		}
+
+		.calendar-view-switch {
+			min-width: 190px;
+		}
+	}
+}

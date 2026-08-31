@@ -18,14 +18,17 @@ import {
 	actionMenuMarkup,
 	buttonMarkup,
 	collapseTreeBranch,
+	controlButtonMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	expandTreeBranch,
 	iconButtonMarkup,
 	iconToolbarMarkup,
+	inputMarkup,
 	menuItemMarkup,
 	openTextDialog,
 	showTreePathHighlight,
+	textareaMarkup,
 	treeLeadingMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
@@ -86,13 +89,21 @@ export function breadcrumbMarkup(path: string): string {
 	const parts = path ? path.split('/') : [];
 	let built = '';
 	const crumbs = [
-		`<button type="button" class="crumb ${parts.length ? '' : 'current'}" data-path=""${parts.length ? '' : ' aria-current="page"'}>${locale === 'zh' ? '我的文件' : 'My files'}</button>`,
+		controlButtonMarkup({
+			content: locale === 'zh' ? '我的文件' : 'My files',
+			className: `crumb ${parts.length ? '' : 'current'}`,
+			attributes: { 'data-path': '', 'aria-current': parts.length ? undefined : 'page' },
+		}),
 	];
 	parts.forEach((part, index) => {
 		built = built ? `${built}/${part}` : part;
 		crumbs.push('<span class="crumb-separator" aria-hidden="true">/</span>');
 		crumbs.push(
-			`<button type="button" class="crumb ${index === parts.length - 1 ? 'current' : ''}" data-path="${html(built)}"${index === parts.length - 1 ? ' aria-current="page"' : ''}>${html(part)}</button>`,
+			controlButtonMarkup({
+				content: html(part),
+				className: `crumb ${index === parts.length - 1 ? 'current' : ''}`,
+				attributes: { 'data-path': built, 'aria-current': index === parts.length - 1 ? 'page' : undefined },
+			}),
 		);
 	});
 	return crumbs.join('');
@@ -143,7 +154,12 @@ export function fileSidebarMarkup(): string {
 		const expanded = fileExpandedPaths.has(path);
 		const children = expanded ? childFolders(path) : [];
 		const loading = fileTreeLoadingPaths.has(path);
-		return `<div class="file-tree-node note-tree-node note-folder-card ${path === currentPath ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}"><button type="button" class="collection-tree-row" data-file-tree-path="${html(path)}">${treeLeadingMarkup(path === '' ? 'database' : expanded ? 'folder-open' : 'folder', expanded, loading)}<span>${html(name)}</span></button>${expanded && children.length ? `<div class="notes-tree-children">${children.map((child) => renderFolder(child.path, child.name, depth + 1)).join('')}</div>` : ''}</div>`;
+		const row = controlButtonMarkup({
+			content: `${treeLeadingMarkup(path === '' ? 'database' : expanded ? 'folder-open' : 'folder', expanded, loading)}<span>${html(name)}</span>`,
+			className: 'collection-tree-row',
+			attributes: { 'data-file-tree-path': path },
+		});
+		return `<div class="file-tree-node note-tree-node note-folder-card ${path === currentPath ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}">${row}${expanded && children.length ? `<div class="notes-tree-children">${children.map((child) => renderFolder(child.path, child.name, depth + 1)).join('')}</div>` : ''}</div>`;
 	};
 	return workspaceSidebarMarkup({
 		label: locale === 'zh' ? '存储库结构' : 'Storage structure',
@@ -463,7 +479,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					/* Keep invalid JSON editable. */
 				}
 			}
-			body.innerHTML = `<div class="file-text-editor"><textarea class="file-text-source" spellcheck="false" aria-label="${html(entry.name)}">${html(value)}</textarea><div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: locale === 'zh' ? '手动保存' : 'Save manually', icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
+			body.innerHTML = `<div class="file-text-editor">${textareaMarkup({ className: 'file-text-source', value, attributes: { spellcheck: 'false', 'aria-label': entry.name } })}<div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: locale === 'zh' ? '手动保存' : 'Save manually', icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
 			const source = body.querySelector<HTMLTextAreaElement>('.file-text-source')!;
 			let savedValue = source.value;
 			source.addEventListener('input', () => {
@@ -639,7 +655,7 @@ export function paintFiles(listing: FileListing): void {
 				}),
 			].join('');
 			return `<article class="file-card">
-				<button type="button" class="file-card-open" data-open="${html(entry.path)}" data-type="${entry.type}"><span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span></button>
+				${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span>`, className: 'file-card-open', attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 				${actionMenuMarkup({
 					label: locale === 'zh' ? '更多操作' : 'More actions',
 					items,
@@ -651,7 +667,7 @@ export function paintFiles(listing: FileListing): void {
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
 	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
 			${mobileTools}
-			<input type="file" id="file-input" hidden multiple>
+			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
 		<div class="file-browser-body">${rows ? `<div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
 	const context = sidebarContext();

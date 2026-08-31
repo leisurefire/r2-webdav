@@ -13,7 +13,18 @@ import { confirmAction, errorMessage, html, loadingMarkup, navigate, refreshIcon
 import { locale, setLocale, t, type Locale, type MessageKey } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
-import { buttonMarkup, emptyStateMarkup, errorBannerMarkup, formFieldMarkup, iconButtonMarkup } from '../ui/markup';
+import {
+	buttonMarkup,
+	controlButtonMarkup,
+	emptyStateMarkup,
+	errorBannerMarkup,
+	formFieldMarkup,
+	iconButtonMarkup,
+	iconMarkup,
+	inputMarkup,
+	optionMarkup,
+	selectMarkup,
+} from '../ui/markup';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
 
@@ -48,11 +59,21 @@ function aiModelField(action: (typeof aiActions)[number], models: string[]): str
 		label: actionLabel,
 		controlId: `ai-model-${action.id}`,
 		className: 'settings-model-field',
-		control: `<select class="input" id="ai-model-${action.id}" data-ai-model-select="${action.id}">
-			${models.map((model) => `<option value="${html(model)}" ${model === current ? 'selected' : ''}>${html(model)}</option>`).join('')}
-			<option value="__custom__" ${known ? '' : 'selected'}>${label('自定义模型 ID…', 'Custom model ID…')}</option>
-		</select>
-		<input class="input settings-custom-model" data-ai-model-custom="${action.id}" value="${known ? '' : html(current)}" placeholder="${label('输入模型 ID', 'Enter model ID')}" autocomplete="off" spellcheck="false" ${known ? 'hidden' : ''}>`,
+		control: `${selectMarkup({
+			className: 'input',
+			attributes: { id: `ai-model-${action.id}`, 'data-ai-model-select': action.id },
+			options: `${models.map((model) => optionMarkup({ value: model, label: model, selected: model === current })).join('')}${optionMarkup({ value: '__custom__', label: label('自定义模型 ID…', 'Custom model ID…'), selected: !known })}`,
+		})}${inputMarkup({
+			className: 'input settings-custom-model',
+			value: known ? '' : current,
+			attributes: {
+				'data-ai-model-custom': action.id,
+				placeholder: label('输入模型 ID', 'Enter model ID'),
+				autocomplete: 'off',
+				spellcheck: 'false',
+				hidden: known,
+			},
+		})}`,
 	});
 }
 
@@ -76,20 +97,52 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 	const dialog = createModalDialog('large', 'settings-dialog');
 	dialog.id = 'settings-dialog';
 	dialog.setAttribute('aria-labelledby', `settings-modal-title-${initialTab}`);
+	const settingsTabs = tabs
+		.map((tab) =>
+			controlButtonMarkup({
+				content: `${iconMarkup(tab.icon)}<span>${label(tab.zh, tab.en)}</span>`,
+				className: tab.id === initialTab ? 'active' : undefined,
+				attributes: {
+					role: 'tab',
+					id: `settings-tab-${tab.id}`,
+					'aria-controls': `settings-panel-${tab.id}`,
+					'aria-selected': tab.id === initialTab,
+					tabindex: tab.id === initialTab ? 0 : -1,
+					'data-settings-tab': tab.id,
+				},
+			}),
+		)
+		.join('');
+	const languageOptions = [
+		optionMarkup({ value: 'en', label: t('english'), selected: locale === 'en' }),
+		optionMarkup({ value: 'zh', label: t('chinese'), selected: locale === 'zh' }),
+	].join('');
+	const weekOptions = [
+		optionMarkup({
+			value: 'monday',
+			label: label('周一开始 · 周日结束', 'Monday – Sunday'),
+			selected: calendarWeekStart === 'monday',
+		}),
+		optionMarkup({
+			value: 'sunday',
+			label: label('周日开始 · 周六结束', 'Sunday – Saturday'),
+			selected: calendarWeekStart === 'sunday',
+		}),
+	].join('');
 	dialog.innerHTML = `<div class="settings-modal-shell">
 		${iconButtonMarkup({ icon: 'x', label: label('关闭', 'Close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
-			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${tabs.map((tab) => `<button type="button" role="tab" id="settings-tab-${tab.id}" aria-controls="settings-panel-${tab.id}" aria-selected="${tab.id === initialTab}" tabindex="${tab.id === initialTab ? '0' : '-1'}" data-settings-tab="${tab.id}" class="${tab.id === initialTab ? 'active' : ''}"><i data-lucide="${tab.icon}"></i><span>${label(tab.zh, tab.en)}</span></button>`).join('')}</nav></aside>
+			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
 			<div class="settings-panels">
 		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${label('用于第三方客户端连接 TrueSpace。', 'Use these endpoints to connect third-party clients.')}</p></header>
-					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row"><input class="input" id="settings-webdav-url" readonly value="${html(davOrigin)}/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
-					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row"><input class="input" id="settings-caldav-url" readonly value="${html(davOrigin)}/caldav/">${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
+					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/`, attributes: { id: 'settings-webdav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
+					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/caldav/`, attributes: { id: 'settings-caldav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
 				</section>
-				<section role="tabpanel" id="settings-panel-language" aria-labelledby="settings-tab-language" data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: `<select class="input" id="language-select"><option value="en" ${locale === 'en' ? 'selected' : ''}>${t('english')}</option><option value="zh" ${locale === 'zh' ? 'selected' : ''}>${t('chinese')}</option></select>` })}</section>
+				<section role="tabpanel" id="settings-panel-language" aria-labelledby="settings-tab-language" data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: selectMarkup({ options: languageOptions, className: 'input', attributes: { id: 'language-select' } }) })}</section>
 				<section role="tabpanel" id="settings-panel-calendar" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
-					${formFieldMarkup({ label: label('一周的起始与结束', 'Start and end of week'), controlId: 'calendar-week-start', control: `<select class="input" id="calendar-week-start"><option value="monday" ${calendarWeekStart === 'monday' ? 'selected' : ''}>${label('周一开始 · 周日结束', 'Monday – Sunday')}</option><option value="sunday" ${calendarWeekStart === 'sunday' ? 'selected' : ''}>${label('周日开始 · 周六结束', 'Sunday – Saturday')}</option></select>`, description: label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.') })}
-					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span><i data-lucide="moon-star"></i><span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span><input type="checkbox" id="calendar-lunar-setting" ${calendarLunar ? 'checked' : ''}></label></div>
-					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span><i data-lucide="flag"></i><span><strong>${label(`${CHINA_HOLIDAY_YEARS.join('、')} 年中国节假日`, `China public holidays ${CHINA_HOLIDAY_YEARS.join(', ')}`)}</strong><small>${label('仅在已校验年份中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays for verified years only.')}</small></span></span><input type="checkbox" id="calendar-china-holidays-setting" ${calendarChinaHolidays ? 'checked' : ''}></label></div>
+					${formFieldMarkup({ label: label('一周的起始与结束', 'Start and end of week'), controlId: 'calendar-week-start', control: selectMarkup({ options: weekOptions, className: 'input', attributes: { id: 'calendar-week-start' } }), description: label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.') })}
+					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span>${iconMarkup('moon-star')}<span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-setting', checked: calendarLunar } })}</label></div>
+					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span>${iconMarkup('flag')}<span><strong>${label(`${CHINA_HOLIDAY_YEARS.join('、')} 年中国节假日`, `China public holidays ${CHINA_HOLIDAY_YEARS.join(', ')}`)}</strong><small>${label('仅在已校验年份中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays for verified years only.')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-china-holidays-setting', checked: calendarChinaHolidays } })}</label></div>
 				</section>
 				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
 					<p class="muted" data-ai-privacy-notice>${label('Notes/Calendar AI 会把你提交的选区和上下文发送到固定的第三方上游 newapi.127631.xyz。部署者应评估内容隐私以及 API_KEY 暴露与滥用风险。', 'Notes/Calendar AI sends the selection and context you submit to the fixed third-party upstream newapi.127631.xyz. Deployers should assess content privacy and API_KEY exposure or abuse risks.')}</p>

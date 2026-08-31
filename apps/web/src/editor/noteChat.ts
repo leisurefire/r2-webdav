@@ -15,8 +15,18 @@ import {
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { createModalDialog, openConfirmDialog, openTextInputDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
+import { createButtonElement } from '../ui/elements';
 import { onDisconnect } from '../ui/lifecycle';
-import { buttonMarkup, html, iconButtonMarkup } from '../ui/markup';
+import {
+	buttonMarkup,
+	controlButtonMarkup,
+	html,
+	iconButtonMarkup,
+	iconMarkup,
+	optionMarkup,
+	selectMarkup,
+	textareaMarkup,
+} from '../ui/markup';
 import {
 	applyChatEditPatches,
 	canSafelyRevert,
@@ -238,13 +248,18 @@ export function bindNoteContextChat(
 		const contextLabel = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
 		const contextKey = `${selection.from}:${selection.to}:${documentLength}:${contextText.slice(0, 80)}`;
 		chatRange = hasSelection ? { from: selection.from, to: selection.to } : { from: 0, to: documentLength };
+		const quickAction = (prompt: string, mode: 'ask' | 'edit', label: string) =>
+			controlButtonMarkup({
+				content: `${iconMarkup('sparkles')}<span>${label}</span>`,
+				attributes: { 'data-chat-quick': prompt, 'data-chat-quick-mode': mode },
+			});
 		const welcomeHtml = () => `<section class="note-ai-chat-welcome">
 			<span class="note-ai-welcome-mark"><i data-lucide="sparkles"></i></span>
 			<h2>${t('听候差遣', 'At your service')}</h2>
 			<div class="note-ai-quick-actions">
-				<button type="button" data-chat-quick="${t('请总结当前便签，提炼核心内容、关键信息和待办事项。', 'Summarize this note, extracting its main ideas, key information, and action items.')}" data-chat-quick-mode="ask"><i data-lucide="sparkles"></i><span>${t('总结便签', 'Summarize note')}</span></button>
-				<button type="button" data-chat-quick="${t('请沿着当前便签的行文脉络继续创作，保持现有语气、结构与 Markdown 格式。', 'Continue writing from the current note while preserving its tone, structure, and Markdown formatting.')}" data-chat-quick-mode="edit"><i data-lucide="sparkles"></i><span>${t('继续创作', 'Continue writing')}</span></button>
-				<button type="button" data-chat-quick="${t('请分析当前文本的语法、用词和句式，修正发现的问题；不要改动没有问题的内容，并保持 Markdown 结构。', 'Analyze the text for grammar, wording, and sentence structure. Correct only the issues you find and preserve the Markdown structure.')}" data-chat-quick-mode="edit"><i data-lucide="sparkles"></i><span>${t('语法分析', 'Grammar analysis')}</span></button>
+				${quickAction(t('请总结当前便签，提炼核心内容、关键信息和待办事项。', 'Summarize this note, extracting its main ideas, key information, and action items.'), 'ask', t('总结便签', 'Summarize note'))}
+				${quickAction(t('请沿着当前便签的行文脉络继续创作，保持现有语气、结构与 Markdown 格式。', 'Continue writing from the current note while preserving its tone, structure, and Markdown formatting.'), 'edit', t('继续创作', 'Continue writing'))}
+				${quickAction(t('请分析当前文本的语法、用词和句式，修正发现的问题；不要改动没有问题的内容，并保持 Markdown 结构。', 'Analyze the text for grammar, wording, and sentence structure. Correct only the issues you find and preserve the Markdown structure.'), 'edit', t('语法分析', 'Grammar analysis'))}
 			</div>
 		</section>`;
 		let sessions: NoteChatSession[] = [];
@@ -274,7 +289,7 @@ export function bindNoteContextChat(
 		panel.className = 'note-ai-chat-panel workspace-rail workspace-rail-right';
 		panel.setAttribute('aria-label', t('AI 对话', 'AI conversation'));
 		panel.innerHTML = `<header class="note-ai-chat-head workspace-rail-head">
-			<select data-chat-history title="${t('历史对话', 'Chat history')}" aria-label="${t('历史对话', 'Chat history')}"></select>
+			${selectMarkup({ attributes: { 'data-chat-history': true, title: t('历史对话', 'Chat history'), 'aria-label': t('历史对话', 'Chat history') } })}
 			<span class="toolbar-spacer"></span>
 			${iconButtonMarkup({ icon: 'message-circle-plus', label: t('新建对话', 'New chat'), attributes: { 'data-chat-new': true } })}
 			${iconButtonMarkup({ icon: 'x', label: t('关闭 AI', 'Close AI'), attributes: { 'data-chat-close': true } })}
@@ -282,8 +297,8 @@ export function bindNoteContextChat(
 		<div class="note-ai-chat-messages" data-chat-messages data-bottom-sheet-scroll>${welcomeHtml()}</div>
 		<div class="note-ai-chat-composer">
 			<div class="note-ai-context-chip"><i data-lucide="${hasSelection ? 'text-select' : 'file-text'}"></i><span>${html(contextLabel)}</span></div>
-			<div class="note-ai-chat-input-row"><textarea rows="1" data-chat-input placeholder="${t('使用 AI 处理当前内容…', 'Ask AI about this content…')}" aria-label="${t('向 AI 提问', 'Ask AI')}"></textarea></div>
-			<div class="note-ai-chat-footer">${iconButtonMarkup({ icon: 'sliders-horizontal', label: t('编辑或询问', 'Edit or ask'), attributes: { 'data-chat-settings': true } })}<select class="note-ai-mode" data-chat-mode aria-label="${t('AI 模式', 'AI mode')}"><option value="edit">${t('编辑', 'Edit')}</option><option value="ask">${t('询问', 'Ask')}</option></select><span class="toolbar-spacer"></span><select class="note-ai-model" data-chat-model aria-label="${t('选择模型', 'Choose model')}"></select><button type="button" class="ai-send" data-chat-send title="${t('提交', 'Submit')}" aria-label="${t('提交', 'Submit')}"><i data-lucide="arrow-up"></i></button></div>
+			<div class="note-ai-chat-input-row">${textareaMarkup({ attributes: { rows: 1, 'data-chat-input': true, placeholder: t('使用 AI 处理当前内容…', 'Ask AI about this content…'), 'aria-label': t('向 AI 提问', 'Ask AI') } })}</div>
+			<div class="note-ai-chat-footer">${iconButtonMarkup({ icon: 'sliders-horizontal', label: t('编辑或询问', 'Edit or ask'), attributes: { 'data-chat-settings': true } })}${selectMarkup({ className: 'note-ai-mode', attributes: { 'data-chat-mode': true, 'aria-label': t('AI 模式', 'AI mode') }, options: `${optionMarkup({ value: 'edit', label: t('编辑', 'Edit') })}${optionMarkup({ value: 'ask', label: t('询问', 'Ask') })}` })}<span class="toolbar-spacer"></span>${selectMarkup({ className: 'note-ai-model', attributes: { 'data-chat-model': true, 'aria-label': t('选择模型', 'Choose model') } })}${iconButtonMarkup({ icon: 'arrow-up', label: t('提交', 'Submit'), className: 'ai-send', attributes: { 'data-chat-send': true } })}</div>
 		</div>`;
 		compose.querySelector(`[data-chat-review="${reviewBarId}"]`)?.remove();
 		root.append(panel);
@@ -302,7 +317,7 @@ export function bindNoteContextChat(
 			send.disabled = false;
 			send.title = generating ? t('停止生成', 'Stop generating') : t('提交', 'Submit');
 			send.setAttribute('aria-label', send.title);
-			send.innerHTML = `<i data-lucide="${generating ? 'square' : 'arrow-up'}"></i>`;
+			send.innerHTML = iconMarkup(generating ? 'square' : 'arrow-up');
 			paintIcons(send);
 		};
 		modeSelect.value = chatMode;
@@ -372,9 +387,7 @@ export function bindNoteContextChat(
 			for (const citation of citations) {
 				const excerpt = citationExcerptFromContext(snapshot.context, snapshot.startLine, citation);
 				if (!excerpt) continue;
-				const button = document.createElement('button');
-				button.type = 'button';
-				button.className = 'note-ai-citation';
+				const button = createButtonElement({ className: 'note-ai-citation' });
 				button.innerHTML = `<span><i data-lucide="quote"></i>${t('引用', 'Source')} ${citation.index} · ${t('第', 'Lines ')}${citation.startLine}${citation.endLine === citation.startLine ? '' : `-${citation.endLine}`}${zh ? ' 行' : ''}</span><blockquote></blockquote>`;
 				button.querySelector('blockquote')!.textContent = excerpt;
 				button.addEventListener('click', () => jumpToCitation(citation));
@@ -409,9 +422,7 @@ export function bindNoteContextChat(
 					jumpToCitation(citation);
 				});
 			});
-			const trigger = document.createElement('button');
-			trigger.type = 'button';
-			trigger.className = 'note-ai-citations-trigger';
+			const trigger = createButtonElement({ className: 'note-ai-citations-trigger' });
 			trigger.innerHTML = `<i data-lucide="quote"></i><span>${t('查看引用', 'View sources')} · ${parsed.citations.length}</span>`;
 			trigger.addEventListener('click', () => openCitations(parsed.citations, snapshot));
 			node.append(trigger);
@@ -427,9 +438,7 @@ export function bindNoteContextChat(
 				node.append(status);
 				return;
 			}
-			const button = document.createElement('button');
-			button.type = 'button';
-			button.className = 'note-ai-change-revert';
+			const button = createButtonElement({ className: 'note-ai-change-revert' });
 			button.innerHTML = `<i data-lucide="rotate-ccw"></i><span>${t('撤销更改', 'Revert change')}</span>`;
 			button.title = t('撤销最近一条更改', 'Revert the latest change');
 			button.addEventListener('click', () => {

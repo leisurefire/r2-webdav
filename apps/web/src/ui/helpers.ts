@@ -1,5 +1,13 @@
 import type { NoteFolder } from '@r2-webdav/shared-types';
-import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html, markupAttributes } from './markup';
+import {
+	buttonMarkup,
+	dialogActionsMarkup,
+	formFieldMarkup,
+	html,
+	markupAttributes,
+	optionMarkup,
+	selectMarkup,
+} from './markup';
 import { buildNoteFolderTree, flattenNoteFolderTree, noteFolderPath } from '../notes/folderTree';
 import { locale } from '../i18n';
 import { enhanceSelect } from './dropdown';
@@ -9,15 +17,21 @@ export {
 	actionMenuMarkup,
 	assistantActionButtonMarkup,
 	buttonMarkup,
+	controlButtonMarkup,
 	dialogActionsMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	formFieldMarkup,
 	iconButtonMarkup,
+	iconMarkup,
 	iconToolbarMarkup,
+	inputMarkup,
 	menuItemMarkup,
+	optionMarkup,
+	selectMarkup,
 	segmentControlMarkup,
 	syncStatusMarkup,
+	textareaMarkup,
 } from './markup';
 
 export function openTextDialog(title: string, label: string, initial = ''): Promise<string | null> {
@@ -39,14 +53,14 @@ export function openFolderDialog(
 	return new Promise((resolve) => {
 		const rootLabel = locale === 'zh' ? '根目录' : 'Root';
 		const options = [
-			`<option value="" ${currentId === null ? 'selected' : ''}>${rootLabel}</option>`,
+			optionMarkup({ value: '', label: rootLabel, selected: currentId === null }),
 			...flattenNoteFolderTree(buildNoteFolderTree(folders))
 				.filter(({ folder }) => !excluded.has(folder.id))
 				.map(({ folder }) => {
 					const label = noteFolderPath(folders, folder.id)
 						.map((item) => item.name)
 						.join(' / ');
-					return `<option value="${html(folder.id)}" ${folder.id === currentId ? 'selected' : ''}>${html(label)}</option>`;
+					return optionMarkup({ value: folder.id, label, selected: folder.id === currentId });
 				}),
 		].join('');
 		const dialog = createModalDialog('small', 'folder-dialog');
@@ -55,7 +69,7 @@ export function openFolderDialog(
 			{
 				label: locale === 'zh' ? '目标目录' : 'Destination',
 				controlId: 'dialog-folder',
-				control: `<select class="input" id="dialog-folder">${options}</select>`,
+				control: selectMarkup({ className: 'input', options, attributes: { id: 'dialog-folder' } }),
 			},
 		)}${dialogActionsMarkup([
 			buttonMarkup({

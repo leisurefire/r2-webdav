@@ -1,12 +1,24 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
-import { closeActionMenus, confirmAction, errorMessage, html, loadingMarkup, pageFromPath, toast } from '../shell';
+import {
+	closeActionMenus,
+	confirmAction,
+	errorMessage,
+	html,
+	loadingMarkup,
+	pageFromPath,
+	refreshIcons,
+	toast,
+} from '../shell';
 import { locale, t } from '../i18n';
 import {
 	actionMenuMarkup,
 	collapseTreeBranch,
+	controlButtonMarkup,
 	expandTreeBranch,
 	iconButtonMarkup,
+	iconMarkup,
+	inputMarkup,
 	menuItemMarkup,
 	openFolderDialog,
 	openTextDialog,
@@ -14,6 +26,9 @@ import {
 	treeLeadingMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
+import { createModalDialog, showModalDialog } from '../ui/dialogs';
+import { onDisconnect } from '../ui/lifecycle';
+import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { trackNoteNetworkOp } from './commits';
 import {
 	buildNoteFolderTree,
@@ -82,16 +97,248 @@ import { cacheNotes, invalidateNoteCaches } from './cache';
 let noteSearchQuery = '';
 const noteFolderActionsInFlight = new Set<string>();
 
-function applyNoteSearch(root: ParentNode = document): void {
+const NOTE_SEARCH_RESULT_LIMIT = 40;
+
+interface ActiveNoteSearch {
+	trigger: HTMLButtonElement;
+	close: (restoreFocus?: boolean) => void;
+}
+
+let activeNoteSearch: ActiveNoteSearch | null = null;
+
+function searchableNotes(data: NotePage): Note[] {
+	const byId = new Map<string, Note>();
+	for (const note of notesData?.items ?? data.items) byId.set(note.id, note);
+	for (const note of archivedNotesData?.items ?? []) byId.set(note.id, note);
+	return [...byId.values()];
+}
+
+function matchingNotes(data: NotePage): Note[] {
 	const query = noteSearchQuery.trim().toLocaleLowerCase();
-	const notesById = new Map<string, Note>();
-	for (const note of notesData?.items ?? []) notesById.set(note.id, note);
-	for (const note of archivedNotesData?.items ?? []) notesById.set(note.id, note);
-	root.querySelectorAll<HTMLElement>('[data-note-card-id]').forEach((card) => {
-		const id = card.dataset.noteCardId;
-		const note = id ? notesById.get(id) : undefined;
-		card.hidden = Boolean(query && note && !`${note.title}\n${note.content}`.toLocaleLowerCase().includes(query));
+	if (!query) return [];
+	return searchableNotes(data).filter((note) => `${note.title}\n${note.content}`.toLocaleLowerCase().includes(query));
+}
+
+function noteSearchResultsMarkup(data: NotePage): string {
+	const query = noteSearchQuery.trim();
+	if (!query) {
+		return `<div class="notes-search-empty">${iconMarkup('search')}<span>${locale === 'zh' ? '输入关键词搜索便签标题和已加载的正文' : 'Search note titles and loaded content'}</span></div>`;
+	}
+	const matches = matchingNotes(data);
+	if (!matches.length) {
+		return `<div class="notes-search-empty">${iconMarkup('file-question')}<span>${locale === 'zh' ? '没有找到匹配的便签' : 'No matching notes'}</span></div>`;
+	}
+	const visible = matches.slice(0, NOTE_SEARCH_RESULT_LIMIT);
+	const resultLabel =
+		locale === 'zh'
+			? `找到 ${matches.length} 个便签${matches.length > visible.length ? `，显示前 ${visible.length} 个` : ''}`
+			: `${matches.length} note${matches.length === 1 ? '' : 's'} found${matches.length > visible.length ? `, showing the first ${visible.length}` : ''}`;
+	const rows = visible
+		.map((note) => {
+			const folderPath = noteFolderPath(noteFolders, note.folderId)
+				.map((folder) => folder.name)
+				.join(' / ');
+			const location = note.archived ? t('archived') : folderPath || (locale === 'zh' ? '根目录' : 'Root');
+			const excerpt = note.content.replace(/\s+/g, ' ').trim().slice(0, 96);
+			return controlButtonMarkup({
+				content: `<span class="notes-search-result-icon">${iconMarkup(note.archived ? 'archive' : note.pinned ? 'pin' : 'file-text')}</span><span class="notes-search-result-copy"><strong>${html(note.title || (locale === 'zh' ? '无标题便签' : 'Untitled note'))}</strong><small>${html(location)}</small>${excerpt ? `<span>${html(excerpt)}</span>` : ''}</span>`,
+				className: 'notes-search-result',
+				attributes: { 'data-notes-search-result': note.id },
+			});
+		})
+		.join('');
+	return `<div class="notes-search-result-status">${html(resultLabel)}</div><div class="notes-search-result-list" role="list">${rows}</div>`;
+}
+
+function noteSearchSurfaceMarkup(data: NotePage): string {
+	const searchLabel = locale === 'zh' ? '搜索便签' : 'Search notes';
+	const clearLabel = locale === 'zh' ? '清除搜索' : 'Clear search';
+	const closeLabel = locale === 'zh' ? '关闭搜索' : 'Close search';
+	return `<section class="notes-search-surface" aria-label="${searchLabel}">
+		<header class="notes-search-surface-head"><strong>${searchLabel}</strong>${iconButtonMarkup({ icon: 'x', label: closeLabel, attributes: { 'data-notes-search-close': true } })}</header>
+		<div class="notes-search-input-row"><label class="notes-search-field"><span class="visually-hidden">${searchLabel}</span>${iconMarkup('search')}${inputMarkup({ type: 'search', className: 'input', value: noteSearchQuery, attributes: { 'data-notes-search': true, placeholder: locale === 'zh' ? '搜索便签…' : 'Search notes…', autocomplete: 'off', spellcheck: 'false' } })}</label>${iconButtonMarkup({ icon: 'x-circle', label: clearLabel, className: 'row-action notes-search-clear', attributes: { 'data-notes-search-clear': true, hidden: !noteSearchQuery } })}</div>
+		<div class="notes-search-results" data-notes-search-results aria-live="polite">${noteSearchResultsMarkup(data)}</div>
+	</section>`;
+}
+
+function syncNoteSearchUi(data: NotePage): void {
+	document.querySelectorAll<HTMLInputElement>('[data-notes-search]').forEach((input) => {
+		if (input.value !== noteSearchQuery) input.value = noteSearchQuery;
 	});
+	document.querySelectorAll<HTMLButtonElement>('[data-notes-search-toggle]').forEach((trigger) => {
+		trigger.classList.toggle('selected', Boolean(noteSearchQuery.trim()));
+		trigger.setAttribute('data-search-active', String(Boolean(noteSearchQuery.trim())));
+	});
+	document.querySelectorAll<HTMLElement>('.notes-search-surface').forEach((surface) => {
+		const results = surface.querySelector<HTMLElement>('[data-notes-search-results]');
+		if (results) results.innerHTML = noteSearchResultsMarkup(data);
+		const clear = surface.querySelector<HTMLButtonElement>('[data-notes-search-clear]');
+		if (clear) clear.hidden = !noteSearchQuery;
+	});
+	refreshIcons();
+}
+
+function bindNoteSearchSurface(
+	surface: HTMLElement,
+	data: NotePage,
+	close: (restoreFocus?: boolean) => void,
+	selectNote: (noteId: string) => void,
+): void {
+	const input = surface.querySelector<HTMLInputElement>('[data-notes-search]');
+	input?.addEventListener('input', () => {
+		noteSearchQuery = input.value;
+		syncNoteSearchUi(data);
+	});
+	surface.querySelector('[data-notes-search-clear]')?.addEventListener('click', () => {
+		noteSearchQuery = '';
+		syncNoteSearchUi(data);
+		input?.focus();
+	});
+	surface.querySelector('[data-notes-search-close]')?.addEventListener('click', () => close(true));
+	surface.addEventListener('click', (event) => {
+		const target =
+			event.target instanceof Element ? event.target.closest<HTMLElement>('[data-notes-search-result]') : null;
+		const noteId = target?.dataset.notesSearchResult;
+		if (!noteId) return;
+		close(false);
+		selectNote(noteId);
+	});
+	surface.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			close(true);
+			return;
+		}
+		if (event.target === input && event.key === 'ArrowDown') {
+			event.preventDefault();
+			surface.querySelector<HTMLButtonElement>('[data-notes-search-result]')?.focus();
+		} else if (event.target === input && event.key === 'Enter') {
+			const first = surface.querySelector<HTMLButtonElement>('[data-notes-search-result]');
+			if (first) {
+				event.preventDefault();
+				first.click();
+			}
+		} else if (
+			event.target instanceof HTMLButtonElement &&
+			event.target.matches('[data-notes-search-result]') &&
+			(event.key === 'ArrowDown' || event.key === 'ArrowUp')
+		) {
+			event.preventDefault();
+			const results = [...surface.querySelectorAll<HTMLButtonElement>('[data-notes-search-result]')];
+			const index = results.indexOf(event.target);
+			if (event.key === 'ArrowUp' && index === 0) input?.focus();
+			else results[(index + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length]?.focus();
+		}
+	});
+	requestAnimationFrame(() => input?.focus({ preventScroll: true }));
+}
+
+function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
+	const host = document.createElement('div');
+	host.className = 'notes-search-dropdown';
+	host.setAttribute('role', 'dialog');
+	host.setAttribute('aria-label', locale === 'zh' ? '搜索便签' : 'Search notes');
+	host.innerHTML = noteSearchSurfaceMarkup(data);
+	document.body.append(host);
+	trigger.setAttribute('aria-expanded', 'true');
+	const surface = host.querySelector<HTMLElement>('.notes-search-surface')!;
+	let closed = false;
+	let unregisterDisconnect = () => {};
+	const place = () => {
+		const rect = trigger.getBoundingClientRect();
+		const viewport = window.visualViewport;
+		const viewportLeft = viewport?.offsetLeft ?? 0;
+		const viewportTop = viewport?.offsetTop ?? 0;
+		const viewportWidth = viewport?.width ?? window.innerWidth;
+		const viewportHeight = viewport?.height ?? window.innerHeight;
+		const edge = 8;
+		const width = Math.min(360, viewportWidth - edge * 2);
+		const left = Math.max(
+			viewportLeft + edge,
+			Math.min(rect.right - width, viewportLeft + viewportWidth - width - edge),
+		);
+		const availableBelow = viewportTop + viewportHeight - rect.bottom - edge;
+		const availableAbove = rect.top - viewportTop - edge;
+		const maxHeight = Math.max(180, Math.min(440, Math.max(availableBelow, availableAbove)));
+		host.style.width = `${width}px`;
+		host.style.left = `${left}px`;
+		host.style.maxHeight = `${maxHeight}px`;
+		const renderedHeight = Math.min(host.scrollHeight, maxHeight);
+		host.style.top = `${availableBelow >= Math.min(renderedHeight, 240) ? rect.bottom + 6 : Math.max(viewportTop + edge, rect.top - renderedHeight - 6)}px`;
+	};
+	const onPointerDown = (event: PointerEvent) => {
+		const target = event.target;
+		if (target instanceof Node && !host.contains(target) && !trigger.contains(target)) close(false);
+	};
+	const onFocusIn = (event: FocusEvent) => {
+		const target = event.target;
+		if (target instanceof Node && !host.contains(target) && !trigger.contains(target)) close(false);
+	};
+	const close = (restoreFocus = false) => {
+		if (closed) return;
+		closed = true;
+		unregisterDisconnect();
+		document.removeEventListener('pointerdown', onPointerDown, true);
+		document.removeEventListener('focusin', onFocusIn, true);
+		window.removeEventListener('resize', place);
+		window.removeEventListener('scroll', place, true);
+		host.remove();
+		trigger.setAttribute('aria-expanded', 'false');
+		if (activeNoteSearch?.trigger === trigger) activeNoteSearch = null;
+		if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+	};
+	activeNoteSearch = { trigger, close };
+	bindNoteSearchSurface(surface, data, close, selectNote);
+	document.addEventListener('pointerdown', onPointerDown, true);
+	document.addEventListener('focusin', onFocusIn, true);
+	window.addEventListener('resize', place);
+	window.addEventListener('scroll', place, true);
+	unregisterDisconnect = onDisconnect(trigger, () => close(false));
+	refreshIcons();
+	place();
+}
+
+function openMobileNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
+	const dialog = createModalDialog('medium', 'notes-search-dialog');
+	dialog.setAttribute('aria-label', locale === 'zh' ? '搜索便签' : 'Search notes');
+	dialog.innerHTML = noteSearchSurfaceMarkup(data);
+	trigger.setAttribute('aria-expanded', 'true');
+	let unregisterDisconnect = () => {};
+	let closed = false;
+	const close = (restoreFocus = false) => {
+		if (closed) return;
+		closed = true;
+		if (dialog.open) dialog.close('cancel');
+		else dialog.dispatchEvent(new Event('close'));
+		if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+	};
+	activeNoteSearch = { trigger, close };
+	bindNoteSearchSurface(dialog, data, close, selectNote);
+	showModalDialog(dialog, {
+		dismissOnBackdrop: true,
+		onClose: () => {
+			unregisterDisconnect();
+			trigger.setAttribute('aria-expanded', 'false');
+			if (activeNoteSearch?.trigger === trigger) activeNoteSearch = null;
+		},
+	});
+	unregisterDisconnect = onDisconnect(trigger, () => close(false));
+	refreshIcons();
+}
+
+function bindNoteSearchControl(content: HTMLElement, data: NotePage, selectNote: (noteId: string) => void): void {
+	content.querySelectorAll<HTMLButtonElement>('[data-notes-search-toggle]').forEach((trigger) => {
+		trigger.addEventListener('click', () => {
+			if (activeNoteSearch?.trigger === trigger) {
+				activeNoteSearch.close(true);
+				return;
+			}
+			activeNoteSearch?.close(false);
+			if (matchMedia(MOBILE_VIEWPORT_QUERY).matches) openMobileNoteSearch(trigger, data, selectNote);
+			else openDesktopNoteSearch(trigger, data, selectNote);
+		});
+	});
+	syncNoteSearchUi(data);
 }
 
 export function noteSortMenuMarkup(): string {
@@ -158,9 +405,15 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 			attributes: { 'data-note-card-delete': note.id },
 		}),
 	].join('');
-	return `<article class="note-card ${note.id === selected?.id ? 'active' : ''}" draggable="true" data-note-card-id="${html(note.id)}"><button type="button" class="note-card-open" data-note="${html(note.id)}">
+	return `<article class="note-card ${note.id === selected?.id ? 'active' : ''}" draggable="true" data-note-card-id="${html(note.id)}">${controlButtonMarkup(
+		{
+			content: `
 		<div class="note-card-title"><span class="note-card-leading" aria-hidden="true"><i data-lucide="${note.pinned ? 'pin' : 'file'}"></i></span><span class="note-card-label">${html(note.title)}</span></div>
-	</button>
+	`,
+			className: 'note-card-open',
+			attributes: { 'data-note': note.id },
+		},
+	)}
 	${actionMenuMarkup({ label: locale === 'zh' ? '更多操作' : 'More actions', items, className: 'note-card-actions' })}
 	</article>`;
 }
@@ -262,10 +515,15 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 							].join(''),
 						})
 					: '';
-				const filter = node.kind === 'archive' ? 'data-note-archived' : `data-note-folder-filter="${html(node.key)}"`;
 				const drop = node.kind === 'archive' ? 'archive' : node.key;
 				const draggable = folder ? ` draggable="true" data-note-folder-id="${html(node.key)}"` : '';
-				return `<div class="note-tree-node ${folder ? 'note-folder-card' : 'note-tree-special'} ${node.kind === 'archive' ? 'archive-tree-item' : ''} ${node.active ? 'active' : ''} ${node.expanded ? 'expanded' : ''}" data-note-folder-drop="${html(drop)}" style="--tree-depth:${depth}"${draggable}><button type="button" class="collection-tree-row" ${filter}>${icon}<span>${html(node.name)}</span></button>${actions}${node.expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
+				const row = controlButtonMarkup({
+					content: `${icon}<span>${html(node.name)}</span>`,
+					className: 'collection-tree-row',
+					attributes:
+						node.kind === 'archive' ? { 'data-note-archived': true } : { 'data-note-folder-filter': node.key },
+				});
+				return `<div class="note-tree-node ${folder ? 'note-folder-card' : 'note-tree-special'} ${node.kind === 'archive' ? 'archive-tree-item' : ''} ${node.active ? 'active' : ''} ${node.expanded ? 'expanded' : ''}" data-note-folder-drop="${html(drop)}" style="--tree-depth:${depth}"${draggable}>${row}${actions}${node.expanded && children ? `<div class="notes-tree-children">${children}</div>` : ''}</div>`;
 			},
 			0,
 			(node) => node.kind === 'note' || node.expanded,
@@ -279,12 +537,13 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 	const archiveMarkup = renderFolderish(archiveTree);
 	const newFolderLabel = locale === 'zh' ? '新建目录' : 'New folder';
 	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
-	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${iconButtonMarkup({ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-notes-refresh': true, 'data-command-id': 'notes.sync' } })}</div>`;
+	const searchLabel = locale === 'zh' ? '搜索便签' : 'Search notes';
+	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'search', label: searchLabel, className: `row-action notes-search-trigger${noteSearchQuery.trim() ? ' selected' : ''}`, attributes: { 'data-notes-search-toggle': true, 'data-command-id': 'notes.search', 'aria-expanded': false, 'aria-haspopup': 'dialog', 'data-search-active': Boolean(noteSearchQuery.trim()) } })}${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${iconButtonMarkup({ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-notes-refresh': true, 'data-command-id': 'notes.sync' } })}</div>`;
 	return workspaceSidebarMarkup({
 		label: locale === 'zh' ? '便签目录' : 'Note folders',
 		labelLeading: rootLoading ? treeLeadingMarkup('folder', false, true) : '',
 		tools,
-		body: `<label class="notes-search"><span class="visually-hidden">${locale === 'zh' ? '搜索便签' : 'Search notes'}</span><input class="input" type="search" data-notes-search data-command-id="notes.search" value="${html(noteSearchQuery)}" placeholder="${locale === 'zh' ? '搜索便签…' : 'Search notes…'}"></label>${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${archiveMarkup}`,
+		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${archiveMarkup}`,
 		treeAttributes: { 'data-notes-tree': true },
 		footer: notesLoadingMore ? `<div class="notes-load-status" aria-live="polite">${loadingMarkup(true)}</div>` : '',
 	});
@@ -616,65 +875,57 @@ export function bindNotesNavigation(content: HTMLElement): void {
 }
 
 export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?: Note): void {
-	const search = content.querySelector<HTMLInputElement>('[data-notes-search]');
-	search?.addEventListener('input', () => {
-		noteSearchQuery = search.value;
-		document.querySelectorAll<HTMLInputElement>('[data-notes-search]').forEach((input) => {
-			if (input !== search) input.value = noteSearchQuery;
-		});
-		applyNoteSearch();
-	});
-	applyNoteSearch(content);
 	const noteFor = (noteId: string | undefined) =>
 		data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
-	content.querySelectorAll<HTMLElement>('[data-note]').forEach((node) => {
-		node.addEventListener('click', () => {
-			const noteId = node.dataset.note;
-			const requestedPath = noteId ? `/notes/${encodeURIComponent(noteId)}` : '';
-			const note =
-				data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
-			// Only a note click switches the open document; also reveal its folder.
-			if (note) {
-				history.pushState({}, '', requestedPath);
-				if (note.folderId && knownNoteFolderIds().has(note.folderId)) {
-					for (const folder of noteFolderPath(noteFolders, note.folderId)) noteExpandedFolders.add(folder.id);
-					setSelectedNoteFolderId(note.folderId);
-				} else {
-					setSelectedNoteFolderId(null);
-				}
-				if (note.archived) setArchiveExpanded(true);
-				if (noteContentLoaded.has(note.id)) {
-					paintNotes(note.archived ? (archivedNotesData ?? data) : (notesData ?? data), note.id, true);
-					return;
-				}
-				// Keep the current document visible while the selected note body is hydrated.
-				if (notesData) replaceNotesSidebar(notesData, note.id);
-				void ensureNoteContent(note).then((full) => {
-					if (location.pathname === requestedPath && pageFromPath() === 'notes' && noteContentLoaded.has(full.id)) {
-						paintNotes(full.archived ? (archivedNotesData ?? data) : (notesData ?? data), full.id, true);
-					}
-				});
+	const openNote = (noteId: string | undefined) => {
+		const requestedPath = noteId ? `/notes/${encodeURIComponent(noteId)}` : '';
+		const note =
+			data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
+		// Only a note click switches the open document; also reveal its folder.
+		if (note) {
+			history.pushState({}, '', requestedPath);
+			if (note.folderId && knownNoteFolderIds().has(note.folderId)) {
+				for (const folder of noteFolderPath(noteFolders, note.folderId)) noteExpandedFolders.add(folder.id);
+				setSelectedNoteFolderId(note.folderId);
+			} else {
+				setSelectedNoteFolderId(null);
+			}
+			if (note.archived) setArchiveExpanded(true);
+			if (noteContentLoaded.has(note.id)) {
+				paintNotes(note.archived ? (archivedNotesData ?? data) : (notesData ?? data), note.id, true);
 				return;
 			}
-			if (noteId) {
-				void api
-					.getNote(noteId)
-					.then((full) => {
-						noteContentLoaded.add(full.id);
-						if (full.archived) {
-							if (!archivedNotesData) setArchivedNotesData(emptyNotePage());
-							mergeNotesIntoPage(archivedNotesData!, [full], true);
-							setArchiveExpanded(true);
-							paintNotes(notesData ?? emptyNotePage(), full.id, true);
-						} else {
-							if (!notesData) setNotesData(emptyNotePage());
-							mergeNotesIntoPage(notesData!, [full], true);
-							paintNotes(notesData!, full.id, true);
-						}
-					})
-					.catch((error) => toast(errorMessage(error)));
-			}
-		});
+			// Keep the current document visible while the selected note body is hydrated.
+			if (notesData) replaceNotesSidebar(notesData, note.id);
+			void ensureNoteContent(note).then((full) => {
+				if (location.pathname === requestedPath && pageFromPath() === 'notes' && noteContentLoaded.has(full.id)) {
+					paintNotes(full.archived ? (archivedNotesData ?? data) : (notesData ?? data), full.id, true);
+				}
+			});
+			return;
+		}
+		if (noteId) {
+			void api
+				.getNote(noteId)
+				.then((full) => {
+					noteContentLoaded.add(full.id);
+					if (full.archived) {
+						if (!archivedNotesData) setArchivedNotesData(emptyNotePage());
+						mergeNotesIntoPage(archivedNotesData!, [full], true);
+						setArchiveExpanded(true);
+						paintNotes(notesData ?? emptyNotePage(), full.id, true);
+					} else {
+						if (!notesData) setNotesData(emptyNotePage());
+						mergeNotesIntoPage(notesData!, [full], true);
+						paintNotes(notesData!, full.id, true);
+					}
+				})
+				.catch((error) => toast(errorMessage(error)));
+		}
+	};
+	bindNoteSearchControl(content, data, openNote);
+	content.querySelectorAll<HTMLElement>('[data-note]').forEach((node) => {
+		node.addEventListener('click', () => openNote(node.dataset.note));
 	});
 	content.querySelectorAll<HTMLElement>('[data-note-card-id]').forEach((card) => {
 		card.addEventListener('dragstart', (event) => {
@@ -822,7 +1073,8 @@ document.addEventListener('truespace:command:notes-create', () => {
 	document.querySelector<HTMLElement>('[data-new-note]')?.click();
 });
 document.addEventListener('truespace:command:notes-search', () => {
-	document.querySelector<HTMLInputElement>('[data-notes-search]')?.focus();
+	const triggers = [...document.querySelectorAll<HTMLButtonElement>('[data-notes-search-toggle]')];
+	(triggers.find((trigger) => trigger.offsetParent !== null) ?? triggers[0])?.click();
 });
 document.addEventListener('truespace:command:notes-sync', () => {
 	document.querySelector<HTMLElement>('[data-notes-refresh]')?.click();

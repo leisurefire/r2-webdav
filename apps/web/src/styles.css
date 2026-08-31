@@ -1249,6 +1249,9 @@ button {
 	flex-direction: column;
 	position: relative;
 	background: var(--panel-bg);
+	container-name: calendar-workspace;
+	container-type: inline-size;
+	--calendar-ai-panel-width: var(--workspace-detail-rail-width);
 }
 
 .calendar-app .calendar-toolbar {
@@ -2249,7 +2252,7 @@ button {
 
 /* Calendar AI reuses the notes AI workspace rail and review language. */
 .calendar-ai-panel.note-ai-chat-panel {
-	--note-ai-panel-width: min(380px, 32vw);
+	--note-ai-panel-width: min(var(--calendar-ai-panel-width), 100%);
 	position: absolute;
 	top: 0;
 	right: 0;
@@ -2537,7 +2540,7 @@ button {
 
 .calendar-ai-sidebar-open > .calendar-toolbar,
 .calendar-ai-sidebar-open > .calendar-workbench {
-	margin-right: min(380px, 32vw);
+	margin-right: var(--calendar-ai-panel-width);
 }
 
 .calendar-app > .calendar-toolbar,

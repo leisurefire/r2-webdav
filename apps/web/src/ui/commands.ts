@@ -1,7 +1,7 @@
 import { locale } from '../i18n';
 import { navigate } from '../shell';
 import { createModalDialog, showModalDialog } from './dialogs';
-import { html } from './markup';
+import { controlButtonMarkup, html, inputMarkup } from './markup';
 
 type CommandScope = 'global' | 'files' | 'calendar' | 'notes' | 'links';
 
@@ -425,7 +425,7 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 	const placeholder = locale === 'zh' ? '搜索命令…' : 'Search commands…';
 	const listboxId = `command-results-${++commandListId}`;
 	dialog.setAttribute('aria-label', title);
-	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span><input type="search" role="combobox" aria-autocomplete="list" aria-controls="${listboxId}" aria-expanded="true" placeholder="${placeholder}" autocomplete="off" spellcheck="false"></label><div class="command-results" id="${listboxId}" role="listbox"></div></div>`;
+	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span>${inputMarkup({ type: 'search', attributes: { role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': listboxId, 'aria-expanded': true, placeholder, autocomplete: 'off', spellcheck: 'false' } })}</label><div class="command-results" id="${listboxId}" role="listbox"></div></div>`;
 	const input = dialog.querySelector<HTMLInputElement>('input')!;
 	const results = dialog.querySelector<HTMLElement>('.command-results')!;
 	const setActiveOption = (items: HTMLButtonElement[], active: number) => {
@@ -461,9 +461,18 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 			});
 		results.innerHTML = filtered.length
 			? filtered
-					.map(
-						(command, index) =>
-							`<button type="button" role="option" id="${listboxId}-option-${index}" tabindex="-1" aria-selected="${index === 0}" class="command-result ${index === 0 ? 'active' : ''}" data-command-result="${html(command.id)}"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></button>`,
+					.map((command, index) =>
+						controlButtonMarkup({
+							content: `<span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span>`,
+							className: `command-result ${index === 0 ? 'active' : ''}`,
+							attributes: {
+								role: 'option',
+								id: `${listboxId}-option-${index}`,
+								tabindex: -1,
+								'aria-selected': index === 0,
+								'data-command-result': command.id,
+							},
+						}),
 					)
 					.join('')
 			: `<div class="command-empty">${locale === 'zh' ? '没有匹配的命令' : 'No matching commands'}</div>`;

@@ -11,6 +11,7 @@ import {
 } from '@codemirror/search';
 import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
 import { CaseSensitive, ChevronDown, ChevronUp, WholeWord, X, createElement, type IconNode } from 'lucide';
+import { createButtonElement, createInputElement } from '../ui/elements';
 
 type SearchLocale = 'zh' | 'en';
 type SearchMatch = { from: number; to: number };
@@ -59,11 +60,11 @@ const SEARCH_COPY: Record<SearchLocale, SearchCopy> = {
 };
 
 function searchButton(label: string, icon: IconNode, className = ''): HTMLButtonElement {
-	const button = document.createElement('button');
-	button.type = 'button';
-	button.className = `note-search-action ${className}`.trim();
-	button.title = label;
-	button.setAttribute('aria-label', label);
+	const button = createButtonElement({
+		className: `note-search-action ${className}`.trim(),
+		title: label,
+		label,
+	});
 	button.append(createElement(icon));
 	return button;
 }
@@ -122,8 +123,7 @@ class NoteSearchPanel implements Panel {
 		const hiddenLabel = document.createElement('span');
 		hiddenLabel.className = 'visually-hidden';
 		hiddenLabel.textContent = this.copy.label;
-		this.input = document.createElement('input');
-		this.input.type = 'search';
+		this.input = createInputElement({ type: 'search' });
 		this.input.name = 'search';
 		this.input.placeholder = this.copy.placeholder;
 		this.input.autocomplete = 'off';

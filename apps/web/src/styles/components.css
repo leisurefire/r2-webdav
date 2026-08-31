@@ -55,6 +55,8 @@
 	--menu-row-height: 34px;
 	--toolbar-height: 44px;
 	--workspace-top-row-height: 56px;
+	--workspace-detail-rail-width: 380px;
+	--workspace-readable-min-width: 680px;
 	--page-gutter-x: 24px;
 	--page-gutter-y: 12px;
 	--toolbar-gap: 6px;
@@ -127,7 +129,7 @@ body {
 	}
 }
 
-:where(button, a, input, textarea, select, [role='button']) {
+:where(.ui-control, .ui-input, a, [role='button']) {
 	touch-action: manipulation;
 }
 
@@ -146,13 +148,22 @@ body {
 	background: rgb(35 131 226 / 0.32);
 }
 
-:where(button, input, textarea, select) {
+:where(.ui-control, .ui-input) {
+	font: inherit;
 	letter-spacing: 0;
 }
 
-:where(button, input, textarea, select):focus-visible {
+:where(.ui-control, .ui-input):focus-visible {
 	outline: 0;
 	box-shadow: var(--focus-ring);
+}
+
+.ui-control {
+	cursor: pointer;
+}
+
+.ui-input {
+	caret-color: var(--input-caret);
 }
 
 :where(a[href], [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
@@ -293,7 +304,7 @@ body {
 	background: var(--danger-soft);
 }
 
-:where(button):disabled {
+:where(.ui-control):disabled {
 	cursor: default;
 }
 
@@ -1005,20 +1016,26 @@ dialog::backdrop {
 }
 
 @media (forced-colors: active) {
-	:where(button, input, textarea, select):focus-visible,
+	:where(.ui-control, .ui-input):focus-visible,
 	:where([tabindex]:not([tabindex='-1'])):focus-visible {
 		outline: 2px solid Highlight;
 		outline-offset: 2px;
 		box-shadow: none;
 	}
 
-	:where(button, input, textarea, select):disabled {
+	:where(.ui-control, .ui-input):disabled {
 		opacity: 1;
 		color: GrayText;
 		border-color: GrayText;
 	}
 
-	:where(button.active, [aria-current='page'], [aria-selected='true'], [aria-pressed='true'], [aria-checked='true']) {
+	:where(
+			.ui-control.active,
+			[aria-current='page'],
+			[aria-selected='true'],
+			[aria-pressed='true'],
+			[aria-checked='true']
+		) {
 		outline: 1px solid Highlight;
 		outline-offset: -1px;
 	}

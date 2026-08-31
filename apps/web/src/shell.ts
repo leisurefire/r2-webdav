@@ -62,7 +62,14 @@ import { openConfirmDialog } from './ui/dialogs';
 import { api, ApiError } from './api/client';
 import { isTestSession } from './api/localTestAccount';
 import { locale, t } from './i18n';
-import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
+import {
+	controlButtonMarkup,
+	html,
+	iconButtonMarkup,
+	iconMarkup,
+	menuItemMarkup,
+	navigationButtonMarkup,
+} from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
 import { onDisconnect } from './ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
@@ -210,6 +217,16 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		: locale === 'zh'
 			? '折叠侧栏'
 			: 'Collapse sidebar';
+	const brandMenuButton = controlButtonMarkup({
+		content: `<img class="shell-brand-logo" src="/favicon.png" alt=""><span class="brand-full">TrueSpace</span>${iconMarkup('chevron-down', 'brand-chevron')}`,
+		className: 'brand brand-menu-button',
+		label: `TrueSpace · ${accountMenuLabel}`,
+		attributes: {
+			id: 'brand-menu-toggle',
+			'aria-expanded': false,
+			'aria-haspopup': 'menu',
+		},
+	});
 	app.innerHTML = `<a class="skip-link" href="#main-content">${locale === 'zh' ? '跳到主要内容' : 'Skip to main content'}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
@@ -221,7 +238,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 						<div class="account-menu-separator"></div>
 						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
 					</div>
-					<button type="button" class="brand brand-menu-button" id="brand-menu-toggle" aria-label="TrueSpace · ${accountMenuLabel}" aria-expanded="false" aria-haspopup="menu"><img class="shell-brand-logo" src="/favicon.png" alt=""><span class="brand-full">TrueSpace</span><i class="brand-chevron" data-lucide="chevron-down" aria-hidden="true"></i></button>
+					${brandMenuButton}
 				</div>
 				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
 				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
@@ -340,7 +357,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		if (toggle) {
 			toggle.title = label;
 			toggle.setAttribute('aria-label', label);
-			toggle.innerHTML = `<i data-lucide="${sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'}"></i>`;
+			toggle.innerHTML = iconMarkup(sidebarCollapsed ? 'panel-left-open' : 'panel-left-close');
 			refreshIcons();
 		}
 	});

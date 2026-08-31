@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Search, createElement, type IconNode } from 'lucide';
 import { locale } from '../i18n';
 import { onDisconnect } from './lifecycle';
+import { createButtonElement, createInputElement } from './elements';
 
 export interface DropdownAction {
 	id: string;
@@ -44,9 +45,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	const hadNativeClass = select.classList.contains('custom-select-native');
 	const root = document.createElement('div');
 	root.className = `custom-select ${options.className ?? ''}`.trim();
-	const button = document.createElement('button');
-	button.type = 'button';
-	button.className = 'custom-select-trigger';
+	const button = createButtonElement({ className: 'custom-select-trigger' });
 	button.setAttribute('aria-haspopup', 'listbox');
 	button.setAttribute('aria-expanded', 'false');
 	button.setAttribute('aria-controls', id);
@@ -63,13 +62,12 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	menu.setAttribute('aria-label', select.getAttribute('aria-label') ?? '');
 	menu.setAttribute('popover', 'manual');
 	const menuSearch = options.searchable ? document.createElement('div') : null;
-	const searchInput = options.searchable ? document.createElement('input') : null;
+	const searchInput = options.searchable ? createInputElement({ className: 'custom-select-search-input' }) : null;
 	const optionList = document.createElement('div');
 	optionList.className = 'custom-select-options';
 	if (menuSearch && searchInput) {
 		menuSearch.className = 'custom-select-search';
 		searchInput.type = 'search';
-		searchInput.className = 'custom-select-search-input';
 		searchInput.placeholder = options.searchPlaceholder ?? 'Search…';
 		searchInput.setAttribute('aria-label', searchInput.placeholder);
 		menuSearch.append(createElement(Search), searchInput);
@@ -204,9 +202,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			row.className = 'custom-select-row';
 			row.dataset.group = group.toLocaleLowerCase();
 			row.dataset.searchText = `${option.label} ${group}`.toLocaleLowerCase();
-			const choice = document.createElement('button');
-			choice.type = 'button';
-			choice.className = 'custom-select-option';
+			const choice = createButtonElement({ className: 'custom-select-option' });
 			choice.setAttribute('role', 'option');
 			choice.setAttribute('aria-selected', String(option.selected));
 			choice.disabled = option.disabled;
@@ -228,9 +224,9 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			});
 			row.append(choice);
 			for (const action of options.getActions?.(option) ?? []) {
-				const actionButton = document.createElement('button');
-				actionButton.type = 'button';
-				actionButton.className = `custom-select-action${action.danger ? ' danger' : ''}`;
+				const actionButton = createButtonElement({
+					className: `custom-select-action${action.danger ? ' danger' : ''}`,
+				});
 				actionButton.title = action.label;
 				actionButton.setAttribute('aria-label', action.label);
 				actionButton.append(createElement(action.icon));

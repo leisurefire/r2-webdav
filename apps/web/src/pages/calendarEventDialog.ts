@@ -1,11 +1,20 @@
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { Lunar, Solar } from 'lunar-typescript';
 import { api } from '../api/client';
-import { confirmAction, errorMessage, html, refreshIcons, toast } from '../shell';
+import { confirmAction, errorMessage, refreshIcons, toast } from '../shell';
 import { locale } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { enhanceSelect } from '../ui/dropdown';
-import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, segmentControlMarkup } from '../ui/markup';
+import {
+	buttonMarkup,
+	dialogActionsMarkup,
+	formFieldMarkup,
+	inputMarkup,
+	optionMarkup,
+	segmentControlMarkup,
+	selectMarkup,
+	textareaMarkup,
+} from '../ui/markup';
 import { setControlPressed } from '../ui/controls';
 import {
 	MAX_EVENT_DESCRIPTION_CHARACTERS,
@@ -161,43 +170,84 @@ export async function eventDialog(
 			formFieldMarkup({
 				label: copy.starts,
 				controlId: 'event-start',
-				control: `<input class="input" type="datetime-local" id="event-start" value="${inputDate(start.toISOString())}" required>`,
+				control: inputMarkup({
+					type: 'datetime-local',
+					className: 'input',
+					value: inputDate(start.toISOString()),
+					attributes: { id: 'event-start', required: true },
+				}),
 			}),
 			formFieldMarkup({
 				label: copy.ends,
 				controlId: 'event-end',
 				className: 'event-end-field',
-				control: `<input class="input" type="datetime-local" id="event-end" value="${inputDate(end.toISOString())}" required>`,
+				control: inputMarkup({
+					type: 'datetime-local',
+					className: 'input',
+					value: inputDate(end.toISOString()),
+					attributes: { id: 'event-end', required: true },
+				}),
 			}),
 		].join('');
 		const lunarDateFields = [
 			formFieldMarkup({
 				label: copy.year,
 				controlId: 'event-lunar-year',
-				control: `<input class="input" type="number" min="1900" max="2100" id="event-lunar-year" value="${initialLunar.year}" required>`,
+				control: inputMarkup({
+					type: 'number',
+					className: 'input',
+					value: initialLunar.year,
+					attributes: { min: 1900, max: 2100, id: 'event-lunar-year', required: true },
+				}),
 			}),
 			formFieldMarkup({
 				label: copy.month,
 				controlId: 'event-lunar-month',
-				control: `<select class="input" id="event-lunar-month">${monthNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.month === index + 1 ? 'selected' : ''}>${html(name)}</option>`).join('')}</select>`,
+				control: selectMarkup({
+					className: 'input',
+					attributes: { id: 'event-lunar-month' },
+					options: monthNames
+						.map((name, index) =>
+							optionMarkup({ value: index + 1, label: name, selected: initialLunar.month === index + 1 }),
+						)
+						.join(''),
+				}),
 			}),
 			formFieldMarkup({
 				label: copy.day,
 				controlId: 'event-lunar-day',
-				control: `<select class="input" id="event-lunar-day">${dayNames.map((name, index) => `<option value="${index + 1}" ${initialLunar.day === index + 1 ? 'selected' : ''}>${html(name)}</option>`).join('')}</select>`,
+				control: selectMarkup({
+					className: 'input',
+					attributes: { id: 'event-lunar-day' },
+					options: dayNames
+						.map((name, index) =>
+							optionMarkup({ value: index + 1, label: name, selected: initialLunar.day === index + 1 }),
+						)
+						.join(''),
+				}),
 			}),
 		].join('');
 		const lunarTimeFields = [
 			formFieldMarkup({
 				label: copy.starts,
 				controlId: 'event-start-time',
-				control: `<input class="input" type="time" id="event-start-time" value="${timeValue(start)}" required>`,
+				control: inputMarkup({
+					type: 'time',
+					className: 'input',
+					value: timeValue(start),
+					attributes: { id: 'event-start-time', required: true },
+				}),
 			}),
 			formFieldMarkup({
 				label: copy.ends,
 				controlId: 'event-end-time',
 				className: 'event-end-field',
-				control: `<input class="input" type="time" id="event-end-time" value="${timeValue(end)}" required>`,
+				control: inputMarkup({
+					type: 'time',
+					className: 'input',
+					value: timeValue(end),
+					attributes: { id: 'event-end-time', required: true },
+				}),
 			}),
 		].join('');
 		dialog.innerHTML = `<form class="dialog-body" id="event-form"><h2 id="event-dialog-title">${existing ? copy.editEvent : copy.newEvent}</h2>
@@ -205,13 +255,13 @@ export async function eventDialog(
 				${formFieldMarkup({ label: copy.type, control: eventKindControl })}
 				${formFieldMarkup({ label: copy.calendar, control: calendarSystemControl })}
 			</div>
-			${formFieldMarkup({ label: copy.title, controlId: 'event-title', control: `<input class="input" id="event-title" value="${html(existing?.title ?? '')}" maxlength="${MAX_EVENT_TITLE_CHARACTERS}" required>` })}
+			${formFieldMarkup({ label: copy.title, controlId: 'event-title', control: inputMarkup({ className: 'input', value: existing?.title ?? '', attributes: { id: 'event-title', maxlength: MAX_EVENT_TITLE_CHARACTERS, required: true } }) })}
 			<div class="event-dialog-section" id="event-solar-fields"><div class="event-time-grid">${solarTimeFields}</div><div class="date-conversion-preview" id="event-solar-preview"><i data-lucide="moon-star"></i><span></span></div></div>
-			<div class="event-dialog-section" id="event-lunar-fields" hidden><div class="lunar-date-grid">${lunarDateFields}</div><label class="checkbox-row"><input type="checkbox" id="event-lunar-leap" ${initialLunar.leap ? 'checked' : ''}> ${copy.leap}</label><div class="date-conversion-preview" id="event-lunar-preview"><i data-lucide="calendar-days"></i><span></span></div><div class="event-time-grid lunar-time-fields">${lunarTimeFields}</div></div>
-			<div class="field event-all-day-field"><label class="checkbox-row"><input type="checkbox" id="event-all-day" ${existing?.allDay ? 'checked' : ''}> ${copy.allDay}</label></div>
+			<div class="event-dialog-section" id="event-lunar-fields" hidden><div class="lunar-date-grid">${lunarDateFields}</div><label class="checkbox-row">${inputMarkup({ type: 'checkbox', attributes: { id: 'event-lunar-leap', checked: initialLunar.leap } })} ${copy.leap}</label><div class="date-conversion-preview" id="event-lunar-preview"><i data-lucide="calendar-days"></i><span></span></div><div class="event-time-grid lunar-time-fields">${lunarTimeFields}</div></div>
+			<div class="field event-all-day-field"><label class="checkbox-row">${inputMarkup({ type: 'checkbox', attributes: { id: 'event-all-day', checked: existing?.allDay } })} ${copy.allDay}</label></div>
 			<div class="birthday-repeat" id="birthday-repeat" hidden><span>${copy.repeat}</span><strong>${copy.yearly}</strong></div>
-			${formFieldMarkup({ label: copy.location, controlId: 'event-location', control: `<input class="input" id="event-location" value="${html(existing?.location ?? '')}" maxlength="${MAX_EVENT_LOCATION_CHARACTERS}">` })}
-			${formFieldMarkup({ label: copy.description, controlId: 'event-description', control: `<textarea class="input" id="event-description" maxlength="${MAX_EVENT_DESCRIPTION_CHARACTERS}">${html(existing?.description ?? '')}</textarea>` })}
+			${formFieldMarkup({ label: copy.location, controlId: 'event-location', control: inputMarkup({ className: 'input', value: existing?.location ?? '', attributes: { id: 'event-location', maxlength: MAX_EVENT_LOCATION_CHARACTERS } }) })}
+			${formFieldMarkup({ label: copy.description, controlId: 'event-description', control: textareaMarkup({ className: 'input', value: existing?.description ?? '', attributes: { id: 'event-description', maxlength: MAX_EVENT_DESCRIPTION_CHARACTERS } }) })}
 			${dialogActionsMarkup([
 				existing
 					? buttonMarkup({

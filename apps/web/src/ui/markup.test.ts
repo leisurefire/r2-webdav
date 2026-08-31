@@ -4,17 +4,22 @@ import {
 	assistantActionButtonMarkup,
 	buttonMarkup,
 	classNames,
+	controlButtonMarkup,
 	dialogActionsMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	formFieldMarkup,
 	html,
 	iconButtonMarkup,
+	inputMarkup,
 	markupAttributes,
 	menuItemMarkup,
 	navigationButtonMarkup,
+	optionMarkup,
+	selectMarkup,
 	segmentControlMarkup,
 	syncStatusMarkup,
+	textareaMarkup,
 } from './markup';
 
 describe('shared UI markup', () => {
@@ -57,7 +62,7 @@ describe('shared UI markup', () => {
 			attributes: { id: 'save-command', type: 'reset', class: 'unsafe' },
 		});
 		expect(markup).toContain('type="submit"');
-		expect(markup).toContain('class="button primary"');
+		expect(markup).toContain('class="ui-control button primary"');
 		expect(markup).not.toContain('unsafe');
 		expect(markup).toContain('Save &amp; close');
 		expect(markup).toContain('aria-hidden="true"');
@@ -84,7 +89,7 @@ describe('shared UI markup', () => {
 			label: 'Ask AI',
 			attributes: { 'data-assistant': true, 'aria-expanded': false },
 		});
-		expect(markup).toContain('class="row-action assistant-action-button"');
+		expect(markup).toContain('class="ui-control row-action assistant-action-button"');
 		expect(markup).toContain('data-lucide="sparkles"');
 		expect(markup).toContain('data-assistant');
 		expect(markup).toContain('aria-expanded="false"');
@@ -93,7 +98,7 @@ describe('shared UI markup', () => {
 	it('marks only the current navigation command as the current page', () => {
 		const active = navigationButtonMarkup({ label: 'Files', icon: 'folder', path: '/files', active: true });
 		const inactive = navigationButtonMarkup({ label: 'Notes', icon: 'sticky-note', path: '/notes' });
-		expect(active).toContain('class="nav-button active"');
+		expect(active).toContain('class="ui-control nav-button active"');
 		expect(active).toContain('aria-current="page"');
 		expect(inactive).not.toContain('aria-current');
 	});
@@ -129,6 +134,36 @@ describe('shared UI markup', () => {
 		expect(segments).toContain('data-view="month"');
 		expect(syncStatusMarkup({ label: 'Syncing…', state: 'syncing', id: 'sync' })).toContain(
 			'class="sync-status syncing"',
+		);
+	});
+
+	it('keeps domain commands and every native form control inside the Light DOM contract', () => {
+		const domainCommand = controlButtonMarkup({
+			content: '<span>31</span>',
+			className: 'mini-day today',
+			attributes: { 'data-mini-day': '2026-08-31', class: 'unsafe', type: 'submit' },
+		});
+		expect(domainCommand).toContain('type="button"');
+		expect(domainCommand).toContain('class="ui-control mini-day today"');
+		expect(domainCommand).not.toContain('unsafe');
+
+		const input = inputMarkup({
+			type: 'search',
+			className: 'input',
+			value: 'A&B',
+			attributes: { id: 'query', required: true, class: 'unsafe' },
+		});
+		expect(input).toContain('class="ui-input input"');
+		expect(input).toContain('value="A&amp;B"');
+		expect(input).toContain('required');
+		expect(input).not.toContain('unsafe');
+
+		const options = optionMarkup({ label: '<English>', value: 'en', selected: true });
+		expect(selectMarkup({ options, className: 'input', attributes: { id: 'locale' } })).toContain(
+			'<option value="en" selected>&lt;English&gt;</option>',
+		);
+		expect(textareaMarkup({ value: '<draft>', attributes: { rows: 3 } })).toBe(
+			'<textarea rows="3" class="ui-input">&lt;draft&gt;</textarea>',
 		);
 	});
 });

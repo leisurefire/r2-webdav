@@ -1,4 +1,4 @@
-import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html } from './markup';
+import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html, inputMarkup } from './markup';
 
 export type ModalSize = 'small' | 'medium' | 'large';
 
@@ -89,7 +89,11 @@ export function openTextInputDialog(
 			{
 				label,
 				controlId: 'dialog-value',
-				control: `<input class="input" id="dialog-value" value="${html(initial)}" required autocomplete="off">`,
+				control: inputMarkup({
+					className: 'input',
+					value: initial,
+					attributes: { id: 'dialog-value', required: true, autocomplete: 'off' },
+				}),
 			},
 		)}${dialogActionsMarkup([
 			buttonMarkup({

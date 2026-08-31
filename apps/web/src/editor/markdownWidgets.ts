@@ -3,6 +3,7 @@ import { taskMarkerChange } from './markdownEditing';
 import { slugifyMarkdownHeading } from './markdownHeadings';
 import { renderMarkdownKatexToElement } from './markdownKatex';
 import { markdownHeadingPosition } from './markdownLiveHeadings';
+import { createButtonElement, createInputElement } from '../ui/elements';
 import {
 	renderMarkdownFragment,
 	renderMarkdownInlineFragment,
@@ -75,10 +76,8 @@ export class CheckboxWidget extends WidgetType {
 		return this.checked === other.checked && this.from === other.from && this.to === other.to;
 	}
 	toDOM(view: EditorView): HTMLElement {
-		const input = document.createElement('input');
-		input.type = 'checkbox';
+		const input = createInputElement({ type: 'checkbox', className: 'cm-task-checkbox' });
 		input.checked = this.checked;
-		input.className = 'cm-task-checkbox';
 		input.addEventListener('change', () =>
 			view.dispatch({ changes: taskMarkerChange(this.from, this.to, input.checked) }),
 		);
@@ -288,13 +287,11 @@ export class BlockWidget extends SourceWidget {
 			const lang = document.createElement('span');
 			lang.className = 'cm-live-code-lang';
 			lang.textContent = label || 'code';
-			const copy = document.createElement('button');
+			const copy = createButtonElement({ className: 'cm-live-code-copy' });
 			const zh = navigator.language.toLowerCase().startsWith('zh');
 			const copyLabel = zh ? '复制' : 'Copy';
 			const copiedLabel = zh ? '已复制' : 'Copied';
 			const failedLabel = zh ? '失败' : 'Failed';
-			copy.type = 'button';
-			copy.className = 'cm-live-code-copy';
 			copy.title = zh ? '复制代码' : 'Copy code';
 			copy.setAttribute('aria-label', copy.title);
 			copy.textContent = copyLabel;
