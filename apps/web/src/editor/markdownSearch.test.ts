@@ -2,7 +2,7 @@
 
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markdownSearchExtensions, openMarkdownSearch } from './markdownSearch';
 
 let activeView: EditorView | undefined;
@@ -11,6 +11,9 @@ afterEach(() => {
 	activeView?.destroy();
 	activeView = undefined;
 	document.body.replaceChildren();
+	vi.unstubAllGlobals();
+	Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+	Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
 });
 
 function editor(doc: string, locale: 'zh' | 'en' = 'zh'): EditorView {
@@ -20,6 +23,37 @@ function editor(doc: string, locale: 'zh' | 'en' = 'zh'): EditorView {
 		state: EditorState.create({ doc, extensions: [markdownSearchExtensions(locale)] }),
 	});
 	return activeView;
+}
+
+function editorWithToolbar(doc: string): { view: EditorView; trigger: HTMLButtonElement } {
+	const root = document.createElement('section');
+	root.className = 'note-editor';
+	root.dataset.noteEditorId = 'note-1';
+	const trigger = document.createElement('button');
+	trigger.type = 'button';
+	trigger.dataset.noteFind = '';
+	const parent = document.createElement('div');
+	parent.className = 'note-source';
+	root.append(trigger, parent);
+	document.body.append(root);
+	activeView = new EditorView({
+		parent,
+		state: EditorState.create({ doc, extensions: [markdownSearchExtensions('zh')] }),
+	});
+	return { view: activeView, trigger };
+}
+
+function viewport(mobile: boolean): void {
+	vi.stubGlobal('matchMedia', () => ({
+		matches: mobile,
+		media: '',
+		onchange: null,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+		addListener: vi.fn(),
+		removeListener: vi.fn(),
+		dispatchEvent: vi.fn(),
+	}));
 }
 
 describe('note content search', () => {
@@ -87,5 +121,52 @@ describe('note content search', () => {
 		input.value = '\\n';
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 		expect(view.dom.querySelector('.note-search-count')?.textContent).toBe('1 / 1');
+	});
+
+	it('portals toolbar search into an anchored desktop dropdown', () => {
+		viewport(false);
+		const { view, trigger } = editorWithToolbar('第一段\n第二段');
+
+		openMarkdownSearch(view);
+
+		const dropdown = document.querySelector<HTMLElement>('.note-content-search-dropdown');
+		expect(dropdown).not.toBeNull();
+		expect(view.dom.querySelector('.note-search-form')).toBeNull();
+		expect(trigger.getAttribute('aria-expanded')).toBe('true');
+		const input = dropdown!.querySelector<HTMLInputElement>('.note-search-field input')!;
+		input.value = '第二';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(dropdown!.querySelector('.note-search-count')?.textContent).toBe('1 / 1');
+		expect(view.dom.querySelector('.note-search-form')).toBeNull();
+		dropdown!.querySelector<HTMLButtonElement>('.note-search-close')!.click();
+		expect(document.querySelector('.note-content-search-dropdown')).toBeNull();
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('portals toolbar search into a modal popup on mobile', () => {
+		viewport(true);
+		Object.defineProperties(HTMLDialogElement.prototype, {
+			showModal: {
+				configurable: true,
+				value(this: HTMLDialogElement) {
+					this.setAttribute('open', '');
+				},
+			},
+			close: {
+				configurable: true,
+				value(this: HTMLDialogElement) {
+					this.removeAttribute('open');
+				},
+			},
+		});
+		const { view, trigger } = editorWithToolbar('第一段\n第二段');
+
+		openMarkdownSearch(view);
+
+		const popup = document.querySelector<HTMLDialogElement>('.note-search-popup');
+		expect(popup?.open).toBe(true);
+		expect(popup?.querySelector('.note-search-popup-panel')).not.toBeNull();
+		expect(document.querySelector('.note-content-search-dropdown')).toBeNull();
+		expect(trigger.getAttribute('aria-expanded')).toBe('true');
 	});
 });

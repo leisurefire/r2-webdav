@@ -12,9 +12,12 @@ import {
 import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
 import { CaseSensitive, ChevronDown, ChevronUp, WholeWord, X, createElement, type IconNode } from 'lucide';
 import { createButtonElement, createInputElement } from '../ui/elements';
+import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 
 type SearchLocale = 'zh' | 'en';
 type SearchMatch = { from: number; to: number };
+
+let searchPanelId = 0;
 
 interface SearchCopy {
 	label: string;
@@ -95,6 +98,7 @@ class NoteSearchPanel implements Panel {
 
 	private query: SearchQuery;
 	private matches: SearchMatch[];
+	private readonly form: HTMLFormElement;
 	private readonly input: HTMLInputElement;
 	private readonly count: HTMLElement;
 	private readonly previousButton: HTMLButtonElement;
@@ -102,6 +106,12 @@ class NoteSearchPanel implements Panel {
 	private readonly caseButton: HTMLButtonElement;
 	private readonly wordButton: HTMLButtonElement;
 	private readonly copy: SearchCopy;
+	private readonly panelId = `note-content-search-${++searchPanelId}`;
+	private trigger: HTMLButtonElement | null = null;
+	private panelContainer: HTMLElement | null = null;
+	private popup: HTMLDialogElement | null = null;
+	private cleanup: Array<() => void> = [];
+	private restoreFocus = false;
 
 	constructor(
 		private readonly view: EditorView,
@@ -111,12 +121,15 @@ class NoteSearchPanel implements Panel {
 		this.query = getSearchQuery(view.state);
 		this.matches = searchMatches(view, this.query);
 
-		const form = document.createElement('form');
-		form.className = 'note-search-panel';
-		form.setAttribute('role', 'search');
-		form.setAttribute('aria-label', this.copy.label);
-		form.addEventListener('submit', (event) => event.preventDefault());
-		form.addEventListener('keydown', (event) => this.keydown(event));
+		const panel = document.createElement('div');
+		panel.className = 'note-search-panel';
+		this.form = document.createElement('form');
+		this.form.className = 'note-search-form';
+		this.form.id = this.panelId;
+		this.form.setAttribute('role', 'search');
+		this.form.setAttribute('aria-label', this.copy.label);
+		this.form.addEventListener('submit', (event) => event.preventDefault());
+		this.form.addEventListener('keydown', (event) => this.keydown(event));
 
 		const field = document.createElement('label');
 		field.className = 'note-search-field';
@@ -156,20 +169,48 @@ class NoteSearchPanel implements Panel {
 		});
 		const close = searchButton(`${this.copy.close} (Esc)`, X, 'note-search-close');
 		close.setAttribute('aria-keyshortcuts', 'Escape');
-		close.addEventListener('click', () => closeSearchPanel(this.view));
+		close.addEventListener('click', () => this.requestClose(true));
 
 		const controls = document.createElement('div');
 		controls.className = 'note-search-controls';
 		controls.append(this.previousButton, this.nextButton, this.caseButton, this.wordButton, close);
-		form.append(field, this.count, controls);
-		this.dom = form;
+		this.form.append(field, this.count, controls);
+		panel.append(this.form);
+		this.dom = panel;
 		this.syncControls();
 		this.paintCount();
 	}
 
 	mount(): void {
+		this.trigger = this.resolveTrigger();
+		if (this.trigger) {
+			this.panelContainer = this.dom.parentElement;
+			this.panelContainer?.classList.add('note-search-portal-active');
+			this.trigger.setAttribute('aria-expanded', 'true');
+			this.trigger.setAttribute('aria-controls', this.panelId);
+			this.trigger.classList.add('selected');
+			if (this.isMobile()) this.mountPopup();
+			else this.mountDropdown();
+		}
 		this.input.focus();
 		this.input.select();
+	}
+
+	destroy(): void {
+		for (const dispose of this.cleanup.splice(0)) dispose();
+		this.panelContainer?.classList.remove('note-search-portal-active');
+		this.form.classList.remove('note-content-search-dropdown', 'note-search-popup-panel');
+		if (this.popup) {
+			if (this.popup.open) this.popup.close();
+			this.popup.remove();
+			this.popup = null;
+		} else if (this.trigger && this.form.parentElement === document.body) this.form.remove();
+		if (this.trigger) {
+			this.trigger.setAttribute('aria-expanded', 'false');
+			if (this.trigger.getAttribute('aria-controls') === this.panelId) this.trigger.removeAttribute('aria-controls');
+			this.trigger.classList.remove('selected');
+			if (this.restoreFocus && this.trigger.isConnected) this.trigger.focus({ preventScroll: true });
+		}
 	}
 
 	update(update: ViewUpdate): void {
@@ -192,6 +233,7 @@ class NoteSearchPanel implements Panel {
 	}
 
 	private keydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape') this.restoreFocus = true;
 		if (runScopeHandlers(this.view, event, 'search-panel')) {
 			event.preventDefault();
 			return;
@@ -260,6 +302,98 @@ class NoteSearchPanel implements Panel {
 	private setNavigationDisabled(disabled: boolean): void {
 		this.previousButton.disabled = disabled;
 		this.nextButton.disabled = disabled;
+	}
+
+	private resolveTrigger(): HTMLButtonElement | null {
+		const editor = this.view.dom.closest<HTMLElement>('[data-note-editor-id]');
+		if (!editor) return null;
+		const triggers = [...editor.querySelectorAll<HTMLButtonElement>('[data-note-find]')];
+		return triggers.find((trigger) => trigger.offsetParent !== null) ?? triggers[0] ?? null;
+	}
+
+	private isMobile(): boolean {
+		return typeof matchMedia === 'function' && matchMedia(MOBILE_VIEWPORT_QUERY).matches;
+	}
+
+	private requestClose(restoreFocus = false): void {
+		this.restoreFocus ||= restoreFocus;
+		closeSearchPanel(this.view);
+	}
+
+	private mountDropdown(): void {
+		this.form.classList.add('note-content-search-dropdown');
+		document.body.append(this.form);
+		const place = () => {
+			if (!this.trigger) return;
+			const rect = this.trigger.getBoundingClientRect();
+			const viewport = window.visualViewport;
+			const viewportLeft = viewport?.offsetLeft ?? 0;
+			const viewportTop = viewport?.offsetTop ?? 0;
+			const viewportWidth = viewport?.width ?? window.innerWidth;
+			const viewportHeight = viewport?.height ?? window.innerHeight;
+			const rootStyle = getComputedStyle(document.documentElement);
+			const inset = (property: string) => Number.parseFloat(rootStyle.getPropertyValue(property)) || 0;
+			const leftEdge = viewportLeft + inset('--safe-area-left') + 8;
+			const rightEdge = viewportLeft + viewportWidth - inset('--safe-area-right') - 8;
+			const topEdge = viewportTop + inset('--safe-area-top') + 8;
+			const bottomEdge = viewportTop + viewportHeight - inset('--safe-area-bottom') - 8;
+			const width = Math.min(390, Math.max(280, rightEdge - leftEdge));
+			this.form.style.width = `${width}px`;
+			this.form.style.left = `${Math.max(leftEdge, Math.min(rect.right - width, rightEdge - width))}px`;
+			const renderedHeight = Math.min(this.form.scrollHeight || 96, Math.max(0, bottomEdge - topEdge));
+			const top = bottomEdge - rect.bottom >= renderedHeight ? rect.bottom + 6 : rect.top - renderedHeight - 6;
+			this.form.style.top = `${Math.max(topEdge, Math.min(top, bottomEdge - renderedHeight))}px`;
+		};
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target;
+			if (target instanceof Node && !this.form.contains(target) && !this.trigger?.contains(target))
+				this.requestClose(false);
+		};
+		const onFocusIn = (event: FocusEvent) => {
+			const target = event.target;
+			if (target instanceof Node && !this.form.contains(target) && !this.trigger?.contains(target))
+				this.requestClose(false);
+		};
+		document.addEventListener('pointerdown', onPointerDown, true);
+		document.addEventListener('focusin', onFocusIn, true);
+		window.addEventListener('resize', place);
+		window.addEventListener('scroll', place, true);
+		window.visualViewport?.addEventListener('resize', place);
+		window.visualViewport?.addEventListener('scroll', place);
+		this.cleanup.push(
+			() => document.removeEventListener('pointerdown', onPointerDown, true),
+			() => document.removeEventListener('focusin', onFocusIn, true),
+			() => window.removeEventListener('resize', place),
+			() => window.removeEventListener('scroll', place, true),
+			() => window.visualViewport?.removeEventListener('resize', place),
+			() => window.visualViewport?.removeEventListener('scroll', place),
+		);
+		place();
+	}
+
+	private mountPopup(): void {
+		const popup = document.createElement('dialog');
+		popup.className = 'ui-modal ui-modal--small note-search-popup';
+		popup.setAttribute('aria-label', this.copy.label);
+		this.form.classList.add('note-search-popup-panel');
+		popup.append(this.form);
+		document.body.append(popup);
+		const onCancel = (event: Event) => {
+			event.preventDefault();
+			this.requestClose(true);
+		};
+		const onBackdrop = (event: MouseEvent) => {
+			if (event.target === popup) this.requestClose(true);
+		};
+		popup.addEventListener('cancel', onCancel);
+		popup.addEventListener('click', onBackdrop);
+		this.cleanup.push(
+			() => popup.removeEventListener('cancel', onCancel),
+			() => popup.removeEventListener('click', onBackdrop),
+		);
+		this.popup = popup;
+		if (typeof popup.showModal === 'function') popup.showModal();
+		else popup.setAttribute('open', '');
 	}
 }
 

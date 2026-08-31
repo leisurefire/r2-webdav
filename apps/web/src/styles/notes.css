@@ -771,6 +771,114 @@
 	}
 }
 
+/* The toolbar search is portaled out of CodeMirror: anchored dropdown on desktop, modal popup on phone. */
+.note-source .cm-panels-top.note-search-portal-active {
+	display: none;
+}
+
+.note-source .cm-panel.note-search-panel > .note-search-form {
+	display: contents;
+}
+
+.note-search-form.note-content-search-dropdown,
+.note-search-form.note-search-popup-panel {
+	box-sizing: border-box;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 10px;
+	border: 0;
+	background: var(--elevated-bg);
+	color: var(--ink);
+	font: inherit;
+	font-size: 12px;
+}
+
+.note-search-form.note-content-search-dropdown {
+	position: fixed;
+	z-index: 130;
+	border: 1px solid var(--line);
+	border-radius: var(--overlay-radius);
+	box-shadow: var(--overlay-shadow);
+	animation: ui-menu-in var(--motion-base) both;
+}
+
+.note-content-search-dropdown .note-search-field,
+.note-search-popup-panel .note-search-field {
+	min-width: 0;
+	max-width: none;
+	width: 100%;
+}
+
+.note-content-search-dropdown .note-search-count,
+.note-search-popup-panel .note-search-count {
+	min-width: 54px;
+	padding: 0;
+	text-align: right;
+}
+
+.note-content-search-dropdown .note-search-controls,
+.note-search-popup-panel .note-search-controls {
+	grid-column: 1 / -1;
+	width: 100%;
+	justify-content: flex-end;
+	padding-top: 2px;
+	border-top: 1px solid var(--line);
+}
+
+.note-search-popup.ui-modal--small {
+	width: min(400px, calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 20px));
+	overflow: hidden;
+}
+
+.note-search-popup .note-search-popup-panel {
+	width: 100%;
+}
+
+.note-search-popup::backdrop {
+	background: rgb(15 15 15 / 0.42);
+}
+
+[data-note-find].selected,
+[data-note-find][aria-expanded='true'] {
+	background: color-mix(in srgb, var(--accent) 13%, transparent);
+	color: var(--accent-text);
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.note-search-popup.ui-modal--small {
+		width: calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 16px);
+		max-height: calc(var(--visual-viewport-height, 100dvh) - var(--safe-area-top) - var(--safe-area-bottom) - 16px);
+		border-radius: 16px;
+	}
+
+	.note-search-form.note-search-popup-panel {
+		gap: 10px 6px;
+		padding: 14px;
+	}
+
+	.note-search-popup-panel .note-search-field input {
+		height: 44px;
+		min-height: 44px;
+		font-size: 16px;
+	}
+
+	.note-search-popup-panel .note-search-action {
+		width: 44px;
+		height: 44px;
+		min-width: 44px;
+		min-height: 44px;
+	}
+
+	.note-search-popup-panel .note-search-controls {
+		justify-content: space-between;
+		gap: 4px;
+		padding-top: 8px;
+	}
+}
+
 .note-source .cm-gutters {
 	display: flex;
 	width: var(--note-gutter-width);

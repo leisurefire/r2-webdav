@@ -248,7 +248,12 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 		icon: 'search',
 		label: findLabel,
 		className: 'row-action',
-		attributes: { 'data-note-find': true, 'data-command-id': 'notes.find' },
+		attributes: {
+			'data-note-find': true,
+			'data-command-id': 'notes.find',
+			'aria-expanded': false,
+			'aria-haspopup': 'dialog',
+		},
 	});
 	const assistantButton = assistantActionButtonMarkup({
 		label: aiLabel,
