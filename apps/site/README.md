@@ -36,3 +36,7 @@ npm run build:gh     # GitHub Pages，默认 SITE_BASE=/r2-webdav
 Cloudflare 将 Root Directory 设为 `apps/web` 时，Web 包会以 devDependency 安装 VitePress，并在 `npm run build` 开始时自动执行 `build:embed`。因此只需提交 Markdown 源文件，不要提交 `apps/web/public/about` 生成目录。
 
 VitePress 只用于构建；部署结果是纯 HTML、CSS 和 JavaScript，不需要常驻 Node 服务。
+
+“打开应用”入口由 `apps/site/apps/site/assets/site-config.js` 统一配置。留空时，根路径和 `/about` 嵌入构建会指向当前域名的
+`/files`，GitHub Project Pages 等其他子路径构建会隐藏入口；若介绍站与应用不在同一域名，请配置绝对 HTTP(S) URL
+或以 `/` 开头的站内路径。

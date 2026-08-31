@@ -9,16 +9,16 @@
 :root {
 	--ink: #37352f;
 	--input-caret: #37352f;
-	--muted: #787774;
-	--quiet: #9b9a97;
-	--module-accent: #2383e2;
-	--module-accent-hover: #1f75cc;
+	--muted: #666560;
+	--quiet: #706f6a;
+	--module-accent: #0b6bcb;
+	--module-accent-hover: #095cae;
 	--module-accent-text: #0b6bcb;
 	--module-secondary: #7c6ff0;
 	--accent: var(--module-accent);
 	--accent-hover: var(--module-accent-hover);
 	--accent-text: var(--module-accent-text);
-	--danger: #eb5757;
+	--danger: #c93636;
 	--danger-soft: rgb(235 87 87 / 0.1);
 	--success: #2f9e69;
 	--calendar-accent: #cf4145;
@@ -68,7 +68,7 @@
 	--app-viewport-height: var(--legacy-viewport-height, 100vh);
 	--overlay-shadow: 0 16px 36px rgb(15 15 15 / 0.14), 0 2px 8px rgb(15 15 15 / 0.08);
 	--control-shadow: 0 1px 2px rgb(15 15 15 / 0.08);
-	--focus-ring: 0 0 0 2px rgb(35 131 226 / 0.42);
+	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--accent);
 	--motion-fast: 120ms ease;
 	--motion-base: 180ms cubic-bezier(0.22, 1, 0.36, 1);
 	--motion-slow: 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -78,8 +78,8 @@
 }
 
 .app-shell[data-page='files'] {
-	--module-accent: #2383e2;
-	--module-accent-hover: #1f75cc;
+	--module-accent: #0b6bcb;
+	--module-accent-hover: #095cae;
 	--module-accent-text: #0b6bcb;
 }
 
@@ -93,7 +93,7 @@
 	--accent: var(--module-accent);
 	--accent-hover: var(--module-accent-hover);
 	--accent-text: var(--module-accent-text);
-	--focus-ring: 0 0 0 2px color-mix(in srgb, var(--module-accent) 42%, transparent);
+	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--module-accent);
 }
 
 .app-shell[data-page='notes'] {
@@ -153,6 +153,36 @@ body {
 :where(button, input, textarea, select):focus-visible {
 	outline: 0;
 	box-shadow: var(--focus-ring);
+}
+
+:where(a[href], [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.skip-link {
+	position: fixed;
+	z-index: 200;
+	top: max(8px, var(--safe-area-top));
+	left: max(8px, var(--safe-area-left));
+	min-height: 44px;
+	display: inline-flex;
+	align-items: center;
+	padding: 9px 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--control-radius);
+	background: var(--elevated-bg);
+	color: var(--ink);
+	box-shadow: var(--overlay-shadow);
+	font-size: 13px;
+	font-weight: 650;
+	text-decoration: none;
+	transform: translateY(calc(-100% - 16px - var(--safe-area-top)));
+	transition: transform var(--motion-fast);
+}
+
+.skip-link:focus-visible {
+	transform: translateY(0);
 }
 
 :where(.workspace, .content, .notes-tree, .bookmarks-grid, .settings-panels, .note-ai-chat-messages, .ai-result) {
@@ -263,8 +293,11 @@ body {
 	background: var(--danger-soft);
 }
 
-.button:disabled {
+:where(button):disabled {
 	cursor: default;
+}
+
+:where(.button, .row-action, .sidebar-toggle, .segment-control button, .custom-select-trigger):disabled {
 	opacity: 0.42;
 }
 
@@ -368,12 +401,19 @@ textarea.input {
 		box-shadow var(--motion-fast);
 }
 
-.input:hover,
-.custom-select-trigger:hover,
-.note-ai-mode:hover,
-.note-ai-model:hover {
+.input:hover:not(:disabled),
+.custom-select-trigger:hover:not(:disabled),
+.note-ai-mode:hover:not(:disabled),
+.note-ai-model:hover:not(:disabled) {
 	border-color: var(--line-strong);
 	background: var(--hover-bg);
+}
+
+:where(.input, .custom-select-trigger, .note-ai-mode, .note-ai-model):disabled {
+	border-color: var(--line);
+	background: var(--surface);
+	color: var(--quiet);
+	box-shadow: none;
 }
 
 .input:focus,
@@ -408,7 +448,7 @@ input[type='search'] {
 		box-shadow var(--motion-fast);
 }
 
-input[type='search']:hover {
+input[type='search']:hover:not(:disabled) {
 	border-color: var(--line-strong);
 	background: var(--search-hover-bg);
 }
@@ -525,9 +565,9 @@ input[type='checkbox'] {
 	color: var(--muted);
 }
 
-.action-menu-popover button:hover,
-.ui-menu-popover button:hover,
-.ai-polish-menu button:hover,
+.action-menu-popover button:hover:not(:disabled),
+.ui-menu-popover button:hover:not(:disabled),
+.ai-polish-menu button:hover:not(:disabled),
 .action-menu-popover button:focus-visible,
 .ui-menu-popover button:focus-visible,
 .ai-polish-menu button:focus-visible,
@@ -898,8 +938,9 @@ dialog::backdrop {
 		--ink: #f1f1ef;
 		--input-caret: #ffffff;
 		--muted: #a8a8a5;
-		--quiet: #7f7f7b;
+		--quiet: #92928d;
 		--accent-text: #6aabeb;
+		--danger: #ff7b72;
 		--danger-soft: rgb(235 87 87 / 0.12);
 		--calendar-accent-text: #ff7676;
 		--line: #30302f;

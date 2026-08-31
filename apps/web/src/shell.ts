@@ -64,6 +64,7 @@ import { isTestSession } from './api/localTestAccount';
 import { locale, t } from './i18n';
 import { html, iconButtonMarkup, menuItemMarkup, navigationButtonMarkup } from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
+import { onDisconnect } from './ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from './utils/storage';
 
@@ -199,6 +200,9 @@ export function navigate(path: string): void {
 }
 
 export function shell(page: Page, content = loadingMarkup()): void {
+	const pageLabel = t(page);
+	const accountMenuLabel = locale === 'zh' ? '账户菜单' : 'Account menu';
+	document.title = `${pageLabel} · TrueSpace`;
 	const sidebarLabel = sidebarCollapsed
 		? locale === 'zh'
 			? '展开侧栏'
@@ -206,7 +210,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		: locale === 'zh'
 			? '折叠侧栏'
 			: 'Collapse sidebar';
-	app.innerHTML = `<div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
+	app.innerHTML = `<a class="skip-link" href="#main-content">${locale === 'zh' ? '跳到主要内容' : 'Skip to main content'}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
 				<div class="account-menu-wrap brand-menu-wrap">
@@ -217,10 +221,10 @@ export function shell(page: Page, content = loadingMarkup()): void {
 						<div class="account-menu-separator"></div>
 						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
 					</div>
-					<button type="button" class="brand brand-menu-button" id="brand-menu-toggle" aria-label="TrueSpace" aria-expanded="false" aria-haspopup="menu"><span class="brand-full">TrueSpace</span><i class="brand-chevron" data-lucide="chevron-down" aria-hidden="true"></i></button>
+					<button type="button" class="brand brand-menu-button" id="brand-menu-toggle" aria-label="TrueSpace · ${accountMenuLabel}" aria-expanded="false" aria-haspopup="menu"><img class="shell-brand-logo" src="/favicon.png" alt=""><span class="brand-full">TrueSpace</span><i class="brand-chevron" data-lucide="chevron-down" aria-hidden="true"></i></button>
 				</div>
 				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
-				${iconButtonMarkup({ icon: 'more-horizontal', label: locale === 'zh' ? '账户菜单' : 'Account menu', className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
+				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
 			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
 				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
@@ -230,7 +234,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			</nav>
 			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
 		</aside>
-		<main class="workspace"><div class="content" id="page-content">${content}</div></main>
+		<main class="workspace" id="main-content" tabindex="-1" aria-labelledby="page-heading"><h1 class="visually-hidden" id="page-heading">${pageLabel}</h1><div class="content" id="page-content">${content}</div></main>
 	</div>`;
 	document
 		.querySelectorAll<HTMLElement>('[data-route]')
@@ -245,6 +249,9 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		location.assign('/about/');
 	});
 	const accountPopover = document.querySelector<HTMLElement>('#account-popover');
+	const brandAccountToggle = document.querySelector<HTMLButtonElement>('#brand-menu-toggle');
+	const mobileAccountToggle = document.querySelector<HTMLButtonElement>('#mobile-account-toggle');
+	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY);
 	const accountToggles = [
 		...document.querySelectorAll<HTMLButtonElement>('#brand-menu-toggle, #mobile-account-toggle'),
 	];
@@ -259,9 +266,26 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
 		accountWrap?.classList.remove('open');
 	};
+	const syncBrandAccountToggle = () => {
+		if (!brandAccountToggle) return;
+		brandAccountToggle.disabled = mobileViewport.matches;
+		brandAccountToggle.tabIndex = mobileViewport.matches ? -1 : 0;
+		brandAccountToggle.toggleAttribute('aria-hidden', mobileViewport.matches);
+	};
+	const closeAccountMenuForViewport = () => {
+		const wasOpen = accountPopover ? !accountPopover.hidden : false;
+		closeAccountMenu();
+		activeAccountToggle = null;
+		syncBrandAccountToggle();
+		if (wasOpen) (mobileViewport.matches ? mobileAccountToggle : brandAccountToggle)?.focus();
+	};
+	syncBrandAccountToggle();
+	mobileViewport.addEventListener?.('change', closeAccountMenuForViewport);
+	const shellRoot = document.querySelector<HTMLElement>('.app-shell');
+	if (shellRoot)
+		onDisconnect(shellRoot, () => mobileViewport.removeEventListener?.('change', closeAccountMenuForViewport));
 	accountToggles.forEach((accountToggle) =>
 		accountToggle.addEventListener('click', (event) => {
-			if (accountToggle.id === 'brand-menu-toggle' && matchMedia(MOBILE_VIEWPORT_QUERY).matches) return;
 			event.stopPropagation();
 			const opening = accountPopover?.hidden ?? false;
 			if (opening) activeAccountToggle = accountToggle;

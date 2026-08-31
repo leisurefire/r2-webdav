@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Agent, request } from 'node:http';
 import { describe, it } from 'node:test';
-import { normalizeBase } from '../apps/site/assets/site-shell.js';
+import { normalizeBase, resolveAppUrl } from '../apps/site/assets/site-shell.js';
 import { getDocsBase, getMainHome, normalizeSiteBase } from '../scripts/site-base.mjs';
 import { createAppServer, resolveFile } from '../scripts/serve-site.mjs';
 
@@ -64,6 +64,22 @@ describe('site base normalization', () => {
 			else process.env.SITE_BASE = previous;
 		}
 	});
+
+	it('resolves safe deployment-aware application links', () => {
+		assert.equal(resolveAppUrl('', '/', 'https://site.example'), '/files');
+		assert.equal(resolveAppUrl('', '/about/', 'https://site.example'), '/files');
+		assert.equal(resolveAppUrl('', '/r2-webdav/', 'https://site.example'), null);
+		assert.equal(
+			resolveAppUrl('/workspace/files?tab=recent', '/r2-webdav/', 'https://site.example'),
+			'/workspace/files?tab=recent',
+		);
+		assert.equal(
+			resolveAppUrl('https://cloud.example/files', '/r2-webdav/', 'https://site.example'),
+			'https://cloud.example/files',
+		);
+		assert.equal(resolveAppUrl('javascript:alert(1)', '/', 'https://site.example'), null);
+		assert.equal(resolveAppUrl('https://user:secret@cloud.example/files', '/', 'https://site.example'), null);
+	});
 });
 
 describe('development static server', () => {
@@ -98,6 +114,8 @@ describe('development static server', () => {
 			const missing = await rawRequest(server, '/%00');
 			assert.equal(missing.status, 404);
 			assert.doesNotMatch(missing.body, /__SITE_(?:HOME|ASSETS)__/);
+			assert.match(missing.body, /<body class="not-found-page">/);
+			assert.match(missing.body, /class="btn btn-primary"/);
 			assert.equal(missing.headers['content-security-policy']?.includes("object-src 'none'"), true);
 
 			const method = await rawRequest(server, '/', 'POST');

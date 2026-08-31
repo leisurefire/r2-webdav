@@ -94,7 +94,7 @@ const commands: AppCommand[] = [
 	{
 		id: 'navigate.links',
 		scope: 'global',
-		label: { zh: '前往链接', en: 'Go to links' },
+		label: { zh: '前往书签', en: 'Go to bookmarks' },
 		group: { zh: '导航', en: 'Navigation' },
 		shortcuts: ['G L'],
 		when: () => Boolean(document.querySelector('.app-shell')),
@@ -250,16 +250,16 @@ const commands: AppCommand[] = [
 	{
 		id: 'links.search',
 		scope: 'links',
-		label: { zh: '搜索当前链接', en: 'Search current links' },
-		group: { zh: '链接', en: 'Links' },
+		label: { zh: '搜索当前书签', en: 'Search current bookmarks' },
+		group: { zh: '书签', en: 'Bookmarks' },
 		shortcuts: ['/'],
 		run: () => emit('links-search'),
 	},
 	{
 		id: 'links.refresh',
 		scope: 'links',
-		label: { zh: '刷新链接', en: 'Refresh links' },
-		group: { zh: '链接', en: 'Links' },
+		label: { zh: '刷新书签', en: 'Refresh bookmarks' },
+		group: { zh: '书签', en: 'Bookmarks' },
 		shortcuts: ['R'],
 		run: () => emit('links-refresh'),
 	},
@@ -269,6 +269,7 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const commandById = new Map(commands.map((command) => [command.id, command]));
 let chord: { stroke: string; expires: number } | null = null;
 let installed = false;
+let commandListId = 0;
 
 function copy(value: { zh: string; en: string }): string {
 	return locale === 'zh' ? value.zh : value.en;
@@ -422,10 +423,20 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 				? '快捷键'
 				: 'Keyboard shortcuts';
 	const placeholder = locale === 'zh' ? '搜索命令…' : 'Search commands…';
+	const listboxId = `command-results-${++commandListId}`;
 	dialog.setAttribute('aria-label', title);
-	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span><input type="search" placeholder="${placeholder}" autocomplete="off" spellcheck="false"></label><div class="command-results" role="listbox"></div></div>`;
+	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span><input type="search" role="combobox" aria-autocomplete="list" aria-controls="${listboxId}" aria-expanded="true" placeholder="${placeholder}" autocomplete="off" spellcheck="false"></label><div class="command-results" id="${listboxId}" role="listbox"></div></div>`;
 	const input = dialog.querySelector<HTMLInputElement>('input')!;
 	const results = dialog.querySelector<HTMLElement>('.command-results')!;
+	const setActiveOption = (items: HTMLButtonElement[], active: number) => {
+		items.forEach((item, index) => {
+			item.classList.toggle('active', index === active);
+			item.setAttribute('aria-selected', String(index === active));
+		});
+		const activeItem = items[active];
+		if (activeItem) input.setAttribute('aria-activedescendant', activeItem.id);
+		else input.removeAttribute('aria-activedescendant');
+	};
 	const paint = () => {
 		const query = input.value;
 		const recent = recentCommands();
@@ -452,11 +463,13 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 			? filtered
 					.map(
 						(command, index) =>
-							`<button type="button" role="option" aria-selected="${index === 0}" class="command-result ${index === 0 ? 'active' : ''}" data-command-result="${html(command.id)}"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></button>`,
+							`<button type="button" role="option" id="${listboxId}-option-${index}" tabindex="-1" aria-selected="${index === 0}" class="command-result ${index === 0 ? 'active' : ''}" data-command-result="${html(command.id)}"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></button>`,
 					)
 					.join('')
 			: `<div class="command-empty">${locale === 'zh' ? '没有匹配的命令' : 'No matching commands'}</div>`;
-		results.querySelectorAll<HTMLButtonElement>('[data-command-result]').forEach((button) =>
+		const items = [...results.querySelectorAll<HTMLButtonElement>('[data-command-result]')];
+		setActiveOption(items, items.length ? 0 : -1);
+		items.forEach((button) =>
 			button.addEventListener('click', () => {
 				const command = commandById.get(button.dataset.commandResult!);
 				if (!command) return;
@@ -476,16 +489,21 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			active = (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-			items.forEach((item, index) => {
-				item.classList.toggle('active', index === active);
-				item.setAttribute('aria-selected', String(index === active));
-			});
+			setActiveOption(items, active);
 			items[active].scrollIntoView({ block: 'nearest' });
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			items[active].click();
 		}
 	});
+	dialog.addEventListener(
+		'close',
+		() => {
+			input.setAttribute('aria-expanded', 'false');
+			input.removeAttribute('aria-activedescendant');
+		},
+		{ once: true },
+	);
 	paint();
 	showModalDialog(dialog, { dismissOnBackdrop: true });
 	input.focus();

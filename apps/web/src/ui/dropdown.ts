@@ -1,4 +1,5 @@
 import { Check, ChevronDown, Search, createElement, type IconNode } from 'lucide';
+import { locale } from '../i18n';
 import { onDisconnect } from './lifecycle';
 
 export interface DropdownAction {
@@ -96,6 +97,22 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	let typeaheadTimer = 0;
 
 	const selectedOption = () => select.selectedOptions[0] ?? select.options[0];
+	const accessibleLabel = () => {
+		const labelledByText = (select.getAttribute('aria-labelledby') ?? '')
+			.split(/\s+/)
+			.filter(Boolean)
+			.map((labelId) => document.getElementById(labelId)?.textContent?.trim())
+			.filter(Boolean)
+			.join(' ');
+		return (
+			labelledByText ||
+			select.getAttribute('aria-label')?.trim() ||
+			[...(select.labels ?? [])]
+				.map((label) => label.textContent?.trim())
+				.filter(Boolean)
+				.join(' ')
+		);
+	};
 	const place = () => {
 		const anchor = options.getAnchor?.() ?? button;
 		const rect = anchor.getBoundingClientRect();
@@ -161,13 +178,16 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	};
 	const refresh = () => {
 		const current = selectedOption();
+		const fieldLabel = accessibleLabel();
+		const currentLabelText = current?.label ?? '';
 		const currentLabel = document.createElement('span');
-		currentLabel.textContent = current?.label ?? '';
+		currentLabel.textContent = currentLabelText;
 		const currentVisual = current ? options.getOptionVisual?.(current) : undefined;
 		valueNode.replaceChildren(...(currentVisual ? [currentVisual, currentLabel] : [currentLabel]));
 		button.disabled = select.disabled;
 		button.title = select.title;
-		button.setAttribute('aria-label', select.getAttribute('aria-label') ?? current?.label ?? '');
+		button.setAttribute('aria-label', fieldLabel ? `${fieldLabel}: ${currentLabelText}` : currentLabelText);
+		menu.setAttribute('aria-label', fieldLabel || currentLabelText);
 		optionList.replaceChildren();
 		let previousGroup = '';
 		for (const option of select.options) {
@@ -246,7 +266,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		if (!visible && query) {
 			empty ??= document.createElement('div');
 			empty.className = 'custom-select-empty';
-			empty.textContent = 'No matches';
+			empty.textContent = locale === 'zh' ? '没有匹配项' : 'No matches';
 			if (!empty.parentElement) optionList.append(empty);
 		} else empty?.remove();
 	};

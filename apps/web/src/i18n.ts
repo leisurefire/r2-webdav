@@ -17,7 +17,7 @@ const messages = {
 		files: 'Files',
 		calendar: 'Calendar',
 		notes: 'Notes',
-		links: 'Links',
+		links: 'Bookmarks',
 		devices: 'Devices',
 		settings: 'Settings',
 		about: 'About',
@@ -84,7 +84,7 @@ const messages = {
 		files: '文件',
 		calendar: '日历',
 		notes: '便签',
-		links: '链接',
+		links: '书签',
 		devices: '设备',
 		settings: '设置',
 		about: '介绍',
@@ -149,4 +149,6 @@ const messages = {
 } as const;
 export type MessageKey = keyof (typeof messages)['en'];
 export const t = (key: MessageKey): string => messages[locale][key];
-document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+if (typeof document !== 'undefined') {
+	document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+}

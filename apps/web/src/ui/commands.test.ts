@@ -1,6 +1,16 @@
 /** @vitest-environment jsdom */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
+
+afterEach(() => {
+	document.body.replaceChildren();
+	setLocale('en');
+	Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+	Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
 
 describe('recent command persistence', () => {
 	it('rejects malformed, over-count, and invalid command identifiers', async () => {
@@ -33,4 +43,92 @@ it('does not fall back to a background note editor while the active editor loads
 	mountedEditor.classList.add('cm-editor');
 	document.querySelector('dialog .note-source')?.append(mountedEditor);
 	expect(isActiveNoteEditorReady()).toBe(true);
+});
+
+it('exposes and updates the command palette combobox active descendant', async () => {
+	const values = new Map<string, string>();
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => values.get(key) ?? null,
+		setItem: (key: string, value: string) => values.set(key, value),
+		removeItem: (key: string) => values.delete(key),
+	});
+	Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+		configurable: true,
+		value() {
+			this.setAttribute('open', '');
+		},
+	});
+	Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+		configurable: true,
+		value: vi.fn(),
+	});
+	document.body.innerHTML = '<main class="app-shell" data-page="files"></main>';
+	const { openCommandPalette } = await import('./commands');
+
+	openCommandPalette();
+	const dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
+	const input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
+	const listbox = dialog.querySelector<HTMLElement>('[role="listbox"]')!;
+	const options = [...listbox.querySelectorAll<HTMLElement>('[role="option"]')];
+
+	expect(input.getAttribute('aria-autocomplete')).toBe('list');
+	expect(input.getAttribute('aria-controls')).toBe(listbox.id);
+	expect(input.getAttribute('aria-expanded')).toBe('true');
+	expect(options.length).toBeGreaterThan(1);
+	expect(options.every((option) => Boolean(option.id) && option.tabIndex === -1)).toBe(true);
+	expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
+	expect(document.activeElement).toBe(input);
+
+	input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+	expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id);
+	expect(options[0].getAttribute('aria-selected')).toBe('false');
+	expect(options[1].getAttribute('aria-selected')).toBe('true');
+	expect(document.activeElement).toBe(input);
+
+	input.value = 'no command can match this';
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+
+	dialog.dispatchEvent(new Event('close'));
+	expect(input.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('uses Bookmarks and 书签 for user-visible link commands', async () => {
+	vi.stubGlobal('localStorage', {
+		getItem: () => null,
+		setItem: () => {},
+		removeItem: () => {},
+	});
+	Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+		configurable: true,
+		value() {
+			this.setAttribute('open', '');
+		},
+	});
+	document.body.innerHTML = '<main class="app-shell" data-page="links"></main>';
+	const { openCommandPalette } = await import('./commands');
+
+	openCommandPalette();
+	let dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
+	let input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
+	input.value = 'bookmarks';
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	let text = dialog.querySelector('.command-results')?.textContent ?? '';
+	expect(text).toContain('Go to bookmarks');
+	expect(text).toContain('Search current bookmarks');
+	expect(text).toContain('Refresh bookmarks');
+	expect(text).not.toContain('Links');
+	dialog.dispatchEvent(new Event('close'));
+
+	setLocale('zh');
+	openCommandPalette();
+	dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
+	input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
+	input.value = '书签';
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	text = dialog.querySelector('.command-results')?.textContent ?? '';
+	expect(text).toContain('前往书签');
+	expect(text).toContain('搜索当前书签');
+	expect(text).toContain('刷新书签');
+	expect(text).not.toContain('链接');
 });

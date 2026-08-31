@@ -7,10 +7,11 @@ import { TEST_ACCOUNT_PASSWORD, TEST_ACCOUNT_USERNAME } from '../api/localTestAc
 import { trySetLocalStorage } from '../utils/storage';
 
 export function renderLogin(): void {
+	document.title = `${t('continue')} · TrueSpace`;
 	app.innerHTML = `<main class="login-page">
 		<button type="button" class="login-language language-button" id="language-toggle"><i data-lucide="languages" aria-hidden="true"></i><span>${t('language')}</span></button>
-		<section class="login-intro" aria-hidden="true"><div class="intro-brand"><span class="brand-wordmark inverse">T</span><span>TrueSpace</span></div><div class="intro-copy"><span class="intro-index">01 / 04</span><h1>${t('hero')}</h1><p>${t('heroCopy')}</p></div><div class="storage-signal"><span>True</span><i data-lucide="cloud"></i></div></section>
-		<section class="login-panel"><div class="login-box"><div class="login-brand"><span class="brand-wordmark">T</span><span>TrueSpace</span></div><div class="login-heading"><span class="page-kicker">${t('secureAccess')}</span><h2>${t('welcome')}</h2><p>${t('signIn')}</p></div>
+		<section class="login-intro" aria-hidden="true"><div class="intro-brand"><img class="brand-logo" src="/favicon.png" alt=""><span>TrueSpace</span></div><div class="intro-copy"><span class="intro-index">01 / 04</span><h1>${t('hero')}</h1><p>${t('heroCopy')}</p></div><div class="storage-signal"><span>True</span><i data-lucide="cloud"></i></div></section>
+		<section class="login-panel"><div class="login-box"><div class="login-brand"><img class="brand-logo" src="/favicon.png" alt=""><span>TrueSpace</span></div><div class="login-heading"><span class="page-kicker">${t('secureAccess')}</span><h1>${t('welcome')}</h1><p>${t('signIn')}</p></div>
 		<form class="login-form" id="login-form">${formFieldMarkup({ label: t('username'), controlId: 'username', control: '<input class="input" id="username" autocomplete="username" required>' })}${formFieldMarkup({ label: t('password'), controlId: 'password', control: '<input class="input" id="password" type="password" autocomplete="current-password" required>' })}<div id="login-error"></div>${buttonMarkup({ label: t('continue'), tone: 'primary', type: 'submit', attributes: { id: 'login-submit' } })}</form><button type="button" class="test-account-card" id="test-account-fill"><span><strong>${locale === 'zh' ? '本地测试账户' : 'Local test account'}</strong><small>${locale === 'zh' ? '不访问 AI 或后端服务器，数据仅保存在此浏览器' : 'No AI or backend access; data stays in this browser'}</small></span><code>${TEST_ACCOUNT_USERNAME} / ${TEST_ACCOUNT_PASSWORD}</code></button><p class="login-footnote">${locale === 'zh' ? '仅限授权用户访问。' : 'Authorized access only.'}</p></div></section>
 	</main>`;
 	refreshIcons();

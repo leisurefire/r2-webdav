@@ -26,6 +26,9 @@ const open = ref(false);
 const query = ref('');
 const pageLinks = ref<NavLink[]>([]);
 const root = ref<HTMLElement>();
+const trigger = ref<HTMLButtonElement>();
+const searchInput = ref<HTMLInputElement>();
+const showTop = ref(false);
 let observer: MutationObserver | undefined;
 let collectFrame: number | undefined;
 
@@ -63,6 +66,7 @@ const siteLinks = computed(() => {
 const filteredPageLinks = computed(() => filterLinks(pageLinks.value));
 const filteredSiteLinks = computed(() => filterLinks(siteLinks.value));
 const hasPageLinks = computed(() => filteredPageLinks.value.length > 0);
+const hasMatches = computed(() => hasPageLinks.value || filteredSiteLinks.value.length > 0);
 
 function filterLinks(links: NavLink[]) {
 	const keyword = query.value.trim().toLowerCase();
@@ -142,14 +146,35 @@ function siteHref(link: string) {
 	return withBase(link);
 }
 
+function normalizeRoutePath(value: string) {
+	const path = value
+		.split(/[?#]/, 1)[0]
+		.replace(/\/index\.html$/i, '/')
+		.replace(/\.html$/i, '')
+		.replace(/\/+$/, '');
+	return path || '/';
+}
+
+function isActiveSiteLink(link: string) {
+	if (link === '__main__') return false;
+	const current = normalizeRoutePath(route.path);
+	return [normalizeRoutePath(link), normalizeRoutePath(withBase(link))].includes(current);
+}
+
 function scrollToTop() {
 	close();
-	window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+	const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	window.scrollTo({ top: 0, left: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
 }
 
 function toggle() {
 	open.value = !open.value;
-	if (open.value) void nextTick(collectPageLinks);
+	if (open.value) {
+		void nextTick(() => {
+			collectPageLinks();
+			searchInput.value?.focus();
+		});
+	}
 }
 
 function close() {
@@ -157,17 +182,26 @@ function close() {
 }
 
 function closeOnEscape(event: KeyboardEvent) {
-	if (event.key === 'Escape') close();
+	if (event.key === 'Escape' && open.value) {
+		close();
+		void nextTick(() => trigger.value?.focus());
+	}
 }
 
 function closeOnClickOutside(event: MouseEvent) {
 	if (open.value && root.value && !root.value.contains(event.target as Node)) close();
 }
 
+function updateTopButton() {
+	showTop.value = window.scrollY > 420;
+}
+
 onMounted(() => {
 	collectPageLinks();
 	document.addEventListener('keydown', closeOnEscape);
 	document.addEventListener('click', closeOnClickOutside);
+	window.addEventListener('scroll', updateTopButton, { passive: true });
+	updateTopButton();
 
 	// API 参考页等异步渲染的内容出现后，重新收集标题
 	const content = document.querySelector('#VPContent');
@@ -180,6 +214,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	document.removeEventListener('keydown', closeOnEscape);
 	document.removeEventListener('click', closeOnClickOutside);
+	window.removeEventListener('scroll', updateTopButton);
 	observer?.disconnect();
 	if (collectFrame !== undefined) window.cancelAnimationFrame(collectFrame);
 });
@@ -191,6 +226,7 @@ watch(
 	() => {
 		close();
 		query.value = '';
+		updateTopButton();
 		void nextTick(collectPageLinks);
 	},
 );
@@ -199,16 +235,29 @@ watch(
 <template>
 	<div v-if="!isHome" ref="root" class="UnifiedLocalNav">
 		<div class="container">
-			<button type="button" class="trigger" :aria-expanded="open" @click="toggle">
+			<button
+				ref="trigger"
+				type="button"
+				class="trigger"
+				aria-controls="docs-local-nav-panel"
+				:aria-expanded="open"
+				@click="toggle"
+			>
 				<span class="vpi-align-left icon" />
 				<span>目录 / 搜索</span>
 			</button>
 		</div>
 
-		<div class="panel" :class="{ open }">
+		<div id="docs-local-nav-panel" class="panel" :class="{ open }">
 			<label class="search-box">
 				<span class="vpi-search" />
-				<input v-model="query" type="search" aria-label="搜索当前页面或文档" placeholder="搜索当前页面或文档" />
+				<input
+					ref="searchInput"
+					v-model="query"
+					type="search"
+					aria-label="搜索当前页面或文档"
+					placeholder="搜索当前页面或文档"
+				/>
 			</label>
 
 			<div class="groups">
@@ -232,18 +281,28 @@ watch(
 						v-for="item in filteredSiteLinks"
 						:key="item.link"
 						:href="siteHref(item.link)"
+						:class="{ active: isActiveSiteLink(item.link) }"
+						:aria-current="isActiveSiteLink(item.link) ? 'page' : undefined"
 						:target="item.link === '__main__' ? '_self' : undefined"
 						@click="close"
 					>
 						{{ item.text }}
 					</a>
 				</section>
+
+				<p v-if="query.trim() && !hasMatches" class="empty-result">没有匹配的页面或标题</p>
 			</div>
 		</div>
 	</div>
 
 	<Teleport to="body">
-		<button v-if="!isHome" type="button" class="floating-top-button" aria-label="返回顶部" @click="scrollToTop">
+		<button
+			v-if="!isHome && showTop"
+			type="button"
+			class="floating-top-button"
+			aria-label="返回顶部"
+			@click="scrollToTop"
+		>
 			<span class="vpi-arrow-up" />
 			<span>顶部</span>
 		</button>
@@ -256,7 +315,7 @@ watch(
 	top: 0;
 	left: 0;
 	z-index: var(--vp-z-index-local-nav);
-	width: 100vw;
+	width: auto;
 	margin: 0 calc(50% - 50vw) 24px;
 	border-bottom: 1px solid var(--outline-variant);
 	background: color-mix(in srgb, var(--surface) 82%, transparent);
@@ -285,7 +344,9 @@ watch(
 	height: 48px;
 	min-height: 0;
 	padding: 0 24px;
+	border: 0;
 	color: var(--on-surface-variant);
+	background: transparent;
 	font-size: 12px;
 	font-weight: 600;
 	line-height: 1;
@@ -296,13 +357,17 @@ watch(
 	color: var(--on-surface);
 }
 
+.trigger:focus-visible {
+	outline-offset: -3px;
+}
+
 .icon {
 	font-size: 14px;
 }
 
 .panel {
 	position: absolute;
-	top: 56px;
+	top: calc(100% + 8px);
 	right: 16px;
 	left: 16px;
 	display: none;
@@ -331,6 +396,10 @@ watch(
 	color: var(--on-surface-dim);
 }
 
+.search-box:focus-within {
+	box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
 .search-box input {
 	width: 100%;
 	min-width: 0;
@@ -343,6 +412,10 @@ watch(
 
 .search-box input::placeholder {
 	color: var(--on-surface-dim);
+}
+
+.search-box input:focus-visible {
+	outline: 0;
 }
 
 .groups {
@@ -386,10 +459,28 @@ watch(
 	white-space: nowrap;
 }
 
-.group a:hover {
+.group a:hover,
+.group a:focus-visible,
+.group a.active {
 	background: var(--brand-soft);
 	color: var(--on-brand-container);
 	text-decoration: none;
+}
+
+.group a.active {
+	font-weight: 650;
+}
+
+.group a:focus-visible {
+	outline-offset: -2px;
+}
+
+.empty-result {
+	margin: 0;
+	padding: 24px 12px;
+	color: var(--on-surface-dim);
+	font-size: 13px;
+	text-align: center;
 }
 
 .floating-top-button {
@@ -400,7 +491,7 @@ watch(
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	min-height: 38px;
+	min-height: 44px;
 	padding: 0 12px;
 	border: 1px solid var(--outline);
 	border-radius: var(--radius-m);

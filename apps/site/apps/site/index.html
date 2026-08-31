@@ -39,23 +39,29 @@
 				<div class="hero-inner">
 					<div class="hero-copy">
 						<span class="hero-eyebrow">Self-hosted on Cloudflare</span>
-						<h1>你的文件、日历与便签，放在自己的云端。</h1>
+						<h1>
+							你的<span class="keep-word">文件</span>、<span class="keep-word">日历</span>与<span class="keep-word"
+								>便签</span
+							>，放在自己的云端。
+						</h1>
 						<p class="hero-desc">
 							TrueSpace 将 Cloudflare R2 与 D1 组合成一个单用户工作区。浏览器里管理内容，常用客户端通过 WebDAV 与 CalDAV
 							保持同步。
 						</p>
 						<div class="hero-actions">
 							<a class="btn btn-primary" href="docs/quick-start">Quick Start</a>
-							<a class="btn btn-ghost" href="https://webdav-ui.127631.xyz/files">打开应用</a>
+							<a class="btn btn-ghost" data-app-link hidden>打开应用</a>
 						</div>
 						<div class="hero-note">
 							<span>单用户部署</span><span>开源</span><span>数据保存在你的 Cloudflare 账户</span>
 						</div>
 					</div>
 
-					<div class="product-window" aria-label="TrueSpace 文件工作区界面预览">
-						<div class="window-bar"><i></i><i></i><i></i><span>workspace.example.com/files</span></div>
-						<div class="app-preview">
+					<div class="product-window" role="img" aria-label="TrueSpace 文件工作区界面预览">
+						<div class="window-bar" aria-hidden="true">
+							<i></i><i></i><i></i><span>workspace.example.com/files</span>
+						</div>
+						<div class="app-preview" inert aria-hidden="true">
 							<aside class="preview-sidebar">
 								<div class="preview-sidebar-head">
 									<div class="preview-brand"><img src="assets/images/logo.png" alt="" /><span>TrueSpace</span></div>

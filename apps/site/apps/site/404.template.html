@@ -23,53 +23,16 @@
 		<meta name="robots" content="noindex" />
 		<link rel="icon" type="image/png" href="__SITE_ASSETS__/images/logo.png" />
 		<link rel="stylesheet" href="__SITE_ASSETS__/theme.css" />
-		<style>
-			body {
-				display: grid;
-				place-items: center;
-				min-height: 100vh;
-				min-height: 100svh;
-			}
-			.not-found {
-				max-width: 480px;
-				padding: 40px 24px;
-				text-align: center;
-			}
-			.not-found .brand-mark {
-				width: 30px;
-				height: 30px;
-			}
-			.not-found .not-found-brand {
-				display: inline-flex;
-				align-items: center;
-				gap: 10px;
-				margin-bottom: 48px;
-				color: var(--on-surface);
-				font-size: 1.25rem;
-				font-weight: 600;
-				text-decoration: none;
-			}
-			.not-found h1 {
-				margin-bottom: 14px;
-				font-size: 1.65rem;
-				font-weight: 600;
-			}
-			.not-found p {
-				margin: 0 0 32px;
-				color: var(--on-surface-variant);
-				font-size: 0.98rem;
-			}
-		</style>
 	</head>
-	<body>
-		<main class="not-found">
+	<body class="not-found-page">
+		<main class="site-not-found">
 			<a class="not-found-brand" href="__SITE_HOME__">
 				<img class="brand-mark" src="__SITE_ASSETS__/images/logo.png" alt="" width="30" height="30" />
 				<span>TrueSpace</span>
 			</a>
 			<h1>页面不存在</h1>
-			<p>这个地址不存在，或对应文档已经移动。</p>
-			<a class="btn btn-dark" href="__SITE_HOME__">回到首页</a>
+			<p>TrueSpace 找不到这个页面，它可能已被移动或删除。</p>
+			<a class="btn btn-primary" href="__SITE_HOME__">回到首页</a>
 		</main>
 	</body>
 </html>

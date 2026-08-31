@@ -43,15 +43,15 @@
 	--vp-code-line-number-color: var(--on-surface-dim);
 	--vp-code-line-highlight-color: var(--brand-soft);
 
-	--vp-button-brand-border: var(--brand);
-	--vp-button-brand-text: #ffffff;
-	--vp-button-brand-bg: var(--brand);
-	--vp-button-brand-hover-border: var(--brand-strong);
-	--vp-button-brand-hover-text: #ffffff;
-	--vp-button-brand-hover-bg: var(--brand-strong);
-	--vp-button-brand-active-border: var(--brand-deep);
-	--vp-button-brand-active-text: #ffffff;
-	--vp-button-brand-active-bg: var(--brand-deep);
+	--vp-button-brand-border: var(--brand-fill);
+	--vp-button-brand-text: var(--on-brand);
+	--vp-button-brand-bg: var(--brand-fill);
+	--vp-button-brand-hover-border: var(--brand-fill-hover);
+	--vp-button-brand-hover-text: var(--on-brand);
+	--vp-button-brand-hover-bg: var(--brand-fill-hover);
+	--vp-button-brand-active-border: var(--brand-fill-active);
+	--vp-button-brand-active-text: var(--on-brand);
+	--vp-button-brand-active-bg: var(--brand-fill-active);
 
 	--vp-button-alt-border: var(--outline);
 	--vp-button-alt-text: var(--on-surface);
@@ -68,7 +68,7 @@
 	--vp-home-hero-image-background-image: none;
 	--vp-home-hero-image-filter: none;
 
-	--vp-nav-height: 64px;
+	--vp-nav-height: var(--header-h);
 	--vp-sidebar-width: 288px;
 
 	--vp-custom-block-tip-border: transparent;
@@ -91,12 +91,6 @@
 	--vp-custom-block-info-bg: var(--surface-container);
 	--vp-custom-block-info: var(--on-surface-variant);
 	--vp-custom-block-info-code-bg: var(--surface-sunken);
-}
-
-html[data-theme='dark'] {
-	--vp-button-brand-text: #191919;
-	--vp-button-brand-hover-text: #191919;
-	--vp-button-brand-active-text: #191919;
 }
 
 /* ---------- 基础 ---------- */
@@ -142,7 +136,7 @@ body {
 /* 文档内容：首块增加上内边距，避免贴住 NavBar */
 .VPDoc {
 	background: var(--surface);
-	padding-top: 8px;
+	padding-top: 8px !important;
 }
 
 .VPDoc .container {
@@ -383,6 +377,11 @@ html[data-theme='dark'] .vp-doc :not(pre) > code {
 	box-shadow: var(--shadow-card);
 }
 
+.VPFeature:focus-within {
+	border-color: var(--brand);
+	box-shadow: var(--shadow-card);
+}
+
 .VPFeature .title {
 	font-family: var(--font-serif);
 	color: var(--on-surface);
@@ -432,7 +431,16 @@ html[data-theme='dark'] .vp-doc :not(pre) > code {
 
 /* ---------- 响应式 ---------- */
 
-@media (max-width: 960px) {
+@media (max-width: 959px) {
+	.VPDoc {
+		padding-top: 0 !important;
+	}
+
+	.VPDoc .content,
+	.VPDoc .content-container {
+		padding-top: 0 !important;
+	}
+
 	.VPHomeHero {
 		padding-top: 72px;
 		text-align: center;
@@ -448,10 +456,6 @@ html[data-theme='dark'] .vp-doc :not(pre) > code {
 
 	.VPHomeHero .tagline {
 		margin-inline: auto;
-	}
-
-	.VPDoc .content {
-		padding-top: 20px !important;
 	}
 }
 
@@ -500,19 +504,19 @@ html[data-theme='dark'] .vp-doc :not(pre) > code {
 
 /* ---------- 统一 404 ---------- */
 
-.Layout:has(.not-found) .VPLocalNav,
-.Layout:has(.not-found) .VPSidebar,
-.Layout:has(.not-found) .VPFooter,
-.Layout:has(.not-found) .UnifiedLocalNav {
+.Layout:has(.site-not-found) .VPLocalNav,
+.Layout:has(.site-not-found) .VPSidebar,
+.Layout:has(.site-not-found) .VPFooter,
+.Layout:has(.site-not-found) .UnifiedLocalNav {
 	display: none !important;
 }
 
-.Layout:has(.not-found) .VPContent {
+.Layout:has(.site-not-found) .VPContent {
 	padding: 0 !important;
 	margin: 0 !important;
 }
 
-.Layout:has(.not-found) {
+.Layout:has(.site-not-found) {
 	background: var(--surface);
 }
 

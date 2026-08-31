@@ -3,6 +3,37 @@
 }
 
 @media (min-width: 761px) {
+	.sidebar-collapsed .sidebar-head {
+		height: auto;
+		flex-direction: column;
+		justify-content: flex-start;
+		gap: 4px;
+	}
+
+	.sidebar-collapsed .brand-menu-wrap,
+	.sidebar-collapsed .sidebar-head .brand,
+	.sidebar-collapsed .brand-menu-button {
+		width: 32px;
+		max-width: 32px;
+		height: 32px;
+		display: inline-flex;
+		justify-content: center;
+		opacity: 1;
+		transform: none;
+	}
+
+	.sidebar-collapsed .brand-full,
+	.sidebar-collapsed .brand-chevron {
+		display: none;
+	}
+
+	.sidebar-collapsed .account-popover {
+		top: 0;
+		left: calc(100% + 8px);
+		right: auto;
+		bottom: auto;
+	}
+
 	.sidebar {
 		padding-top: max(10px, var(--safe-area-top));
 		padding-bottom: max(8px, var(--safe-area-bottom));
@@ -144,6 +175,8 @@
 	.sidebar-head,
 	.sidebar-collapsed .sidebar-head {
 		height: 44px;
+		flex-direction: row;
+		justify-content: space-between;
 		padding: 0 0 0 4px;
 	}
 
@@ -163,7 +196,6 @@
 
 	.brand-menu-button {
 		min-height: 44px;
-		pointer-events: none;
 	}
 
 	.brand-menu-button .brand-chevron,
@@ -316,7 +348,7 @@
 		height: 20px;
 	}
 
-	:where(.button, .row-action, .icon-button, .mobile-account-toggle) {
+	:where(.button, .row-action, .icon-button, .mobile-account-toggle, .language-button) {
 		min-width: 44px;
 		min-height: 44px;
 	}
@@ -656,7 +688,7 @@
 		min-height: 44px;
 	}
 
-	:where(.button, .row-action, .icon-button, .mobile-account-toggle) {
+	:where(.button, .row-action, .icon-button, .mobile-account-toggle, .language-button) {
 		min-width: 44px;
 		min-height: 44px;
 	}

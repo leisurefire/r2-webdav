@@ -272,7 +272,7 @@ button {
 	align-items: stretch;
 	overflow: hidden;
 	border: 1px solid var(--line);
-	border-radius: 8px;
+	border-radius: var(--card-radius);
 	background: var(--panel-bg);
 	transition:
 		box-shadow var(--motion-fast),
@@ -579,7 +579,7 @@ button {
 	margin-bottom: 72px;
 }
 
-.login-heading h2 {
+.login-heading h1 {
 	margin: 9px 0 10px;
 	font-size: 28px;
 	font-weight: 600;
@@ -752,23 +752,11 @@ button {
 }
 
 /* Dashboard refresh: restrained monochrome surfaces, generous spacing, and pill controls. */
-.brand-wordmark {
-	display: inline-grid;
-	place-items: center;
-	min-width: 38px;
+.brand-logo {
+	width: 32px;
 	height: 32px;
-	padding: 0 8px;
-	border-radius: 9px;
-	background: #111111;
-	color: #ffffff;
-	font-size: 17px;
-	font-weight: 750;
-	letter-spacing: -0.04em;
-}
-
-.brand-wordmark.inverse {
-	background: #ffffff;
-	color: #111111;
+	flex: none;
+	object-fit: contain;
 }
 
 .language-button {
@@ -2883,16 +2871,6 @@ button {
 		border-color: var(--line);
 	}
 
-	.brand-wordmark {
-		background: #f3f3f3;
-		color: #111111;
-	}
-
-	.brand-wordmark.inverse {
-		background: #ffffff;
-		color: #111111;
-	}
-
 	.progress-bar,
 	.day-cell.today .day-number {
 		background: #f3f3f3;
@@ -3153,7 +3131,7 @@ button {
 .file-card {
 	overflow: visible;
 	border: 0;
-	border-radius: 8px;
+	border-radius: var(--card-radius);
 	background: var(--surface);
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 58%, transparent);
 }
@@ -3764,14 +3742,11 @@ body:has(.app-shell) {
 	color: var(--ink);
 }
 
-.sidebar-head .brand::before {
-	content: '';
+.shell-brand-logo {
 	width: 20px;
 	height: 20px;
 	flex: none;
-	border-radius: 0;
-	background: url('/favicon.png') center / contain no-repeat;
-	box-shadow: none;
+	object-fit: contain;
 }
 
 .brand-full {
@@ -4524,10 +4499,6 @@ body:has(.app-shell) {
 	.mobile-account-toggle {
 		display: grid;
 		margin-left: auto;
-	}
-
-	.brand-menu-button {
-		pointer-events: none;
 	}
 
 	.brand-menu-button .brand-chevron {

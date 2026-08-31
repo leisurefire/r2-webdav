@@ -13,6 +13,7 @@ const mainHome = getMainHome();
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig<ThemeConfig>({
+	lang: 'zh-CN',
 	title: 'TrueSpace 文档',
 	description: 'TrueSpace 部署、客户端连接、开发与 API 文档',
 	// 独立构建默认 /docs/；Web App 内嵌构建为 /about/docs/
