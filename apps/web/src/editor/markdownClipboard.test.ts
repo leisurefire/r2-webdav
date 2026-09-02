@@ -1,7 +1,12 @@
 /** @vitest-environment jsdom */
 
 import { describe, expect, it } from 'vitest';
-import { htmlClipboardText, markdownImageAlt, MAX_CLIPBOARD_HTML_CHARACTERS } from './markdownClipboardController';
+import {
+	htmlClipboardMarkdown,
+	htmlClipboardText,
+	markdownImageAlt,
+	MAX_CLIPBOARD_HTML_CHARACTERS,
+} from './markdownClipboardController';
 import { normalizeClipboardText, prepareClipboardText, readClipboardText } from './markdownClipboard';
 
 describe('Markdown clipboard text', () => {
@@ -33,6 +38,21 @@ describe('Markdown clipboard text', () => {
 		expect(value).toBe('First\nsecond\nthird');
 		expect((window as Window & { clipboardPwned?: boolean }).clipboardPwned).toBeUndefined();
 		expect(document.querySelector('img, script')).toBeNull();
+	});
+
+	it('converts rich clipboard HTML to portable Markdown without executing it', () => {
+		delete (window as Window & { clipboardPwned?: boolean }).clipboardPwned;
+		const value = htmlClipboardMarkdown(
+			'<h2>Plan</h2>\n  <p><strong>Bold</strong> and <a href="https://example.com/a b">link</a></p>\n  <ul><li>one</li><li><em>two</em></li></ul><script>window.clipboardPwned=true</script>',
+		);
+		expect(value).toBe('## Plan\n\n**Bold** and [link](<https://example.com/a b>)\n\n- one\n- *two*');
+		expect((window as Window & { clipboardPwned?: boolean }).clipboardPwned).toBeUndefined();
+	});
+
+	it('keeps remote pasted images as links so rendering does not fetch them automatically', () => {
+		expect(htmlClipboardMarkdown('<p>Diagram <img alt="flow" src="https://example.com/track.png"></p>')).toBe(
+			'Diagram [flow](https://example.com/track.png)',
+		);
 	});
 
 	it('keeps untrusted image file names inside the Markdown alt boundary', () => {

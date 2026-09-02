@@ -1,7 +1,7 @@
 import { defaultKeymap, deleteCharBackward, deleteCharForward, history, historyKeymap } from '@codemirror/commands';
 import { deleteMarkupBackward, insertNewlineContinueMarkup, markdown } from '@codemirror/lang-markdown';
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { EditorState, Transaction } from '@codemirror/state';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { GFM } from '@lezer/markdown';
@@ -28,7 +28,32 @@ export type MarkdownLivePreviewOptions = MarkdownClipboardOptions & {
 	onChange: (value: string, immediate: boolean) => void;
 	onHeadingsChange?: (headings: MarkdownHeading[]) => void;
 	locale?: 'zh' | 'en';
+	livePreview?: boolean;
+	showLineNumbers?: boolean;
 };
+
+export type MarkdownEditorViewOptions = Pick<MarkdownLivePreviewOptions, 'livePreview' | 'showLineNumbers'>;
+
+const livePreviewCompartment = new Compartment();
+const lineNumbersCompartment = new Compartment();
+
+function syncEditorModeClasses(view: EditorView, options: MarkdownEditorViewOptions): void {
+	const livePreview = options.livePreview !== false;
+	view.dom.classList.toggle('cm-live-preview-mode', livePreview);
+	view.dom.classList.toggle('cm-source-mode', !livePreview);
+	view.dom.classList.toggle('cm-with-line-numbers', options.showLineNumbers === true);
+}
+
+/** Reconfigure presentation-only editor options without rebuilding the document or losing undo history. */
+export function setMarkdownEditorViewOptions(view: EditorView, options: MarkdownEditorViewOptions): void {
+	view.dispatch({
+		effects: [
+			livePreviewCompartment.reconfigure(options.livePreview === false ? [] : livePreviewField),
+			lineNumbersCompartment.reconfigure(options.showLineNumbers ? lineNumbers() : []),
+		],
+	});
+	syncEditorModeClasses(view, options);
+}
 
 function parsedDelete(direction: DeleteDirection) {
 	return (view: EditorView): boolean => {
@@ -90,7 +115,7 @@ export function createMarkdownLivePreview(
 			markdownLanguageSupport,
 			syntaxHighlighting(markdownLivePreviewHighlightStyle),
 			markdownSearchExtensions(options.locale ?? 'zh'),
-			livePreviewField,
+			livePreviewCompartment.of(options.livePreview === false ? [] : livePreviewField),
 			editorHighlightField,
 			aiReviewField,
 			editorHighlightPointerHandler,
@@ -98,7 +123,7 @@ export function createMarkdownLivePreview(
 			history(),
 			editorKeymap(),
 			...markdownClipboardExtensions(options),
-			lineNumbers(),
+			lineNumbersCompartment.of(options.showLineNumbers ? lineNumbers() : []),
 			EditorView.lineWrapping,
 			editorTheme(window.matchMedia('(prefers-color-scheme: dark)').matches),
 			EditorView.updateListener.of((update) => {
@@ -113,6 +138,7 @@ export function createMarkdownLivePreview(
 		],
 	});
 	const view = new EditorView({ state, parent });
+	syncEditorModeClasses(view, options);
 	queueMicrotask(() => {
 		if (view.dom.isConnected) options.onHeadingsChange?.(collectLiveMarkdownHeadings(view.state));
 	});

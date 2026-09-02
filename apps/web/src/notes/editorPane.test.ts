@@ -19,14 +19,29 @@ it('bounds and lazily parses note view preferences', async () => {
 	const noteId = '00000000-0000-4000-8000-000000000001';
 	values.set(NOTE_VIEW_PREFERENCES_KEY, 'x'.repeat(MAX_NOTE_VIEW_PREFERENCES_CHARACTERS + 1));
 	resetNoteViewPreferencesCache();
-	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: false, font: 'sans' });
+	expect(noteViewPreferences(noteId)).toEqual({
+		fullWidth: false,
+		font: 'sans',
+		editingMode: 'live',
+		lineNumbers: false,
+	});
 	expect(values.has(NOTE_VIEW_PREFERENCES_KEY)).toBe(false);
 
 	values.set(NOTE_VIEW_PREFERENCES_KEY, JSON.stringify({ [noteId]: { fullWidth: true, font: 'serif' } }));
 	resetNoteViewPreferencesCache();
 	getItem.mockClear();
-	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: true, font: 'serif' });
-	expect(noteViewPreferences(noteId)).toEqual({ fullWidth: true, font: 'serif' });
+	expect(noteViewPreferences(noteId)).toEqual({
+		fullWidth: true,
+		font: 'serif',
+		editingMode: 'live',
+		lineNumbers: false,
+	});
+	expect(noteViewPreferences(noteId)).toEqual({
+		fullWidth: true,
+		font: 'serif',
+		editingMode: 'live',
+		lineNumbers: false,
+	});
 	expect(getItem).toHaveBeenCalledTimes(1);
 });
 

@@ -462,17 +462,33 @@ export class WikiLinkWidget extends SourceWidget {
 		} else {
 			const anchor = node as HTMLAnchorElement;
 			anchor.className = 'cm-live-inline-block cm-live-link cm-live-wikilink markdown-wikilink';
-			const headingTarget = this.link.target.includes('#')
-				? this.link.target.slice(this.link.target.indexOf('#') + 1)
-				: this.link.target;
-			anchor.href = `#${slugifyMarkdownHeading(headingTarget)}`;
+			const separator = this.link.target.indexOf('#');
+			const noteTarget = separator < 0 ? this.link.target : this.link.target.slice(0, separator);
+			const headingTarget = separator < 0 ? '' : this.link.target.slice(separator + 1);
+			anchor.href = noteTarget
+				? `#wikilink-${encodeURIComponent(this.link.target)}`
+				: `#${slugifyMarkdownHeading(headingTarget)}`;
+			anchor.dataset.wikiTarget = this.link.target;
 			anchor.textContent = label;
-			anchor.addEventListener('click', (event) => {
-				if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+			anchor.addEventListener('mousedown', (event) => {
+				if (event.button !== 0) return;
 				event.preventDefault();
-				const position = markdownHeadingPosition(view, headingTarget);
-				if (position === null) return;
-				view.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'start' }) });
+				event.stopPropagation();
+			});
+			anchor.addEventListener('click', (event) => {
+				if (event.button !== 0) return;
+				event.preventDefault();
+				if (!noteTarget) {
+					const position = markdownHeadingPosition(view, headingTarget);
+					if (position !== null) view.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'start' }) });
+					return;
+				}
+				anchor.dispatchEvent(
+					new CustomEvent<{ target: string }>('truespace:open-wikilink', {
+						bubbles: true,
+						detail: { target: this.link.target },
+					}),
+				);
 			});
 		}
 		bindSourceNavigation(node, this.from, this.source, 'text');

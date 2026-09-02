@@ -290,6 +290,8 @@ curl "https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01T00
 | `PATCH`  | `/api/v1/notes/folders/{id}` | 重命名目录   |
 | `DELETE` | `/api/v1/notes/folders/{id}` | 删除目录     |
 
+`GET /api/v1/notes` 支持 `page`、`limit`、`archived`、`folder` 与 `content` 查询参数。内部便签链接解析还会使用 `title` 做不区分大小写的完整标题匹配；该筛选仍受分页和会话鉴权约束。
+
 Notes API 通过同源 Cookie 验证会话，Pages 与 Worker 必须绑定同一个 `NOTES_DB`。
 与 Worker JSON API 一样，Notes 与 AI Pages Functions 对已知路径的不支持方法返回 `405 METHOD_NOT_ALLOWED`，并在 `Allow` 响应头中列出支持的方法。
 

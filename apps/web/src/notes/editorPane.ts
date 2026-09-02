@@ -1,4 +1,5 @@
 import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
+import { api } from '../api/client';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
 import { locale, t } from '../i18n';
 import {
@@ -14,22 +15,27 @@ import {
 } from '../ui/helpers';
 import { onDisconnect } from '../ui/lifecycle';
 import { flushNoteCommit, noteCommitStates } from './commits';
-import { ensureFolderNotesLoaded, optimisticallyUpdateNote } from './scope';
+import { emptyNotePage, ensureFolderNotesLoaded, mergeNotesIntoPage, optimisticallyUpdateNote } from './scope';
 import type { NoteChanges } from './outbox';
 import { noteFolderPath } from './folderTree';
 import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './controller';
 import { mountNoteOutline, type NoteOutlineHandle } from './outline';
+import { loadActiveNoteLinkIndex, resolveWikiNote } from './links';
 import { noteSaveCopy, paintNoteSaveStatus } from './status';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import {
 	noteExpandedFolders,
+	noteContentLoaded,
 	noteFolders,
 	notesData,
 	mobileNoteDialogOpen,
 	setFlushMobileNote,
 	setMobileNoteId,
 	setSelectedNoteFolderId,
+	setNotesData,
 } from './store';
+
+let pendingWikiHeading: { noteId: string; heading: string } | null = null;
 
 export function notePathMarkup(note: Note): string {
 	const title = note.title.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note');
@@ -78,11 +84,22 @@ export function revealNoteFolderInTree(folderId: string | null): void {
 }
 
 export type NoteFont = 'sans' | 'serif';
-export type NoteViewPreferences = { fullWidth: boolean; font: NoteFont };
+export type NoteEditingMode = 'live' | 'source';
+export type NoteViewPreferences = {
+	fullWidth: boolean;
+	font: NoteFont;
+	editingMode: NoteEditingMode;
+	lineNumbers: boolean;
+};
 export const NOTE_VIEW_PREFERENCES_KEY = 'r2_note_view_preferences';
 export const MAX_NOTE_VIEW_PREFERENCES_CHARACTERS = 32 * 1024;
 const MAX_NOTE_VIEW_PREFERENCES = 100;
-const DEFAULT_NOTE_VIEW_PREFERENCES: NoteViewPreferences = { fullWidth: false, font: 'sans' };
+const DEFAULT_NOTE_VIEW_PREFERENCES: NoteViewPreferences = {
+	fullWidth: false,
+	font: 'sans',
+	editingMode: 'live',
+	lineNumbers: false,
+};
 let noteViewPreferencesCache: Map<string, NoteViewPreferences> | null = null;
 
 function loadNoteViewPreferences(): Map<string, NoteViewPreferences> {
@@ -102,9 +119,15 @@ function loadNoteViewPreferences(): Map<string, NoteViewPreferences> {
 				throw new Error('Invalid note width preference');
 			if (value.font !== undefined && value.font !== 'sans' && value.font !== 'serif')
 				throw new Error('Invalid note font preference');
+			if (value.editingMode !== undefined && value.editingMode !== 'live' && value.editingMode !== 'source')
+				throw new Error('Invalid note editing mode preference');
+			if (value.lineNumbers !== undefined && typeof value.lineNumbers !== 'boolean')
+				throw new Error('Invalid line number preference');
 			preferences.set(noteId, {
 				fullWidth: value.fullWidth === true,
 				font: value.font === 'serif' ? 'serif' : 'sans',
+				editingMode: value.editingMode === 'source' ? 'source' : 'live',
+				lineNumbers: value.lineNumbers === true,
 			});
 		}
 	} catch {
@@ -159,6 +182,11 @@ export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPr
 	document.querySelectorAll<HTMLElement>(`[data-note-editor-id="${CSS.escape(noteId)}"]`).forEach((editor) => {
 		editor.classList.toggle('note-width-full', preferences.fullWidth);
 		editor.classList.toggle('note-font-serif', preferences.font === 'serif');
+		editor.classList.toggle('note-line-numbers', preferences.lineNumbers);
+		editor.classList.toggle('note-source-mode', preferences.editingMode === 'source');
+		editor
+			.querySelector<HTMLElement>('[data-note-source]')
+			?.dispatchEvent(new CustomEvent<NoteViewPreferences>('truespace:note-view-preferences', { detail: preferences }));
 		const display = editor.querySelector<HTMLElement>('[data-note-title-display]');
 		if (display) fitNoteTitleDisplay(display);
 	});
@@ -173,6 +201,26 @@ export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPr
 			button.classList.toggle('selected', selected);
 			button.setAttribute('aria-checked', String(selected));
 		});
+		const modeButton = toolbar.querySelector<HTMLElement>('[data-note-editing-mode]');
+		if (modeButton) {
+			const sourceMode = preferences.editingMode === 'source';
+			const label = sourceMode
+				? locale === 'zh'
+					? '切换到实时预览'
+					: 'Switch to Live Preview'
+				: locale === 'zh'
+					? '切换到源码模式'
+					: 'Switch to source mode';
+			modeButton.setAttribute('aria-label', label);
+			modeButton.setAttribute('title', label);
+			modeButton.setAttribute('aria-pressed', String(sourceMode));
+			modeButton.dataset.mode = preferences.editingMode;
+		}
+		const lineNumbersButton = toolbar.querySelector<HTMLElement>('[data-note-line-numbers]');
+		if (lineNumbersButton) {
+			lineNumbersButton.setAttribute('aria-checked', String(preferences.lineNumbers));
+			lineNumbersButton.classList.toggle('selected', preferences.lineNumbers);
+		}
 	});
 }
 
@@ -189,6 +237,15 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 	const serifLabel = locale === 'zh' ? '衬线' : 'Serif';
 	const sansLabel = locale === 'zh' ? '非衬线' : 'Sans serif';
 	const fullWidthLabel = locale === 'zh' ? '全宽' : 'Full width';
+	const lineNumbersLabel = locale === 'zh' ? '显示行号' : 'Show line numbers';
+	const editingModeLabel =
+		preferences.editingMode === 'source'
+			? locale === 'zh'
+				? '切换到实时预览'
+				: 'Switch to Live Preview'
+			: locale === 'zh'
+				? '切换到源码模式'
+				: 'Switch to source mode';
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
 	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${new Date(selected.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</time>`;
 	const fontChoice = (font: 'sans' | 'serif', label: string) =>
@@ -217,6 +274,17 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 			trailingIcon: 'check',
 			trailingIconClassName: 'note-menu-check',
 			attributes: { 'data-note-full-width': true, role: 'menuitemcheckbox', 'aria-checked': preferences.fullWidth },
+		})}
+		${menuItemMarkup({
+			icon: 'list-ordered',
+			label: lineNumbersLabel,
+			trailingIcon: 'check',
+			trailingIconClassName: 'note-menu-check',
+			attributes: {
+				'data-note-line-numbers': true,
+				role: 'menuitemcheckbox',
+				'aria-checked': preferences.lineNumbers,
+			},
 		})}
 		${menuItemMarkup({ icon: 'folder-input', label: moveLabel, attributes: { 'data-note-move': true } })}
 		${menuItemMarkup({
@@ -255,6 +323,16 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 			'aria-haspopup': 'dialog',
 		},
 	});
+	const editingModeButton = iconButtonMarkup({
+		icon: 'code-xml',
+		label: editingModeLabel,
+		className: 'row-action note-editing-mode',
+		attributes: {
+			'data-note-editing-mode': true,
+			'data-mode': preferences.editingMode,
+			'aria-pressed': preferences.editingMode === 'source',
+		},
+	});
 	const assistantButton = assistantActionButtonMarkup({
 		label: aiLabel,
 		attributes: { 'data-note-ai-chat': true, 'aria-expanded': false },
@@ -279,7 +357,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 			${mobile ? '' : lastModifiedMarkup}
 		</div>
 		<div class="note-actions-tools">
-			${findButton}${exportButton}${pinButton}${assistantButton}${moreMenu}${refreshButton}
+			${editingModeButton}${findButton}${exportButton}${pinButton}${assistantButton}${moreMenu}${refreshButton}
 		</div>
 	</div>`;
 }
@@ -318,7 +396,7 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 			content: `${iconMarkup('sparkles')}<span>${label}</span>`,
 			attributes: { 'data-mobile-ai-action': action },
 		});
-	return `<section class="note-editor ${mobile ? 'note-editor-mobile' : 'note-editor-desktop'} ${preferences.fullWidth ? 'note-width-full' : ''} ${preferences.font === 'serif' ? 'note-font-serif' : ''}" data-note-editor-id="${html(selected.id)}">
+	return `<section class="note-editor ${mobile ? 'note-editor-mobile' : 'note-editor-desktop'} ${preferences.fullWidth ? 'note-width-full' : ''} ${preferences.font === 'serif' ? 'note-font-serif' : ''} ${preferences.lineNumbers ? 'note-line-numbers' : ''} ${preferences.editingMode === 'source' ? 'note-source-mode' : ''}" data-note-editor-id="${html(selected.id)}">
 		${!mobile ? noteToolbarMarkup(selected) : ''}
 		<form data-note-form>
 			${mobile ? `<div class="note-editor-head">${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '返回' : 'Back', className: 'row-action note-mobile-back', attributes: { 'data-note-close': true } })}${notePathMarkup(selected)}${noteActionControlsMarkup(selected, false, true)}</div>` : ''}
@@ -584,12 +662,59 @@ export function bindNoteEditor(
 	const actionButtons = (selector: string): HTMLElement[] =>
 		actionHosts.flatMap((host) => [...host.querySelectorAll<HTMLElement>(selector)]);
 	let openContentSearch: (() => void) | undefined;
+	let scrollToCurrentHeading: ((heading: string) => boolean) | undefined;
+	let wikiLinkRequest = 0;
 	let searchRequested = false;
 	const requestContentSearch = () => {
 		if (openContentSearch) openContentSearch();
 		else searchRequested = true;
 	};
 	actionButtons('[data-note-find]').forEach((button) => button.addEventListener('click', requestContentSearch));
+	root.addEventListener('truespace:open-wikilink', (event) => {
+		const target = (event as CustomEvent<{ target?: unknown }>).detail?.target;
+		if (typeof target !== 'string' || !target.trim()) return;
+		event.stopPropagation();
+		const request = ++wikiLinkRequest;
+		void (async () => {
+			const separator = target.indexOf('#');
+			const headingTarget = separator < 0 ? '' : target.slice(separator + 1).trim();
+			const known = [
+				...new Map(
+					[...(notesData?.items ?? []), ...(data.items ?? []), selected].map((note) => [note.id, note] as const),
+				).values(),
+			];
+			let linked = resolveWikiNote(target, known, noteFolders);
+			if (!linked) linked = resolveWikiNote(target, await loadActiveNoteLinkIndex(target), noteFolders);
+			if (request !== wikiLinkRequest || !root.isConnected) return;
+			if (!linked) {
+				toast(
+					locale === 'zh'
+						? `未找到链接的便签：${target.split('#', 1)[0]}`
+						: `Linked note not found: ${target.split('#', 1)[0]}`,
+				);
+				return;
+			}
+			if (linked.id === selected.id) {
+				if (headingTarget && !scrollToCurrentHeading?.(headingTarget))
+					toast(locale === 'zh' ? `未找到章节：${headingTarget}` : `Section not found: ${headingTarget}`);
+				return;
+			}
+			await flushNoteCommit(selected.id);
+			if (request !== wikiLinkRequest || !root.isConnected) return;
+			const full = await api.getNote(linked.id);
+			if (request !== wikiLinkRequest || !root.isConnected) return;
+			if (!notesData) setNotesData(emptyNotePage());
+			mergeNotesIntoPage(notesData!, [full], true);
+			noteContentLoaded.add(full.id);
+			if (full.folderId) {
+				for (const folder of noteFolderPath(noteFolders, full.folderId)) noteExpandedFolders.add(folder.id);
+				setSelectedNoteFolderId(full.folderId);
+			} else setSelectedNoteFolderId(null);
+			pendingWikiHeading = headingTarget ? { noteId: full.id, heading: headingTarget } : null;
+			history.pushState({}, '', `/notes/${encodeURIComponent(full.id)}`);
+			paintNotes(notesData!, full.id, mobile);
+		})().catch((error) => toast(errorMessage(error)));
+	});
 	root.addEventListener('keydown', (event) => {
 		if (
 			event.defaultPrevented ||
@@ -639,77 +764,105 @@ export function bindNoteEditor(
 	const outline = root.querySelector<HTMLElement>('[data-note-outline]');
 	let outlineController: NoteOutlineHandle | undefined;
 	void import('../editor/markdownLivePreview')
-		.then(({ createMarkdownLivePreview, scrollToMarkdownHeading, markdownHeadingPosition, openMarkdownSearch }) => {
-			if (!source.isConnected) return;
-			const view = createMarkdownLivePreview(source, draftContent, {
-				locale,
-				onChange: (value, immediate) => {
-					draftContent = value.replaceAll('\r', '');
-					syncAiEmptyPrompt?.();
-					optimisticallyUpdateNote(data, selected, { content: draftContent });
-					reorderVisibleNoteCards(data);
-					if (immediate) void flushNoteCommit(selected.id);
-				},
-				onHeadingsChange: (headings) => outlineController?.update(headings),
-				onImageTooLarge: () =>
-					toast(locale === 'zh' ? '图片超过 256 KB，暂不允许粘贴' : 'Images over 256 KB cannot be pasted yet'),
-				onImageReadError: () => toast(locale === 'zh' ? '无法读取粘贴的图片' : 'Could not read the pasted image'),
-			});
-			openContentSearch = () => openMarkdownSearch(view);
-			if (searchRequested) {
-				searchRequested = false;
-				openContentSearch();
-			}
-			if (outline && compose) {
-				outlineController = mountNoteOutline({
-					outline,
-					compose,
-					view,
-					locale,
-					headingPosition: (id) => markdownHeadingPosition(view, id),
-					scrollToHeading: (id) => {
-						void scrollToMarkdownHeading(view, id);
-					},
-				});
-			}
-			let destroyAi: (() => void) | undefined;
-			onDisconnect(source, () => {
-				destroyAi?.();
-				outlineController?.destroy();
-				titleResizeObserver.disconnect();
-				view.destroy();
-			});
-			if (heading) view.scrollDOM.insertBefore(heading, view.contentDOM);
-			view.requestMeasure();
-			requestAnimationFrame(() => {
+		.then(
+			({
+				createMarkdownLivePreview,
+				setMarkdownEditorViewOptions,
+				scrollToMarkdownHeading,
+				markdownHeadingPosition,
+				openMarkdownSearch,
+			}) => {
 				if (!source.isConnected) return;
+				const viewPreferences = noteViewPreferences(selected.id);
+				const view = createMarkdownLivePreview(source, draftContent, {
+					locale,
+					livePreview: viewPreferences.editingMode === 'live',
+					showLineNumbers: viewPreferences.lineNumbers,
+					onChange: (value, immediate) => {
+						draftContent = value.replaceAll('\r', '');
+						syncAiEmptyPrompt?.();
+						optimisticallyUpdateNote(data, selected, { content: draftContent });
+						reorderVisibleNoteCards(data);
+						if (immediate) void flushNoteCommit(selected.id);
+					},
+					onHeadingsChange: (headings) => outlineController?.update(headings),
+					onImageTooLarge: () =>
+						toast(locale === 'zh' ? '图片超过 256 KB，暂不允许粘贴' : 'Images over 256 KB cannot be pasted yet'),
+					onImageReadError: () => toast(locale === 'zh' ? '无法读取粘贴的图片' : 'Could not read the pasted image'),
+				});
+				source.addEventListener('truespace:note-view-preferences', (event) => {
+					const next = (event as CustomEvent<NoteViewPreferences>).detail;
+					if (!next || !view.dom.isConnected) return;
+					setMarkdownEditorViewOptions(view, {
+						livePreview: next.editingMode === 'live',
+						showLineNumbers: next.lineNumbers,
+					});
+				});
+				openContentSearch = () => openMarkdownSearch(view);
+				scrollToCurrentHeading = (headingTarget) => scrollToMarkdownHeading(view, headingTarget);
+				if (pendingWikiHeading?.noteId === selected.id) {
+					const { heading: headingTarget } = pendingWikiHeading;
+					pendingWikiHeading = null;
+					requestAnimationFrame(() => {
+						if (view.dom.isConnected && !scrollToMarkdownHeading(view, headingTarget))
+							toast(locale === 'zh' ? `未找到章节：${headingTarget}` : `Section not found: ${headingTarget}`);
+					});
+				}
+				if (searchRequested) {
+					searchRequested = false;
+					openContentSearch();
+				}
+				if (outline && compose) {
+					outlineController = mountNoteOutline({
+						outline,
+						compose,
+						view,
+						locale,
+						headingPosition: (id) => markdownHeadingPosition(view, id),
+						scrollToHeading: (id) => {
+							void scrollToMarkdownHeading(view, id);
+						},
+					});
+				}
+				let destroyAi: (() => void) | undefined;
+				onDisconnect(source, () => {
+					destroyAi?.();
+					outlineController?.destroy();
+					titleResizeObserver.disconnect();
+					view.destroy();
+				});
+				if (heading) view.scrollDOM.insertBefore(heading, view.contentDOM);
 				view.requestMeasure();
 				requestAnimationFrame(() => {
 					if (!source.isConnected) return;
-					source.classList.remove('note-source-pending');
-					source.removeAttribute('aria-busy');
+					view.requestMeasure();
+					requestAnimationFrame(() => {
+						if (!source.isConnected) return;
+						source.classList.remove('note-source-pending');
+						source.removeAttribute('aria-busy');
+					});
 				});
-			});
-			let syncAiEmptyPrompt: (() => void) | undefined;
-			void import('../editor/aiAssistant').then(({ bindMarkdownAiAssistant }) => {
-				if (!source.isConnected) return;
-				const ai = bindMarkdownAiAssistant(view, source, locale, {
-					onError: (error) => toast(errorMessage(error)),
-					noteId: selected.id,
-					noteTitle: () => title.value.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note'),
-					onTitleChange: (nextTitle) => {
-						optimisticallyUpdateNote(data, selected, { title: nextTitle });
-						title.value = nextTitle;
-						resizeTitle();
-						syncNoteTitle(selected, title);
-						reorderVisibleNoteCards(data);
-					},
+				let syncAiEmptyPrompt: (() => void) | undefined;
+				void import('../editor/aiAssistant').then(({ bindMarkdownAiAssistant }) => {
+					if (!source.isConnected) return;
+					const ai = bindMarkdownAiAssistant(view, source, locale, {
+						onError: (error) => toast(errorMessage(error)),
+						noteId: selected.id,
+						noteTitle: () => title.value.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note'),
+						onTitleChange: (nextTitle) => {
+							optimisticallyUpdateNote(data, selected, { title: nextTitle });
+							title.value = nextTitle;
+							resizeTitle();
+							syncNoteTitle(selected, title);
+							reorderVisibleNoteCards(data);
+						},
+					});
+					destroyAi = ai.destroy;
+					// onChange must call syncEmptyPrompt only — never destroy (that closed the review UI after DIFF).
+					syncAiEmptyPrompt = ai.syncEmptyPrompt;
 				});
-				destroyAi = ai.destroy;
-				// onChange must call syncEmptyPrompt only — never destroy (that closed the review UI after DIFF).
-				syncAiEmptyPrompt = ai.syncEmptyPrompt;
-			});
-		})
+			},
+		)
 		.catch((error) => {
 			console.error('Markdown editor failed to load', error);
 			renderNoteEditorLoadFailure(source, draftContent, actionButtons('[data-note-find]'), locale);
@@ -784,6 +937,26 @@ export function bindNoteEditor(
 			const font = button.dataset.noteFont;
 			if (font !== 'sans' && font !== 'serif') return;
 			applyNoteViewPreferences(selected.id, saveNoteViewPreferences(selected.id, { font }));
+		}),
+	);
+	actionButtons('[data-note-editing-mode]').forEach((button) =>
+		button.addEventListener('click', () => {
+			const preferences = noteViewPreferences(selected.id);
+			applyNoteViewPreferences(
+				selected.id,
+				saveNoteViewPreferences(selected.id, {
+					editingMode: preferences.editingMode === 'live' ? 'source' : 'live',
+				}),
+			);
+		}),
+	);
+	actionButtons('[data-note-line-numbers]').forEach((button) =>
+		button.addEventListener('click', () => {
+			const preferences = noteViewPreferences(selected.id);
+			applyNoteViewPreferences(
+				selected.id,
+				saveNoteViewPreferences(selected.id, { lineNumbers: !preferences.lineNumbers }),
+			);
 		}),
 	);
 	actionButtons('[data-note-archive]').forEach((button) =>

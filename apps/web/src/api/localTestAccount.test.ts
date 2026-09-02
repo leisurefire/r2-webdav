@@ -42,6 +42,18 @@ describe('local test account', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it('resolves internal-link candidates by exact title without loading note bodies', async () => {
+		await api.login('test', 'test');
+		await api.createNote('Project Plan', 'private body');
+		await api.createNote('Project Planning', 'other body');
+
+		const page = await api.notesByTitle('project plan');
+
+		expect(page.items).toHaveLength(1);
+		expect(page.items[0]).toMatchObject({ title: 'Project Plan', content: '' });
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it('removes a stale bearer token and cannot reuse it while the test session is active', async () => {
 		await api.login('test', 'test');
 		localStorage.setItem(

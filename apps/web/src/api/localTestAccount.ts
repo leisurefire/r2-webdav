@@ -483,13 +483,23 @@ export const localTestApi = {
 		data.events = data.events.filter((event) => event !== existing);
 		save(data);
 	},
-	notes(page = 1, archived = false, folderId?: string | null, limit = 50, includeContent = true): NotePage {
+	notes(
+		page = 1,
+		archived = false,
+		folderId?: string | null,
+		limit = 50,
+		includeContent = true,
+		title?: string,
+	): NotePage {
 		const safePage = Number.isSafeInteger(page) ? Math.max(1, page) : 1;
 		const safeLimit = Number.isSafeInteger(limit) ? Math.min(50, Math.max(1, limit)) : 50;
 		if (folderId !== undefined && folderId !== null && !isUuid(folderId)) throw new Error('Invalid note folder');
 		const matching = load()
 			.notes.filter(
-				(note) => note.archived === archived && (folderId === undefined || (note.folderId ?? null) === folderId),
+				(note) =>
+					note.archived === archived &&
+					(folderId === undefined || (note.folderId ?? null) === folderId) &&
+					(title === undefined || note.title.localeCompare(title, undefined, { sensitivity: 'accent' }) === 0),
 			)
 			.sort(
 				(a, b) =>

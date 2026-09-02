@@ -723,6 +723,24 @@ describe('Pages Functions security boundaries', () => {
 		expect(response.status).toBe(400);
 	});
 
+	it('rejects invalid internal-link title filters before querying D1', async () => {
+		const database = {
+			prepare() {
+				throw new Error('invalid title filters must not reach D1');
+			},
+		} as unknown as D1Database;
+		for (const title of ['', 'x'.repeat(201), 'unsafe\u0000title']) {
+			const response = await handleNotes({
+				request: new Request(`https://app.example.test/api/v1/notes?title=${encodeURIComponent(title)}`, {
+					headers: { Authorization: 'Bearer test' },
+				}),
+				env: { NOTES_DB: database },
+				params: {},
+			} as unknown as Parameters<typeof handleNotes>[0]);
+			expect(response.status).toBe(400);
+		}
+	});
+
 	it.each([
 		{
 			label: 'new note title',

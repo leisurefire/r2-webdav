@@ -1,0 +1,121 @@
+import type { Note, NoteFolder, NotePage } from '@r2-webdav/shared-types';
+import { api } from '../api/client';
+import { noteFolderPath } from './folderTree';
+import { MAX_NOTE_PAGE_ITEMS, normalizeNote } from './validation';
+
+const NOTE_LINK_INDEX_TTL_MS = 60_000;
+const cachedIndexes = new Map<string, { items: Note[]; expiresAt: number }>();
+const indexRequests = new Map<string, Promise<Note[]>>();
+
+function decodedWikiTarget(value: string): string {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return value;
+	}
+}
+
+export function normalizeWikiNoteTarget(value: string): string {
+	return decodedWikiTarget(value)
+		.replaceAll('\\', '/')
+		.replace(/\.md$/i, '')
+		.replace(/^\/+|\/+$/g, '')
+		.trim()
+		.toLocaleLowerCase();
+}
+
+export function noteWikiPath(note: Note, folders: readonly NoteFolder[]): string {
+	return [...noteFolderPath(folders as NoteFolder[], note.folderId), { name: note.title }]
+		.map((item) => item.name.trim())
+		.filter(Boolean)
+		.join('/');
+}
+
+/** Resolve Obsidian-style shortest paths deterministically when duplicate note titles exist. */
+export function resolveWikiNote(
+	target: string,
+	notes: readonly Note[],
+	folders: readonly NoteFolder[],
+): Note | undefined {
+	const noteTarget = target.split('#', 1)[0] ?? '';
+	const normalized = normalizeWikiNoteTarget(noteTarget);
+	if (!normalized) return undefined;
+	const exactPath = notes.find((note) => normalizeWikiNoteTarget(noteWikiPath(note, folders)) === normalized);
+	if (exactPath) return exactPath;
+	const title = normalized.split('/').at(-1)!;
+	return notes
+		.filter((note) => normalizeWikiNoteTarget(note.title) === title)
+		.sort((left, right) => {
+			const leftPath = noteWikiPath(left, folders);
+			const rightPath = noteWikiPath(right, folders);
+			return leftPath.split('/').length - rightPath.split('/').length || leftPath.localeCompare(rightPath);
+		})[0];
+}
+
+async function fetchActiveNoteIndex(
+	title: string,
+	load: (page: number, title: string) => Promise<NotePage> = (page, value) => api.notesByTitle(value, page),
+): Promise<Note[]> {
+	const items: Note[] = [];
+	const seen = new Set<string>();
+	let page = 1;
+	let hasMore = true;
+	while (hasMore) {
+		const next = await load(page, title);
+		if (
+			next.page !== page ||
+			!Number.isSafeInteger(next.pageSize) ||
+			next.pageSize < 1 ||
+			next.pageSize > 50 ||
+			!Number.isSafeInteger(next.total) ||
+			next.total < 0 ||
+			next.total > MAX_NOTE_PAGE_ITEMS ||
+			next.items.length > 50 ||
+			typeof next.hasMore !== 'boolean'
+		)
+			throw new Error('The note link index is invalid');
+		for (const candidate of next.items) {
+			const note = normalizeNote(candidate);
+			if (!note || note.archived || seen.has(note.id)) throw new Error('The note link index contains invalid notes');
+			seen.add(note.id);
+			items.push(note);
+		}
+		if (items.length > MAX_NOTE_PAGE_ITEMS || (next.hasMore && next.items.length === 0))
+			throw new Error('The note link index exceeds the browser safety limit');
+		hasMore = next.hasMore;
+		page += 1;
+	}
+	return items;
+}
+
+/** Lazily load exact-title metadata only when an internal link is followed. */
+export function loadActiveNoteLinkIndex(target: string, force = false): Promise<Note[]> {
+	const title = decodedWikiTarget(target.split('#', 1)[0] ?? '')
+		.replaceAll('\\', '/')
+		.replace(/\.md$/i, '')
+		.split('/')
+		.at(-1)
+		?.trim();
+	if (!title || title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) return Promise.resolve([]);
+	const key = title.toLocaleLowerCase();
+	const now = Date.now();
+	const cached = cachedIndexes.get(key);
+	if (!force && cached && cached.expiresAt > now) return Promise.resolve(cached.items);
+	const pending = indexRequests.get(key);
+	if (!force && pending) return pending;
+	const request = fetchActiveNoteIndex(title).then((items) => {
+		cachedIndexes.set(key, { items, expiresAt: Date.now() + NOTE_LINK_INDEX_TTL_MS });
+		return items;
+	});
+	indexRequests.set(key, request);
+	return request.finally(() => {
+		if (indexRequests.get(key) === request) indexRequests.delete(key);
+	});
+}
+
+export function resetNoteLinkIndex(): void {
+	cachedIndexes.clear();
+	indexRequests.clear();
+}
+
+if (typeof window !== 'undefined') window.addEventListener('truespace:session-ended', resetNoteLinkIndex);

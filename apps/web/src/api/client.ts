@@ -960,6 +960,11 @@ export const api = {
 		const content = options.content === false ? '&content=0' : '';
 		return notesRequest(`?page=${page}&limit=${pageSize}&archived=${archived ? '1' : '0'}${folder}${content}`);
 	},
+	notesByTitle(title: string, page = 1): Promise<NotePage> {
+		const value = title.trim();
+		if (isTestSession()) return localResult(() => localTestApi.notes(page, false, undefined, 50, false, value));
+		return notesRequest(`?page=${page}&limit=50&archived=0&content=0&title=${encodeURIComponent(value)}`);
+	},
 	getNote(id: string): Promise<Note> {
 		if (isTestSession()) return localResult(() => localTestApi.getNote(id));
 		return notesRequest(`/${encodeURIComponent(id)}`);

@@ -25,6 +25,8 @@ export {
 	createMarkdownLivePreview,
 	markdownLanguageSupport,
 	markdownLivePreviewHighlightStyle,
+	setMarkdownEditorViewOptions,
+	type MarkdownEditorViewOptions,
 	type MarkdownLivePreviewOptions,
 } from './markdownEditor';
 export { markdownSearchExtensions, openMarkdownSearch } from './markdownSearch';

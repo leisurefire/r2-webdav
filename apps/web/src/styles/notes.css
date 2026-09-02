@@ -507,12 +507,16 @@
 .note-source {
 	position: relative;
 	--note-content-inset: max(0px, calc((100cqw - 920px) / 2));
-	--note-gutter-width: 38px;
+	--note-gutter-width: 0px;
 	--note-heading-space: 118px;
 	--note-title-size: 40px;
 	--note-heading-padding: 42px 24px 14px;
 	--note-heading-edit-margin: 28px 10px 0;
 	--note-heading-edit-padding: 14px;
+}
+
+.note-editor.note-line-numbers .note-source {
+	--note-gutter-width: 38px;
 }
 
 /* Keep the title on its final gutter-aligned track while CodeMirror loads. */
@@ -2149,12 +2153,12 @@ details.markdown-callout > .markdown-callout-title::marker {
 	font-weight: 600;
 }
 
-.note-action-more [data-note-full-width] .note-menu-check {
+.note-action-more :is([data-note-full-width], [data-note-line-numbers]) .note-menu-check {
 	margin-left: auto;
 	opacity: 0;
 }
 
-.note-action-more [data-note-full-width][aria-checked='true'] .note-menu-check {
+.note-action-more :is([data-note-full-width], [data-note-line-numbers])[aria-checked='true'] .note-menu-check {
 	opacity: 1;
 }
 

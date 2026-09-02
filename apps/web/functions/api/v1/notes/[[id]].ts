@@ -216,6 +216,13 @@ async function listNotes(request: Request, env: Env, owner: string): Promise<Res
 	if (folderFilter && folderFilter !== 'root' && !isUuid(folderFilter)) {
 		return error('BAD_REQUEST', 'Invalid folder ID', 400);
 	}
+	const titleFilter = url.searchParams.get('title');
+	if (
+		titleFilter !== null &&
+		(!titleFilter.trim() || titleFilter.length > 200 || CONTROL_CHARACTERS.test(titleFilter))
+	) {
+		return error('BAD_REQUEST', 'Invalid note title filter', 400);
+	}
 	const offset = (page - 1) * pageSize;
 	if (offset > MAX_NOTE_OFFSET) return error('BAD_REQUEST', 'Requested page is too far from the start', 400);
 	let where = 'user_id = ? AND is_archived = ?';
@@ -224,6 +231,10 @@ async function listNotes(request: Request, env: Env, owner: string): Promise<Res
 	else if (folderFilter) {
 		where += ' AND folder_id = ?';
 		bindings.push(folderFilter);
+	}
+	if (titleFilter !== null) {
+		where += ' AND title = ? COLLATE NOCASE';
+		bindings.push(titleFilter.trim());
 	}
 	const select = includeContent
 		? 'id, title, content, is_pinned, is_archived, created_at, updated_at, accessed_at, folder_id'
