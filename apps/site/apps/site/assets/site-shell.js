@@ -107,7 +107,6 @@ class SiteNavbar extends HTMLElementBase {
 		const docsBase = resolveDocsBase(this.getAttribute('docs-base'), siteBase);
 		const appUrl = resolveAppUrl(this.getAttribute('app-url') || APP_URL, siteBase, window.location.origin);
 		const path = normalizePagePath(window.location.pathname);
-		syncAppLinks(appUrl);
 		const items = [
 			{ label: '介绍', href: siteBase, active: path === normalizePagePath(siteBase) },
 			{ label: '文档', href: docsBase, active: path === normalizePagePath(docsBase) },
@@ -123,7 +122,7 @@ class SiteNavbar extends HTMLElementBase {
 			})
 			.join('');
 		const appLink = appUrl
-			? `<a class="nav-icon-link" href="${appUrl}" title="打开应用" aria-label="打开应用">${appIcon}</a>`
+			? `<a class="nav-icon-link" data-app-link title="打开应用" aria-label="打开应用">${appIcon}</a>`
 			: '';
 		this.innerHTML = `
       <header class="site-header">
@@ -141,6 +140,8 @@ class SiteNavbar extends HTMLElementBase {
           </div>
         </div>
       </header>`;
+		// Assign URLs through the DOM so query values containing HTML entities stay intact.
+		syncAppLinks(appUrl);
 		const toggle = this.querySelector('.nav-toggle');
 		const nav = this.querySelector('.site-nav');
 		if (!toggle || !nav) return;
