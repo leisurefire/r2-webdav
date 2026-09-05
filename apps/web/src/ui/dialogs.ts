@@ -1,4 +1,5 @@
 import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html, inputMarkup } from './markup';
+import { onDisconnect } from './lifecycle';
 
 export type ModalSize = 'small' | 'medium' | 'large';
 
@@ -18,12 +19,17 @@ export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOpt
 	const dismissOnBackdrop = (event: MouseEvent) => {
 		if (options.dismissOnBackdrop && event.target === dialog) dialog.close('cancel');
 	};
-	dialog.addEventListener('click', dismissOnBackdrop);
-	dialog.addEventListener(
-		'close',
-		() => {
-			dialog.removeEventListener('click', dismissOnBackdrop);
+	let closed = false;
+	let unregisterDisconnect = () => {};
+	const finish = () => {
+		if (closed) return;
+		closed = true;
+		unregisterDisconnect();
+		dialog.removeEventListener('close', finish);
+		dialog.removeEventListener('click', dismissOnBackdrop);
+		try {
 			options.onClose?.();
+		} finally {
 			const currentFocus = document.activeElement;
 			dialog.remove();
 			if (
@@ -37,10 +43,12 @@ export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOpt
 			) {
 				returnFocus.focus({ preventScroll: true });
 			}
-		},
-		{ once: true },
-	);
+		}
+	};
+	dialog.addEventListener('click', dismissOnBackdrop);
+	dialog.addEventListener('close', finish, { once: true });
 	document.body.append(dialog);
+	unregisterDisconnect = onDisconnect(dialog, finish);
 	dialog.showModal();
 }
 

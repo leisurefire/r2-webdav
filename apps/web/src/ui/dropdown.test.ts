@@ -118,4 +118,41 @@ describe('enhanceSelect viewport placement', () => {
 		expect(document.querySelector('.custom-select-empty')?.textContent).toBe('No matches');
 		handle.destroy();
 	});
+
+	it('cancels deferred focus when closed and cannot reopen after destruction', () => {
+		const frames = new Map<number, FrameRequestCallback>();
+		vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+			frames.set(1, callback);
+			return 1;
+		});
+		vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+		document.body.innerHTML = '<button id="destination">Next</button><select><option>One</option></select>';
+		const handle = enhanceSelect(document.querySelector('select')!, { searchable: true });
+		handle.open();
+		handle.close();
+		const destination = document.querySelector<HTMLButtonElement>('#destination')!;
+		destination.focus();
+		for (const callback of frames.values()) callback(0);
+		expect(document.activeElement).toBe(destination);
+		expect(frames.size).toBe(0);
+		handle.destroy();
+		handle.open();
+		expect(document.querySelector('.custom-select-menu')).toBeNull();
+	});
+
+	it('skips disabled optgroups and filtered options during keyboard navigation', () => {
+		document.body.innerHTML =
+			'<select><optgroup label="Disabled" disabled><option>Alpha</option></optgroup><option>Beta</option><option>Gamma</option></select>';
+		const handle = enhanceSelect(document.querySelector('select')!, { searchable: true });
+		handle.open();
+		const choices = [...document.querySelectorAll<HTMLButtonElement>('.custom-select-option')];
+		expect(choices[0].disabled).toBe(true);
+		const search = document.querySelector<HTMLInputElement>('.custom-select-search-input')!;
+		search.value = 'Beta';
+		search.dispatchEvent(new Event('input'));
+		choices[1].focus();
+		choices[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+		expect(document.activeElement).toBe(choices[1]);
+		handle.destroy();
+	});
 });

@@ -50,4 +50,16 @@ describe('modal dialog focus', () => {
 
 		expect(document.activeElement).toBe(destination);
 	});
+
+	it('runs cleanup once when navigation removes a dialog without a close event', async () => {
+		installShowModal(() => {});
+		const dialog = createModalDialog('small');
+		const onClose = vi.fn();
+		showModalDialog(dialog, { onClose });
+		dialog.remove();
+		await Promise.resolve();
+		expect(onClose).toHaveBeenCalledOnce();
+		dialog.dispatchEvent(new Event('close'));
+		expect(onClose).toHaveBeenCalledOnce();
+	});
 });

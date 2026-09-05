@@ -3,9 +3,58 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	vi.resetModules();
 	document.body.replaceChildren();
+});
+
+it('removes account-menu document listeners when the shell is replaced', async () => {
+	vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+	document.body.innerHTML = '<div id="app"></div>';
+	const { shell } = await import('./shell');
+	const added = vi.spyOn(document, 'addEventListener');
+	const removed = vi.spyOn(document, 'removeEventListener');
+	shell('files', 'Files');
+	document.querySelector<HTMLButtonElement>('#brand-menu-toggle')!.click();
+	const outsideClick = added.mock.calls.find(([type]) => type === 'click')?.[1];
+	expect(outsideClick).toBeTypeOf('function');
+	shell('links', 'Links');
+	await Promise.resolve();
+	expect(removed).toHaveBeenCalledWith('click', outsideClick);
+});
+
+it('formats a delayed unauthorized response without logging out a newer session', async () => {
+	const stored = new Map([['r2_session_token', 'new-session-token']]);
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => stored.get(key) ?? null,
+		setItem: (key: string, value: string) => stored.set(key, value),
+		removeItem: (key: string) => stored.delete(key),
+	});
+	const pushState = vi.spyOn(history, 'pushState');
+	const { ApiError } = await import('./api/client');
+	const { errorMessage } = await import('./shell');
+	expect(errorMessage(new ApiError('Expired old session', 401, 'UNAUTHORIZED'))).toBe('Expired old session');
+	expect(stored.get('r2_session_token')).toBe('new-session-token');
+	expect(pushState).not.toHaveBeenCalled();
+});
+
+it('renders all statically declared UI icons through the shared registry', async () => {
+	const modules = import.meta.glob('./**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<
+		string,
+		string
+	>;
+	const names = new Set<string>();
+	for (const [path, source] of Object.entries(modules)) {
+		if (path.endsWith('.test.ts')) continue;
+		for (const match of source.matchAll(/(?:data-lucide="|\bicon:\s*'|\biconMarkup\(')([a-z][a-z0-9-]*)/g))
+			names.add(match[1]);
+	}
+	document.body.innerHTML = `<div id="app">${[...names].map((name) => `<i data-lucide="${name}"></i>`).join('')}</div>`;
+	const { refreshIcons } = await import('./shell');
+	refreshIcons();
+	expect([...document.querySelectorAll('i[data-lucide]')].map((node) => node.getAttribute('data-lucide'))).toEqual([]);
+	expect(document.querySelectorAll('svg').length).toBe(names.size);
 });
 
 it('opens and traverses the account menu with standard menu keys', async () => {

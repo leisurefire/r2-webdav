@@ -93,6 +93,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	let open = false;
 	let typeahead = '';
 	let typeaheadTimer = 0;
+	let focusFrame = 0;
+	let destroyed = false;
 
 	const selectedOption = () => select.selectedOptions[0] ?? select.options[0];
 	const accessibleLabel = () => {
@@ -139,6 +141,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		menu.style.bottom = 'auto';
 	};
 	const close = () => {
+		if (focusFrame) cancelAnimationFrame(focusFrame);
+		focusFrame = 0;
 		if (!open) return;
 		open = false;
 		menu.classList.remove('is-open');
@@ -155,14 +159,16 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		button.setAttribute('aria-expanded', 'false');
 		root.classList.remove('open');
 	};
-	const focusOption = (offset: number) => {
-		const rows = [...menu.querySelectorAll<HTMLButtonElement>('.custom-select-option:not(:disabled)')].filter(
+	const visibleOptions = () =>
+		[...menu.querySelectorAll<HTMLButtonElement>('.custom-select-option:not(:disabled)')].filter(
 			(item) => !item.closest<HTMLElement>('.custom-select-row')?.hidden,
 		);
+	const focusOption = (offset: number) => {
+		const rows = visibleOptions();
 		if (!rows.length) return;
 		const active =
 			document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement as HTMLButtonElement) : -1;
-		rows[(active + offset + rows.length) % rows.length].focus();
+		rows[active < 0 ? (offset < 0 ? rows.length - 1 : 0) : (active + offset + rows.length) % rows.length].focus();
 	};
 	const choose = (value: string) => {
 		if (select.value !== value) {
@@ -205,7 +211,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			const choice = createButtonElement({ className: 'custom-select-option' });
 			choice.setAttribute('role', 'option');
 			choice.setAttribute('aria-selected', String(option.selected));
-			choice.disabled = option.disabled;
+			choice.disabled =
+				option.disabled || (option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled);
 			choice.dataset.value = option.value;
 			const check = createElement(Check);
 			check.classList.add('custom-select-check');
@@ -267,7 +274,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		} else empty?.remove();
 	};
 	const show = () => {
-		if (open || select.disabled) return;
+		if (destroyed || !root.isConnected || open || select.disabled) return;
 		ensureMounted();
 		refresh();
 		open = true;
@@ -286,15 +293,16 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		button.setAttribute('aria-expanded', 'true');
 		root.classList.add('open');
 		place();
-		requestAnimationFrame(() => {
+		focusFrame = requestAnimationFrame(() => {
+			focusFrame = 0;
+			if (!open || destroyed || !root.isConnected) return;
 			// Focus may be ignored while a modal dialog traps focus; that's fine for pointer use.
 			if (searchInput) {
 				searchInput.focus({ preventScroll: true });
 				return;
 			}
-			const selected =
-				menu.querySelector<HTMLButtonElement>('.custom-select-option[aria-selected="true"]') ??
-				menu.querySelector<HTMLButtonElement>('.custom-select-option:not(:disabled)');
+			const rows = visibleOptions();
+			const selected = rows.find((row) => row.getAttribute('aria-selected') === 'true') ?? rows[0];
 			selected?.focus({ preventScroll: true });
 		});
 	};
@@ -316,15 +324,13 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			focusOption(event.key === 'ArrowDown' ? 1 : -1);
 		} else if (event.key === 'Home' || event.key === 'End') {
 			event.preventDefault();
-			const rows = menu.querySelectorAll<HTMLButtonElement>('.custom-select-option:not(:disabled)');
+			const rows = visibleOptions();
 			rows[event.key === 'Home' ? 0 : rows.length - 1]?.focus();
 		} else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
 			typeahead += event.key.toLocaleLowerCase();
 			window.clearTimeout(typeaheadTimer);
 			typeaheadTimer = window.setTimeout(() => (typeahead = ''), 500);
-			const match = [...menu.querySelectorAll<HTMLButtonElement>('.custom-select-option')].find((item) =>
-				item.textContent?.trim().toLocaleLowerCase().startsWith(typeahead),
-			);
+			const match = visibleOptions().find((item) => item.textContent?.trim().toLocaleLowerCase().startsWith(typeahead));
 			match?.focus();
 		}
 	});
@@ -372,7 +378,6 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	window.visualViewport?.addEventListener('resize', onViewportChange);
 	window.visualViewport?.addEventListener('scroll', onViewportChange);
 	let unregisterDisconnect = () => {};
-	let destroyed = false;
 
 	const handle: CustomSelectHandle = {
 		refresh,

@@ -1,20 +1,28 @@
 import {
 	Archive,
+	ArrowUp,
 	Bookmark,
 	Bold,
 	CalendarDays,
+	CalendarCheck2,
 	Check,
 	ChevronDown,
 	ChevronLeft,
 	ChevronRight,
 	ChevronUp,
+	CircleAlert,
 	Cloud,
+	CodeXml,
 	Copy,
 	Database,
 	Download,
+	EyeOff,
 	File,
 	FileDown,
+	FileQuestion,
+	FileText,
 	Film,
+	Flag,
 	Folder,
 	FolderInput,
 	FolderMinus,
@@ -28,9 +36,14 @@ import {
 	Languages,
 	Laptop,
 	ListCollapse,
+	ListOrdered,
 	LoaderCircle,
 	LogOut,
 	Maximize2,
+	MapPin,
+	MessageCirclePlus,
+	MessageCircleQuestion,
+	MoonStar,
 	Music,
 	MoreHorizontal,
 	PanelLeft,
@@ -41,13 +54,19 @@ import {
 	Pin,
 	PinOff,
 	Plus,
+	Quote,
 	RefreshCw,
+	RotateCcw,
 	Save,
 	Search,
 	Settings,
+	ShieldCheck,
+	Sigma,
+	SlidersHorizontal,
 	SortAsc,
 	Smartphone,
 	Sparkles,
+	Square,
 	StickyNote,
 	Trash2,
 	Upload,
@@ -56,6 +75,7 @@ import {
 	MessageCircle,
 	Code,
 	X,
+	XCircle,
 	createIcons,
 } from 'lucide';
 import { openConfirmDialog } from './ui/dialogs';
@@ -73,7 +93,7 @@ import {
 import { enhanceCollectionTrees } from './ui/tree';
 import { onDisconnect } from './ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
-import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from './utils/storage';
+import { tryGetLocalStorage, trySetLocalStorage } from './utils/storage';
 
 export { html } from './ui/markup';
 
@@ -85,21 +105,29 @@ export function refreshIcons(): void {
 	createIcons({
 		icons: {
 			Archive,
+			ArrowUp,
 			Bookmark,
 			Bold,
 			CalendarDays,
+			CalendarCheck2,
 			Check,
 			ChevronDown,
 			ChevronLeft,
 			ChevronRight,
 			ChevronUp,
+			CircleAlert,
 			Cloud,
+			CodeXml,
 			Copy,
 			Database,
 			Download,
+			EyeOff,
 			File,
 			FileDown,
+			FileQuestion,
+			FileText,
 			Film,
+			Flag,
 			Folder,
 			FolderInput,
 			FolderMinus,
@@ -113,9 +141,14 @@ export function refreshIcons(): void {
 			Languages,
 			Laptop,
 			ListCollapse,
+			ListOrdered,
 			LoaderCircle,
 			LogOut,
 			Maximize2,
+			MapPin,
+			MessageCirclePlus,
+			MessageCircleQuestion,
+			MoonStar,
 			Music,
 			MoreHorizontal,
 			PanelLeft,
@@ -126,13 +159,19 @@ export function refreshIcons(): void {
 			Pin,
 			PinOff,
 			Plus,
+			Quote,
 			RefreshCw,
+			RotateCcw,
 			Save,
 			Search,
 			Settings,
+			ShieldCheck,
+			Sigma,
+			SlidersHorizontal,
 			SortAsc,
 			Smartphone,
 			Sparkles,
+			Square,
 			StickyNote,
 			Trash2,
 			Upload,
@@ -141,6 +180,7 @@ export function refreshIcons(): void {
 			MessageCircle,
 			Code,
 			X,
+			XCircle,
 		},
 	});
 	enhanceCollectionTrees();
@@ -176,10 +216,6 @@ export function toast(message: string): void {
 }
 
 export function errorMessage(error: unknown): string {
-	if (error instanceof ApiError && error.status === 401) {
-		tryRemoveLocalStorage('r2_session_token');
-		navigate('/login');
-	}
 	const message = error instanceof Error ? error.message : 'Something went wrong';
 	if (
 		(error instanceof ApiError && error.code === 'NETWORK_ERROR') ||
@@ -279,6 +315,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		);
 	let activeAccountToggle: HTMLButtonElement | null = null;
 	const closeAccountMenu = () => {
+		document.removeEventListener('click', closeAccountMenu);
 		if (accountPopover) accountPopover.hidden = true;
 		accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
 		accountWrap?.classList.remove('open');
@@ -300,7 +337,10 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	mobileViewport.addEventListener?.('change', closeAccountMenuForViewport);
 	const shellRoot = document.querySelector<HTMLElement>('.app-shell');
 	if (shellRoot)
-		onDisconnect(shellRoot, () => mobileViewport.removeEventListener?.('change', closeAccountMenuForViewport));
+		onDisconnect(shellRoot, () => {
+			closeAccountMenu();
+			mobileViewport.removeEventListener?.('change', closeAccountMenuForViewport);
+		});
 	accountToggles.forEach((accountToggle) =>
 		accountToggle.addEventListener('click', (event) => {
 			event.stopPropagation();
@@ -310,7 +350,8 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', String(opening)));
 			accountWrap?.classList.toggle('open', opening);
 			if (opening && event.detail === 0) accountItems()[0]?.focus();
-			if (opening) window.setTimeout(() => document.addEventListener('click', closeAccountMenu, { once: true }), 0);
+			if (opening) document.addEventListener('click', closeAccountMenu);
+			else closeAccountMenu();
 		}),
 	);
 	accountToggles.forEach((accountToggle) =>
