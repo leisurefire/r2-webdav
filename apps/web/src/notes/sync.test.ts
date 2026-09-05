@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note } from '@r2-webdav/shared-types';
-import { reconcileNoteScope, type ProtectedNoteFields } from './sync';
+import { mergeRemoteNote, reconcileNoteScope, type ProtectedNoteFields } from './sync';
 
 function note(id: string, folderId: string | null, title = id): Note {
 	return {
@@ -17,6 +17,19 @@ function note(id: string, folderId: string | null, title = id): Note {
 }
 
 describe('incremental note scope reconciliation', () => {
+	it('retains a dirty body when a refreshed index no longer contains the note', () => {
+		const draft = note('draft', null);
+		expect(reconcileNoteScope([draft], [], null, new Map([['draft', new Set(['content'])]]))).toEqual([draft]);
+	});
+
+	it('keeps an open body paired with its original server version during metadata refresh', () => {
+		const open = note('open', null);
+		const version = open.updatedAt;
+		mergeRemoteNote(open, { ...open, content: '', updatedAt: '2026-01-02T00:00:00.000Z' }, new Set(), true);
+		expect(open.content).toBe('open body');
+		expect(open.updatedAt).toBe(version);
+	});
+
 	it('keeps two optimistic moves when an older folder response is empty', () => {
 		const first = note('first', 'folder');
 		const second = note('second', 'folder');

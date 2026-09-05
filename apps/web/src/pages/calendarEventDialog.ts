@@ -434,7 +434,7 @@ export async function eventDialog(
 					description,
 					kind,
 					calendarSystem,
-					recurrence: kind === 'birthday' ? 'yearly' : undefined,
+					recurrence: kind === 'birthday' ? 'yearly' : existing?.kind === 'birthday' ? undefined : existing?.recurrence,
 					lunarDate,
 				});
 				finish('saved');

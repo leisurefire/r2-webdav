@@ -101,8 +101,8 @@ export function persistNoteOutbox(immediate = false): void {
 			const values = newestMutationsWithinBudget(noteOutbox.values());
 			if (values.length < noteOutbox.size)
 				console.warn('Only the newest note drafts that fit the bounded recovery outbox were retained.');
-			const kept = new Set(values.map((value) => value.id));
-			for (const id of noteOutbox.keys()) if (!kept.has(id)) noteOutbox.delete(id);
+			// The recovery snapshot has a storage budget; the live queue contains
+			// unsynced work and must survive snapshot eviction/quota failures.
 			if (!values.length) {
 				tryRemoveLocalStorage(NOTE_OUTBOX_KEY);
 				return;
@@ -122,8 +122,6 @@ export function persistNoteOutbox(immediate = false): void {
 				} else high = middle - 1;
 			}
 			if (persisted > 0) {
-				const persistedIds = new Set(values.slice(0, persisted).map((value) => value.id));
-				for (const id of noteOutbox.keys()) if (!persistedIds.has(id)) noteOutbox.delete(id);
 				console.warn(`Only the ${persisted} newest note drafts fit in browser storage.`);
 				return;
 			}

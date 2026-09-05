@@ -3,7 +3,7 @@ import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
 import { cancelPendingNotePagePersistence, persistNotePages } from './cache';
 import { discardNoteOutbox, noteOutbox, persistNoteOutbox, type NoteChanges } from './outbox';
-import { notesData } from './store';
+import { notesData, notesSessionVersion, resetNotesStore } from './store';
 import { sortNotes } from './sorting';
 import { paintNoteSaveStatus, type NoteSaveState } from './status';
 import type { NoteSyncField, ProtectedNoteFields } from './sync';
@@ -157,9 +157,10 @@ export function protectedNoteFieldsSince(snapshot: NoteSyncSnapshot): ProtectedN
 let pendingNoteNetworkOps = 0;
 export function trackNoteNetworkOp<T>(work: Promise<T>): Promise<T> {
 	if (noteSessionEnding) return work;
+	const session = notesSessionVersion;
 	pendingNoteNetworkOps += 1;
 	return work.finally(() => {
-		pendingNoteNetworkOps = Math.max(0, pendingNoteNetworkOps - 1);
+		if (session === notesSessionVersion) pendingNoteNetworkOps = Math.max(0, pendingNoteNetworkOps - 1);
 	});
 }
 
@@ -214,10 +215,11 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	}
 	state.status = 'syncing';
 	paintNoteSaveStatus(state.note.id, state.status);
+	const isCurrentState = () => !noteSessionEnding && noteCommitStates.get(state.note.id) === state;
 	state.active = (async () => {
 		try {
 			const updated = await api.updateNote(state.note.id, changes, state.expectedUpdatedAt);
-			if (noteSessionEnding) return false;
+			if (!isCurrentState()) return false;
 			const localUpdatedAt = state.note.updatedAt;
 			state.expectedUpdatedAt = updated.updatedAt;
 			Object.assign(state.note, updated);
@@ -255,7 +257,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			}
 			return true;
 		} catch (error) {
-			if (noteSessionEnding) return false;
+			if (!isCurrentState()) return false;
 			state.pending = { ...changes, ...(state.pending ?? {}) };
 			// A 4xx (other than 408/429) is a permanent rejection: keep the edits dirty
 			// for a manual retry instead of looping requests that can never succeed.
@@ -285,10 +287,10 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 		} finally {
 			state.inflight = null;
 			state.active = null;
-			if (!noteSessionEnding && !state.paused && state.pending && !state.blocked) {
+			if (isCurrentState() && !state.paused && state.pending && !state.blocked) {
 				const nextAttemptAt = noteOutbox.get(state.note.id)?.nextAttemptAt ?? Date.now() + NOTE_AUTOSAVE_RETRY_DELAY;
 				scheduleNoteCommit(state, Math.max(0, nextAttemptAt - Date.now()));
-			} else if (!noteSessionEnding && !state.pending && state.status === 'synced') {
+			} else if (isCurrentState() && !state.pending && state.status === 'synced') {
 				// A settled state otherwise retains its Note and entire NotePage for
 				// the rest of the session. The painted status is already in the DOM.
 				noteCommitStates.delete(state.note.id);
@@ -393,6 +395,8 @@ export async function flushAllNoteCommits(): Promise<void> {
 /** Stop every deferred writer before account storage is removed during logout. */
 export function prepareNotesForSessionEnd(): void {
 	noteSessionEnding = true;
+	resetNotesStore();
+	pendingNoteNetworkOps = 0;
 	cancelPendingNotePagePersistence();
 	for (const state of noteCommitStates.values()) {
 		window.clearTimeout(state.idleTimer);
@@ -405,6 +409,12 @@ export function prepareNotesForSessionEnd(): void {
 	confirmedMutationNotes.clear();
 	activeSyncSnapshotEpochs.clear();
 	discardNoteOutbox();
+}
+
+/** Login can complete without reloading the document. Old states remain invalidated. */
+export function resumeNotesForSession(): void {
+	if (!noteSessionEnding) prepareNotesForSessionEnd();
+	noteSessionEnding = false;
 }
 
 export function discardNoteCommit(noteId: string): void {

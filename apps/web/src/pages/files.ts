@@ -36,6 +36,7 @@ import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
+import { registerSessionDataReset } from '../sessionLifecycle';
 
 export { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 
@@ -64,6 +65,26 @@ export interface FileUploadProgress {
 	errors: string[];
 }
 let activeUpload: FileUploadProgress | null = null;
+let fileSessionGeneration = 0;
+registerSessionDataReset(() => {
+	fileSessionGeneration += 1;
+	filesRenderRequest += 1;
+	directoryLoadCleanup?.();
+	directoryLoadCleanup = null;
+	currentPath = '';
+	for (const path of fileCache.keys()) forgetFileListing(path);
+	fileCacheWeights.clear();
+	fileCacheTotalListingEntries = 0;
+	fileCacheCharacters = 0;
+	validatedFilePaths.clear();
+	fileValidatedAt.clear();
+	fileExpandedPaths.clear();
+	fileExpandedPaths.add('');
+	fileTreeLoadingPaths.clear();
+	fileTreeExpansionPending = null;
+	fileTreeHighlightPending = null;
+	activeUpload = null;
+});
 
 export function formatBytes(size: number): string {
 	if (size < 1024) return `${size} B`;
@@ -374,7 +395,9 @@ export function fileCacheStats(): { directories: number; entries: number; charac
 export function cachedFiles(path: string): FileListing | null {
 	const cached = fileCache.get(path);
 	if (cached) {
-		rememberFileListing(cached);
+		// Updating LRU order must not rescan every entry in a cached directory.
+		fileCache.delete(path);
+		fileCache.set(path, cached);
 		return cached;
 	}
 	try {
@@ -487,20 +510,26 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			});
 			body.querySelector('[data-file-save]')?.addEventListener('click', async () => {
 				const button = body.querySelector<HTMLButtonElement>('[data-file-save]')!;
+				if (button.disabled) return;
 				const status = body.querySelector<HTMLElement>('[data-file-save-status]')!;
+				const submittedValue = source.value;
 				button.disabled = true;
 				status.textContent = locale === 'zh' ? '保存中…' : 'Saving…';
 				try {
-					const committedEtag = await api.saveTextFile(
-						entry.path,
-						body.querySelector<HTMLTextAreaElement>('.file-text-source')!.value,
-						type,
-						entry.etag,
-					);
-					status.textContent = locale === 'zh' ? '已保存' : 'Saved';
+					const committedEtag = await api.saveTextFile(entry.path, submittedValue, type, entry.etag);
 					entry.etag = committedEtag;
-					savedValue = source.value;
-					dirty = false;
+					savedValue = submittedValue;
+					dirty = source.value !== savedValue;
+					status.textContent = dirty
+						? locale === 'zh'
+							? '仍有未保存的修改'
+							: 'Unsaved changes remain'
+						: locale === 'zh'
+							? '已保存'
+							: 'Saved';
+					const parentPath = entry.path.split('/').slice(0, -1).join('/');
+					validatedFilePaths.delete(parentPath);
+					fileValidatedAt.delete(parentPath);
 				} catch (error) {
 					status.textContent = errorMessage(error);
 				} finally {
@@ -630,6 +659,7 @@ function paintUploadStatus(): void {
 }
 
 export function paintFiles(listing: FileListing): void {
+	const sessionGeneration = fileSessionGeneration;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content || pageFromPath() !== 'files' || listing.path !== currentPath) return;
 	const rows = listing.entries
@@ -746,7 +776,7 @@ export function paintFiles(listing: FileListing): void {
 					locale === 'zh' ? '名称' : 'Name',
 					source.split('/').at(-1),
 				);
-				if (!name) return;
+				if (!name || sessionGeneration !== fileSessionGeneration) return;
 				if (!validFileName(name)) {
 					toast(locale === 'zh' ? '文件名无效或超过 255 字节' : 'The file name is invalid or exceeds 255 bytes');
 					return;
@@ -765,7 +795,7 @@ export function paintFiles(listing: FileListing): void {
 							: `${destinationEntry.name} will be replaced by the renamed item.`,
 						locale === 'zh' ? '覆盖' : 'Replace',
 					);
-					if (!overwrite) return;
+					if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
 				}
 				await api.move(source, destination, sourceEntry.etag, overwrite);
 				await api.clearFilePreview(source);
@@ -795,6 +825,7 @@ export function paintFiles(listing: FileListing): void {
 				)
 					return;
 				const entry = listing.entries.find((candidate) => candidate.path === path);
+				if (sessionGeneration !== fileSessionGeneration) return;
 				await api.deleteFile(path, entry?.etag);
 				await api.clearFilePreview(path);
 				toast(locale === 'zh' ? '已删除' : 'Deleted');
@@ -813,16 +844,18 @@ export function paintFiles(listing: FileListing): void {
 		}
 	};
 	bindAll('[data-files-mkdir]', async () => {
+		const targetPath = currentPath;
 		const name = await openTextDialog(
 			locale === 'zh' ? '新建文件夹' : 'New folder',
 			locale === 'zh' ? '文件夹名称' : 'Folder name',
 		);
-		if (!name || !validFileName(name)) {
+		if (name === null || sessionGeneration !== fileSessionGeneration) return;
+		if (!validFileName(name)) {
 			toast(locale === 'zh' ? '文件夹名无效或超过 255 字节' : 'The folder name is invalid or exceeds 255 bytes');
 			return;
 		}
 		try {
-			await api.mkdir(currentPath ? `${currentPath}/${name}` : name);
+			await api.mkdir(targetPath ? `${targetPath}/${name}` : name);
 			await renderFiles(true);
 		} catch (error) {
 			toast(errorMessage(error));
@@ -875,38 +908,42 @@ export function paintFiles(listing: FileListing): void {
 			))
 		)
 			return;
-		activeUpload = {
+		if (activeUpload || sessionGeneration !== fileSessionGeneration) return;
+		const upload: FileUploadProgress = {
 			targetPath,
 			names: files.map((file) => file.name),
 			progress: files.map(() => 0),
 			finished: 0,
 			errors: [],
 		};
+		activeUpload = upload;
 		paintUploadStatus();
 		await mapConcurrent(files, 3, async (file, index) => {
+			if (activeUpload !== upload) return;
 			const path = targetPath ? `${targetPath}/${file.name}` : file.name;
 			try {
 				await api.upload(
 					path,
 					file,
 					(value) => {
-						if (!activeUpload || activeUpload.targetPath !== targetPath) return;
-						activeUpload.progress[index] = value;
+						if (activeUpload !== upload) return;
+						upload.progress[index] = value;
 						paintUploadStatus();
 					},
 					existingByName.get(file.name)?.etag,
 				);
 			} catch (error) {
-				activeUpload?.errors.push(`${file.name}: ${errorMessage(error)}`);
+				if (activeUpload === upload) upload.errors.push(`${file.name}: ${errorMessage(error)}`);
 			} finally {
-				if (activeUpload && activeUpload.targetPath === targetPath) {
-					activeUpload.progress[index] = 1;
-					activeUpload.finished += 1;
+				if (activeUpload === upload) {
+					upload.progress[index] = 1;
+					upload.finished += 1;
 					paintUploadStatus();
 				}
 			}
 		});
-		const errors = activeUpload?.errors ?? [];
+		if (activeUpload !== upload) return;
+		const errors = upload.errors;
 		activeUpload = null;
 		paintUploadStatus();
 		if (errors.length)

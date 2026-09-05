@@ -7,7 +7,12 @@ import { hasSession, listenForSessionLifecycle } from './api/client';
 import { pageFromPath, registerBeforeLogout, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
 import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
-import { flushAllNoteCommits, hasUnsyncedNoteChanges, prepareNotesForSessionEnd } from './notes/commits';
+import {
+	flushAllNoteCommits,
+	hasUnsyncedNoteChanges,
+	prepareNotesForSessionEnd,
+	resumeNotesForSession,
+} from './notes/commits';
 import { clearAccountLocalData } from './utils/storage';
 import { installSessionEndHandling } from './sessionLifecycle';
 import {
@@ -21,21 +26,26 @@ import {
 } from './notes/store';
 
 const pageRenderers = {
-	files: async () => (await import('./pages/files')).renderFiles(),
-	calendar: async () => (await import('./pages/calendar')).renderCalendar(),
-	notes: async () => (await import('./notes/page')).renderNotes(),
-	links: async () => (await import('./pages/bookmarks')).renderLinks(),
-} satisfies Record<'files' | 'calendar' | 'notes' | 'links', () => Promise<void>>;
+	files: async () => (await import('./pages/files')).renderFiles,
+	calendar: async () => (await import('./pages/calendar')).renderCalendar,
+	notes: async () => (await import('./notes/page')).renderNotes,
+	links: async () => (await import('./pages/bookmarks')).renderLinks,
+} satisfies Record<'files' | 'calendar' | 'notes' | 'links', () => Promise<() => Promise<void>>>;
+
+let renderRequest = 0;
 
 async function openSettings(tab?: 'connection' | 'devices'): Promise<void> {
 	const { openSettingsModal } = await import('./pages/settings');
+	if (!hasSession()) return;
 	await openSettingsModal(tab);
 }
 
 async function render(): Promise<void> {
+	const request = ++renderRequest;
 	if (location.pathname === '/login' || !hasSession()) {
 		if (location.pathname !== '/login') history.replaceState({}, '', '/login');
-		(await import('./pages/login')).renderLogin();
+		const { renderLogin } = await import('./pages/login');
+		if (request === renderRequest) renderLogin();
 		return;
 	}
 	const legacySettingsTab =
@@ -48,9 +58,11 @@ async function render(): Promise<void> {
 			!/^\/notes\/[^/]+$/.test(location.pathname))
 	)
 		history.replaceState({}, '', `/${page}`);
-	const renderer = pageRenderers[page as keyof typeof pageRenderers] ?? pageRenderers.links;
+	const loadRenderer = pageRenderers[page as keyof typeof pageRenderers] ?? pageRenderers.links;
+	const renderer = await loadRenderer();
+	if (request !== renderRequest || !hasSession()) return;
 	await renderer();
-	if (legacySettingsTab) await openSettings(legacySettingsTab);
+	if (legacySettingsTab && request === renderRequest) await openSettings(legacySettingsTab);
 }
 
 registerRender(render);
@@ -65,6 +77,7 @@ document.addEventListener('truespace:open-settings', () => void openSettings());
 installSessionEndHandling({
 	listen: listenForSessionLifecycle,
 	prepare: prepareNotesForSessionEnd,
+	resume: resumeNotesForSession,
 	clear: clearAccountLocalData,
 	redirect: () => location.replace('/login'),
 });

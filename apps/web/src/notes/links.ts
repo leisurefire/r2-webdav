@@ -1,11 +1,27 @@
 import type { Note, NoteFolder, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
+import { registerSessionDataReset } from '../sessionLifecycle';
 import { noteFolderPath } from './folderTree';
 import { MAX_NOTE_PAGE_ITEMS, normalizeNote } from './validation';
 
 const NOTE_LINK_INDEX_TTL_MS = 60_000;
+export const MAX_NOTE_LINK_INDEX_TITLES = 64;
 const cachedIndexes = new Map<string, { items: Note[]; expiresAt: number }>();
 const indexRequests = new Map<string, Promise<Note[]>>();
+let cachedNoteCount = 0;
+
+function discardCachedIndex(key: string): void {
+	cachedNoteCount -= cachedIndexes.get(key)?.items.length ?? 0;
+	cachedIndexes.delete(key);
+}
+
+function cacheNoteIndex(key: string, items: Note[]): void {
+	discardCachedIndex(key);
+	cachedIndexes.set(key, { items, expiresAt: Date.now() + NOTE_LINK_INDEX_TTL_MS });
+	cachedNoteCount += items.length;
+	while (cachedIndexes.size > MAX_NOTE_LINK_INDEX_TITLES || cachedNoteCount > MAX_NOTE_PAGE_ITEMS)
+		discardCachedIndex(cachedIndexes.keys().next().value!);
+}
 
 function decodedWikiTarget(value: string): string {
 	try {
@@ -99,12 +115,17 @@ export function loadActiveNoteLinkIndex(target: string, force = false): Promise<
 	if (!title || title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) return Promise.resolve([]);
 	const key = title.toLocaleLowerCase();
 	const now = Date.now();
+	for (const [cachedKey, entry] of cachedIndexes) if (entry.expiresAt <= now) discardCachedIndex(cachedKey);
 	const cached = cachedIndexes.get(key);
-	if (!force && cached && cached.expiresAt > now) return Promise.resolve(cached.items);
+	if (!force && cached) {
+		cachedIndexes.delete(key);
+		cachedIndexes.set(key, cached);
+		return Promise.resolve(cached.items);
+	}
 	const pending = indexRequests.get(key);
 	if (!force && pending) return pending;
 	const request = fetchActiveNoteIndex(title).then((items) => {
-		cachedIndexes.set(key, { items, expiresAt: Date.now() + NOTE_LINK_INDEX_TTL_MS });
+		if (indexRequests.get(key) === request) cacheNoteIndex(key, items);
 		return items;
 	});
 	indexRequests.set(key, request);
@@ -115,7 +136,8 @@ export function loadActiveNoteLinkIndex(target: string, force = false): Promise<
 
 export function resetNoteLinkIndex(): void {
 	cachedIndexes.clear();
+	cachedNoteCount = 0;
 	indexRequests.clear();
 }
 
-if (typeof window !== 'undefined') window.addEventListener('truespace:session-ended', resetNoteLinkIndex);
+registerSessionDataReset(resetNoteLinkIndex);

@@ -22,7 +22,7 @@ import { onDisconnect } from '../ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { MAX_CALENDAR_SUMMARIES, normalizeCalendarEvents, normalizeCalendarSummaries } from '../calendarValidation';
-import { eventDayPosition, eventOccursOnDay, layoutTimedEvents } from './calendarLayout';
+import { eventDayPosition, eventOccursOnDay, eventOverlapsRange, layoutTimedEvents } from './calendarLayout';
 import {
 	calendarDateRangeLabel,
 	calendarGridNavigationDate,
@@ -34,6 +34,7 @@ import {
 	type CalendarWeekStart,
 } from './calendarDates';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
+import { registerSessionDataReset } from '../sessionLifecycle';
 
 export { inputDate, lunarDate } from './calendarDates';
 
@@ -92,6 +93,19 @@ const MAX_ACTIVE_CALENDAR_SOURCES = 100;
 const DEFAULT_ACTIVE_CALENDAR_SOURCES = 10;
 const MAX_CALENDAR_RANGES = 1_000;
 let calendarOwnerRoot: HTMLElement | null = null;
+registerSessionDataReset(() => {
+	calendarRequest += 1;
+	calendarSummaryRequest = null;
+	calendarSummariesValidated = false;
+	calendarCache.calendars = null;
+	calendarCache.events.clear();
+	calendarCache.loadedRanges.length = 0;
+	calendarValidatedRanges.length = 0;
+	activeCalendarIds.clear();
+	tryRemoveLocalStorage('r2_calendar_cache');
+	tryRemoveLocalStorage('r2_calendar_sources');
+	teardownCalendarResources();
+});
 
 export function localDateKey(date: Date): string {
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -201,7 +215,7 @@ function trimCalendarMemory(visibleRange: DateRange): void {
 	if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) return;
 	const center = (visibleRange.from + visibleRange.to) / 2;
 	const removable = [...calendarCache.events.entries()]
-		.filter(([, event]) => Date.parse(event.end) <= visibleRange.from || Date.parse(event.start) >= visibleRange.to)
+		.filter(([, event]) => !eventOverlapsRange(event, visibleRange.from, visibleRange.to))
 		.sort(
 			([, left], [, right]) => Math.abs(Date.parse(right.start) - center) - Math.abs(Date.parse(left.start) - center),
 		);
@@ -267,25 +281,30 @@ export function mergeCalendarEventBatchBounded(
 	merged: Map<string, CalendarEvent>,
 	response: readonly CalendarEvent[],
 	visibleRange: DateRange,
-): void {
+): boolean {
 	for (const event of response) merged.set(eventCacheKey(event), event);
 	let characters = calendarEventCharacters(merged);
-	if (merged.size <= MAX_CALENDAR_MEMORY_EVENTS && characters <= MAX_CALENDAR_MEMORY_CHARACTERS) return;
+	if (merged.size <= MAX_CALENDAR_MEMORY_EVENTS && characters <= MAX_CALENDAR_MEMORY_CHARACTERS) return false;
+	let evicted = false;
 	const center = (visibleRange.from + visibleRange.to) / 2;
 	const outside = [...merged.entries()]
-		.filter(([, event]) => Date.parse(event.end) <= visibleRange.from || Date.parse(event.start) >= visibleRange.to)
+		.filter(([, event]) => !eventOverlapsRange(event, visibleRange.from, visibleRange.to))
 		.sort(
 			([, left], [, right]) => Math.abs(Date.parse(right.start) - center) - Math.abs(Date.parse(left.start) - center),
 		);
 	for (const [key] of outside) {
 		if (merged.size <= MAX_CALENDAR_MEMORY_EVENTS && characters <= MAX_CALENDAR_MEMORY_CHARACTERS) break;
 		const removed = merged.get(key);
-		if (removed && merged.delete(key)) characters -= calendarEventCharacterCount(removed);
+		if (removed && merged.delete(key)) {
+			characters -= calendarEventCharacterCount(removed);
+			evicted = true;
+		}
 	}
 	if (merged.size > MAX_CALENDAR_MEMORY_EVENTS || characters > MAX_CALENDAR_MEMORY_CHARACTERS)
 		throw new Error(
 			`Visible calendar data exceeds the ${MAX_CALENDAR_MEMORY_EVENTS}-event or 8 MiB browser safety limit`,
 		);
+	return evicted;
 }
 
 export function invalidateCalendarCache(): void {
@@ -358,13 +377,10 @@ export function activeCalendarSourceCount(): number {
 }
 
 function eventsInRange(start: Date, end: Date): CalendarEvent[] {
+	const from = start.getTime();
+	const to = end.getTime();
 	return [...calendarCache.events.values()]
-		.filter(
-			(event) =>
-				activeCalendarIds.has(event.calendarId) &&
-				Date.parse(event.end) > start.getTime() &&
-				Date.parse(event.start) < end.getTime(),
-		)
+		.filter((event) => activeCalendarIds.has(event.calendarId) && eventOverlapsRange(event, from, to))
 		.sort((left, right) => left.start.localeCompare(right.start));
 }
 
@@ -1042,7 +1058,7 @@ function teardownCalendarResources(): void {
 	calendarSidebarSheet = null;
 }
 
-function buildCalendarShell(calendar: CalendarSummary): void {
+function buildCalendarShell(): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	// MutationObserver disconnect callbacks run in a later microtask. Tear down
 	// the previous owner's global handles synchronously before replacing it.
@@ -1083,7 +1099,10 @@ function buildCalendarShell(calendar: CalendarSummary): void {
 	content.querySelector('[data-calendar-ai]')?.addEventListener('click', () => {
 		void (async () => {
 			const { openCalendarAi } = await import('./calendarAi');
-			await openCalendarAi(calendar, [...calendarCache.events.values()], async () => {
+			if (!ownerRoot.isConnected) return;
+			const targetCalendar = selectedCalendars()[0] ?? calendarCache.calendars?.[0];
+			if (!targetCalendar) return;
+			await openCalendarAi(targetCalendar, [...calendarCache.events.values()], async () => {
 				invalidateCalendarCache();
 				await renderCalendar(true);
 			});
@@ -1129,11 +1148,14 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 				if (!calendars) throw new Error('The server returned invalid calendar sources');
 				return calendars;
 			});
+			const summaryRequest = calendarSummaryRequest;
 			try {
-				reconcileCalendarSummaries(await calendarSummaryRequest);
+				const summaries = await summaryRequest;
+				if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
+				reconcileCalendarSummaries(summaries);
 				calendarSummariesValidated = true;
 			} finally {
-				calendarSummaryRequest = null;
+				if (calendarSummaryRequest === summaryRequest) calendarSummaryRequest = null;
 			}
 		}
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
@@ -1150,7 +1172,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		}
 		const activeCalendars = selectedCalendars();
 		const calendar = activeCalendars[0] ?? calendars[0];
-		if (!content.querySelector('.calendar-app')) buildCalendarShell(calendar);
+		if (!content.querySelector('.calendar-app')) buildCalendarShell();
 		content
 			.querySelectorAll<HTMLElement>('[data-calendar-view]')
 			.forEach((item) => setControlPressed(item, item.dataset.calendarView === calendarView));
@@ -1170,13 +1192,10 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		const eventsAbort = new AbortController();
 		calendarEventsAbort = eventsAbort;
 		const baseEvents = new Map(calendarCache.events);
+		let evictedCachedEvents = false;
 		if (forceSync) {
 			for (const [uid, event] of baseEvents) {
-				if (
-					activeCalendarIds.has(event.calendarId) &&
-					Date.parse(event.end) > visibleRange.from &&
-					Date.parse(event.start) < visibleRange.to
-				)
+				if (activeCalendarIds.has(event.calendarId) && eventOverlapsRange(event, visibleRange.from, visibleRange.to))
 					baseEvents.delete(uid);
 			}
 		}
@@ -1192,7 +1211,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 				);
 				const events = normalizeCalendarEvents(response, source.id);
 				if (!events) throw new Error('The server returned invalid calendar events');
-				mergeCalendarEventBatchBounded(baseEvents, events, visibleRange);
+				if (mergeCalendarEventBatchBounded(baseEvents, events, visibleRange)) evictedCachedEvents = true;
 			});
 		} catch (error) {
 			eventsAbort.abort();
@@ -1202,6 +1221,11 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		}
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		calendarCache.events = baseEvents;
+		if (evictedCachedEvents) {
+			// Evicted events make previous ranges incomplete; revisiting them must fetch again.
+			calendarCache.loadedRanges.length = 0;
+			calendarValidatedRanges.length = 0;
+		}
 		ranges.forEach(mergeLoadedRange);
 		trimCalendarMemory(visibleRange);
 		persistCalendarCache();

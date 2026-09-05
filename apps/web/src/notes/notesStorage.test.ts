@@ -128,7 +128,41 @@ it('keeps the newest recoverable draft when the input exceeds the persistence by
 	noteOutbox.clear();
 	for (const entry of entries) noteOutbox.set(entry.id, entry);
 	persistNoteOutbox(true);
-	expect(noteOutbox.size).toBe(1);
+	expect(noteOutbox.size).toBe(entries.length);
 	expect(JSON.parse(stored.get(NOTE_OUTBOX_KEY) ?? '[]')[0].id).toBe(entries[2]?.id);
+	// Once the newest draft syncs, previously omitted drafts become recoverable.
+	noteOutbox.delete(entries[2]!.id);
+	persistNoteOutbox(true);
+	expect(JSON.parse(stored.get(NOTE_OUTBOX_KEY) ?? '[]')[0].id).toBe(entries[1]?.id);
+	noteOutbox.clear();
+});
+
+it('preserves every live draft when the browser only has quota for one recovery entry', async () => {
+	const stored = new Map<string, string>();
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => stored.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			if (JSON.parse(value).length > 1) throw new DOMException('Full', 'QuotaExceededError');
+			stored.set(key, value);
+		},
+		removeItem: (key: string) => stored.delete(key),
+	});
+	const { NOTE_OUTBOX_KEY, noteOutbox, persistNoteOutbox } = await import('./outbox');
+	noteOutbox.clear();
+	const entries = [0, 1, 2].map((index) => ({
+		id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+		changes: { content: `draft ${index}` },
+		expectedUpdatedAt: '2026-01-01T00:00:00.000Z',
+		updatedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+		attempts: 0,
+		nextAttemptAt: 0,
+	}));
+	for (const entry of entries) noteOutbox.set(entry.id, entry);
+	persistNoteOutbox(true);
+	expect(noteOutbox.size).toBe(3);
+	expect(JSON.parse(stored.get(NOTE_OUTBOX_KEY)!)).toEqual([entries[2]]);
+	noteOutbox.delete(entries[2]!.id);
+	persistNoteOutbox(true);
+	expect(JSON.parse(stored.get(NOTE_OUTBOX_KEY)!)).toEqual([entries[1]]);
 	noteOutbox.clear();
 });

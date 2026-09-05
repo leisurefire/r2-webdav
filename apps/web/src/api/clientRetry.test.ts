@@ -19,6 +19,43 @@ afterEach(() => {
 });
 
 describe('API retry policy', () => {
+	it('preserves non-JSON client errors without retrying them as gateway errors', async () => {
+		const fetchResponse = vi.fn(async () => new Response('<html>Missing</html>', { status: 404 }));
+		vi.stubGlobal('fetch', fetchResponse);
+		await expect(api.devices()).rejects.toMatchObject({ status: 404 });
+		expect(fetchResponse).toHaveBeenCalledOnce();
+	});
+
+	it('cancels Retry-After waits on session changes and releases their timers', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal('BroadcastChannel', undefined);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({ ok: false, error: { message: 'busy' } }, { status: 503, headers: { 'Retry-After': '10' } }),
+			),
+		);
+		const stop = listenForSessionLifecycle({ ended: vi.fn() });
+		try {
+			const pending = api.devices();
+			const rejected = expect(pending).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+			await vi.advanceTimersByTimeAsync(1);
+			expect(vi.getTimerCount()).toBe(2);
+			window.dispatchEvent(
+				new StorageEvent('storage', {
+					key: 'r2_session_token',
+					oldValue: 'old-session',
+					newValue: null,
+				}),
+			);
+			await rejected;
+			expect(fetch).toHaveBeenCalledOnce();
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			stop();
+		}
+	});
+
 	it('retries only temporary HTTP failures for safe requests', () => {
 		expect(isTransientHttpStatus(429)).toBe(true);
 		expect(isTransientHttpStatus(503)).toBe(true);
@@ -141,6 +178,45 @@ describe('bounded response buffering', () => {
 });
 
 describe('incremental SSE framing', () => {
+	it('propagates consumer errors and cancels the upstream stream', async () => {
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hello"}}]}\n\n'));
+			},
+			cancel,
+		});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(body)),
+		);
+		const failure = new Error('Editor disposed');
+		await expect(
+			api.ai({ model: 'model', action: 'chat', text: 'test' }, () => {
+				throw failure;
+			}),
+		).rejects.toBe(failure);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	it('ignores non-text provider deltas without corrupting the output budget', async () => {
+		const frames = [
+			null,
+			{ choices: [{ delta: { content: { text: 'invalid' } } }] },
+			{ choices: [{ delta: { content: 'safe' } }] },
+		];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(
+				async () =>
+					new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'),
+			),
+		);
+		const onToken = vi.fn();
+		await api.ai({ model: 'model', action: 'chat', text: 'test' }, onToken);
+		expect(onToken.mock.calls).toEqual([['safe']]);
+	});
+
 	it('recognizes CRLF boundaries split across chunks and joins data fields', () => {
 		const partial = extractSseFrames('event: message\r\ndata: {"a":1}\r');
 		expect(partial.frames).toEqual([]);

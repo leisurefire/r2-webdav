@@ -54,7 +54,6 @@ import {
 	type NoteSort,
 	selectedNoteFolderId,
 	setArchiveExpanded,
-	setArchivedNotesData,
 	setDraggingNoteFolderId,
 	setNoteFolders,
 	setNoteFoldersLoaded,
@@ -68,10 +67,10 @@ import {
 	emptyNotePage,
 	ensureFolderNotesLoaded,
 	ensureNoteContent,
+	fetchNoteForNavigation,
 	invalidateRetainedNoteBudget,
 	knownNoteFolderIds,
 	loadArchivedNotes,
-	mergeNotesIntoPage,
 	moveNoteFolderOptimistically,
 	noteScopeKey,
 	loadNoteFolders,
@@ -905,18 +904,14 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			return;
 		}
 		if (noteId) {
-			void api
-				.getNote(noteId)
+			history.pushState({}, '', requestedPath);
+			void fetchNoteForNavigation(noteId, () => location.pathname === requestedPath && pageFromPath() === 'notes')
 				.then((full) => {
-					noteContentLoaded.add(full.id);
+					if (!full) return;
 					if (full.archived) {
-						if (!archivedNotesData) setArchivedNotesData(emptyNotePage());
-						mergeNotesIntoPage(archivedNotesData!, [full], true);
 						setArchiveExpanded(true);
 						paintNotes(notesData ?? emptyNotePage(), full.id, true);
 					} else {
-						if (!notesData) setNotesData(emptyNotePage());
-						mergeNotesIntoPage(notesData!, [full], true);
 						paintNotes(notesData!, full.id, true);
 					}
 				})

@@ -88,3 +88,30 @@ export function setMobileNoteId(next: string | undefined): void {
 	mobileNoteId = next;
 }
 export const validatedNotePages = new Set<string>();
+
+/** Separate account lifetimes without allowing a pending old read to refill the new store. */
+export let notesSessionVersion = 0;
+export function resetNotesStore(): void {
+	notesSessionVersion += 1;
+	notesRequest += 1;
+	archivedNotesRequest += 1;
+	notesData = null;
+	archivedNotesData = null;
+	archiveExpanded = false;
+	notesLoadingMore = false;
+	noteFolders = [];
+	noteFoldersLoaded = false;
+	selectedNoteFolderId = undefined;
+	noteExpandedFolders.clear();
+	noteScopesLoaded.clear();
+	noteScopesLoading.clear();
+	noteScopeRequests.clear();
+	noteContentLoaded.clear();
+	noteContentLoading.clear();
+	noteFolderMutationVersions.clear();
+	validatedNotePages.clear();
+	draggingNoteFolderId = null;
+	mobileNoteDialogOpen = false;
+	flushMobileNote = null;
+	mobileNoteId = undefined;
+}

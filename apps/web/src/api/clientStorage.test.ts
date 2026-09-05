@@ -81,6 +81,28 @@ it('keeps a transient authenticated session and settings when storage is denied'
 	expect(hasSession()).toBe(false);
 });
 
+it('ends an expired session even when the server returns a non-JSON 401', async () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (input: RequestInfo | URL) => {
+			if (String(input).endsWith('/auth/login'))
+				return Response.json({ ok: true, data: { token, expiresAt: '2099-01-01T00:00:00.000Z' } });
+			return new Response('Unauthorized', { status: 401 });
+		}),
+	);
+	await api.login('person', 'secret');
+	const ended = vi.fn();
+	const stop = listenForSessionEnd(ended);
+	try {
+		await expect(api.devices()).rejects.toMatchObject({ status: 401 });
+		expect(hasSession()).toBe(false);
+		expect(ended).toHaveBeenCalledOnce();
+	} finally {
+		stop();
+	}
+});
+
 it('notifies this tab when the session ends in another tab', () => {
 	vi.stubGlobal('BroadcastChannel', undefined);
 	vi.stubGlobal('localStorage', {
@@ -116,6 +138,89 @@ it('reports a new cross-tab session when a credential is stored', () => {
 
 	expect(started).toHaveBeenCalledOnce();
 	stop();
+});
+
+it('discards the transient credential when another tab logs out', async () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	const values = new Map<string, string>();
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => values.get(key) ?? null,
+		setItem: (key: string, value: string) => values.set(key, value),
+		removeItem: (key: string) => values.delete(key),
+	});
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => Response.json({ ok: true, data: { token, expiresAt: '2099-01-01T00:00:00.000Z' } })),
+	);
+	await api.login('person', 'secret');
+	const stop = listenForSessionLifecycle({ ended: vi.fn() });
+	try {
+		localStorage.removeItem('r2_session_token');
+		window.dispatchEvent(new StorageEvent('storage', { key: 'r2_session_token', oldValue: token, newValue: null }));
+		expect(hasSession()).toBe(false);
+	} finally {
+		stop();
+	}
+});
+
+it('does not let a pending logout clear a newly established session', async () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	let completeLogout!: (response: Response) => void;
+	const logoutResponse = new Promise<Response>((resolve) => {
+		completeLogout = resolve;
+	});
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (input: RequestInfo | URL) => {
+			if (String(input).endsWith('/auth/logout')) return logoutResponse;
+			return Response.json({ ok: true, data: { token, expiresAt: '2099-01-01T00:00:00.000Z' } });
+		}),
+	);
+	await api.login('person', 'secret');
+	const pending = api.logout();
+	const rejected = expect(pending).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+	await api.login('person', 'secret');
+	const ended = vi.fn();
+	const stop = listenForSessionEnd(ended);
+	try {
+		completeLogout(Response.json({ ok: true, data: { loggedOut: true } }));
+		await rejected;
+		expect(hasSession()).toBe(true);
+		expect(ended).not.toHaveBeenCalled();
+	} finally {
+		stop();
+	}
+});
+
+it('suppresses stale logout notifications when cache cleanup finishes after a new login', async () => {
+	vi.stubGlobal('BroadcastChannel', undefined);
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => Response.json({ ok: true, data: { token, expiresAt: '2099-01-01T00:00:00.000Z' } })),
+	);
+	await api.login('person', 'secret');
+	let finishCleanup!: () => void;
+	const cleanup = vi.fn(
+		() =>
+			new Promise<boolean>((resolve) => {
+				finishCleanup = () => resolve(true);
+			}),
+	);
+	vi.stubGlobal('caches', { delete: cleanup });
+	const pending = api.logout();
+	await vi.waitFor(() => expect(cleanup).toHaveBeenCalledOnce());
+	await api.login('person', 'secret');
+	const ended = vi.fn();
+	const stop = listenForSessionEnd(ended);
+	try {
+		finishCleanup();
+		await pending;
+		expect(hasSession()).toBe(true);
+		expect(ended).not.toHaveBeenCalled();
+	} finally {
+		stop();
+		cleanup.mockResolvedValue(true);
+	}
 });
 
 it('does not reopen account-storage writes after invalid credentials', async () => {

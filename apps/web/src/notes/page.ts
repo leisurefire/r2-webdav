@@ -37,6 +37,7 @@ import { noteFolderPath } from './folderTree';
 import { bindNoteSidebar, bindNotesNavigation, notesFolderSidebarMarkup } from './sidebar';
 import {
 	ensureNoteContent,
+	fetchNoteForNavigation,
 	emptyNotePage,
 	hydrateExpandedNoteScopes,
 	invalidateRetainedNoteBudget,
@@ -61,7 +62,6 @@ import {
 	nextNotesRequest,
 	noteScopesLoaded,
 	setArchiveExpanded,
-	setArchivedNotesData,
 	setMobileNoteDialogOpen,
 	setNotesData,
 	setNotesLoadingMore,
@@ -286,31 +286,29 @@ export async function loadMoreNotes(selectedId?: string, scrollTop = 0): Promise
 
 export async function renderNotes(selectedId?: string, forceSync = false, openMobile = false): Promise<void> {
 	if (pageFromPath() !== 'notes') return;
+	const request = nextNotesRequest();
+	const path = location.pathname;
+	const isCurrent = () => request === currentNotesRequest() && location.pathname === path && pageFromPath() === 'notes';
 	selectedId ??= noteIdFromPath();
 	if (!document.querySelector('.notes-layout')) shell('notes');
 	await loadNoteFolders(forceSync);
+	if (!isCurrent()) return;
 	if (selectedId) {
 		try {
-			const direct = await api.getNote(selectedId);
+			const direct = await fetchNoteForNavigation(selectedId, isCurrent);
+			if (!direct) return;
 			if (direct.folderId) {
 				for (const folder of noteFolderPath(noteFolders, direct.folderId)) noteExpandedFolders.add(folder.id);
 				setSelectedNoteFolderId(direct.folderId);
 			}
 			if (direct.archived) setArchiveExpanded(true);
-			if (!noteContentLoaded.has(direct.id)) noteContentLoaded.add(direct.id);
-			if (direct.archived) {
-				if (!archivedNotesData) setArchivedNotesData(emptyNotePage());
-				mergeNotesIntoPage(archivedNotesData!, [direct], true);
-			} else {
-				if (!notesData) setNotesData(emptyNotePage());
-				mergeNotesIntoPage(notesData!, [direct], true);
-			}
 		} catch {
 			// Fall back to the normal notes index when the path id is stale.
 		}
 	}
+	if (!isCurrent()) return;
 	// Tree indexes load by intent: root always, expanded folders on demand.
-	const cached = forceSync ? null : cachedNotes(false);
+	const cached = forceSync ? null : (notesData ?? cachedNotes(false));
 	if (cached) {
 		mergePendingNoteStates(cached, false, undefined);
 		invalidateRetainedNoteBudget();
@@ -326,21 +324,21 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 		invalidateRetainedNoteBudget();
 		setNotesData(cached);
 		await hydrateExpandedNoteScopes(false);
+		if (!isCurrent()) return;
 		if (selectedId) {
 			const selected =
 				notesData!.items.find((note) => note.id === selectedId) ??
 				archivedNotesData?.items.find((note) => note.id === selectedId);
 			if (selected) await ensureNoteContent(selected);
 		}
-		if (archiveExpanded) await loadArchivedNotes(false);
+		if (isCurrent() && archiveExpanded) await loadArchivedNotes(false);
 		return;
 	}
 	validatedNotePages.add(cacheKey);
-	const request = nextNotesRequest();
 	try {
 		if (forceSync) resetNoteScopes();
 		await hydrateExpandedNoteScopes(forceSync);
-		if (request !== currentNotesRequest()) return;
+		if (!isCurrent()) return;
 		if (!notesData) setNotesData(emptyNotePage());
 		mergePendingNoteStates(notesData!, false, undefined);
 		cacheNotes(notesData!, false);
@@ -350,15 +348,9 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 				archivedNotesData?.items.find((note) => note.id === selectedId);
 			if (!selected) {
 				try {
-					const full = await api.getNote(selectedId);
-					noteContentLoaded.add(full.id);
-					if (full.archived) {
-						if (!archivedNotesData) setArchivedNotesData(emptyNotePage());
-						mergeNotesIntoPage(archivedNotesData!, [full], true);
-						setArchiveExpanded(true);
-					} else {
-						mergeNotesIntoPage(notesData!, [full], true);
-					}
+					const full = await fetchNoteForNavigation(selectedId, isCurrent);
+					if (!full) return;
+					if (full.archived) setArchiveExpanded(true);
 					selected = full;
 				} catch {
 					// Selected note may have been deleted.
@@ -367,10 +359,11 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 				await ensureNoteContent(selected);
 			}
 		}
-		if (pageFromPath() === 'notes') paintNotes(notesData!, selectedId, openMobile);
+		if (!isCurrent()) return;
+		paintNotes(notesData!, selectedId, openMobile);
 		if (archiveExpanded) await loadArchivedNotes(forceSync);
 	} catch (error) {
-		if (pageFromPath() !== 'notes') return;
+		if (!isCurrent()) return;
 		validatedNotePages.delete(cacheKey);
 		if (!cached && !notesData?.items.length)
 			document.querySelector('#page-content')!.innerHTML = errorBannerMarkup(errorMessage(error));

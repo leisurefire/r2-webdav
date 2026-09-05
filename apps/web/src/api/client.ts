@@ -9,7 +9,7 @@ import type {
 	NoteFolder,
 	NotePage,
 } from '@r2-webdav/shared-types';
-import { isSessionToken, readJsonBody } from '@r2-webdav/shared-types';
+import { isRecord, isSessionToken, readJsonBody } from '@r2-webdav/shared-types';
 import {
 	BACKEND_SESSION_TOKEN_KEY,
 	isTestAccountUsername,
@@ -121,8 +121,11 @@ export function listenForSessionLifecycle(listener: SessionLifecycleListener): (
 		if (lastRemoteLifecycle?.type === type && timestamp - lastRemoteLifecycle.at < 250) return;
 		lastRemoteLifecycle = { type, at: timestamp };
 		advanceSessionGeneration();
-		if (type === 'login') listener.started?.();
-		else listener.ended?.();
+		transientSessionToken = null;
+		if (type === 'login') {
+			resumeAccountLocalDataWrites();
+			listener.started?.();
+		} else listener.ended?.();
 	};
 	const onStorage = (event: StorageEvent) => {
 		if (event.key !== TOKEN_KEY && event.key !== TEST_SESSION_KEY) return;
@@ -161,10 +164,11 @@ export function listenForSessionEnd(listener: () => void): () => void {
 async function endLocalSession(expectedGeneration?: number): Promise<void> {
 	if (expectedGeneration !== undefined && expectedGeneration !== accountSessionGeneration) return;
 	advanceSessionGeneration();
+	const endedGeneration = accountSessionGeneration;
 	logoutTestAccount();
 	clearSessionToken();
 	await clearAccountLocalData();
-	broadcastSessionLifecycle('logout');
+	if (endedGeneration === accountSessionGeneration) broadcastSessionLifecycle('logout');
 }
 
 async function handleUnauthorizedResponse(response: Response, requestGeneration: number): Promise<void> {
@@ -442,17 +446,34 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 			});
 			assertCurrentSession(requestGeneration);
 			retryDelay = responseRetryDelay(response.headers, retryDelay);
-			const payload = await readBoundedJsonResponse<ApiResponse<T>>(response);
-			assertCurrentSession(requestGeneration);
-			if (!response.ok || !payload.ok) {
-				const error = payload.ok ? null : payload.error;
-				if (response.status === 401 && path !== '/auth/login') await endLocalSession(requestGeneration);
-				throw new ApiError(error?.message ?? 'Request failed', response.status, error?.code);
+			let payload: unknown;
+			try {
+				payload = await readBoundedJsonResponse(response);
+			} catch (error) {
+				if (response.ok) throw error;
+				// Proxies can return HTML or an empty body; HTTP status still owns
+				// authentication and retry policy in that case.
+				throw new ApiError(response.statusText || 'Request failed', response.status);
 			}
-			return payload.data;
+			assertCurrentSession(requestGeneration);
+			if (!response.ok || (isRecord(payload) && payload.ok === false)) {
+				const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+				throw new ApiError(
+					typeof error?.message === 'string' ? error.message : response.statusText || 'Request failed',
+					response.status,
+					typeof error?.code === 'string' ? error.code : undefined,
+				);
+			}
+			if (!isRecord(payload) || payload.ok !== true || !('data' in payload))
+				throw new ApiError('The server returned an invalid API response', 502);
+			return payload.data as T;
 		} catch (error) {
 			lastError = error;
 			assertCurrentSession(requestGeneration);
+			if (error instanceof ApiError && error.status === 401 && path !== '/auth/login') {
+				await endLocalSession(requestGeneration);
+				throw error;
+			}
 			if (init.signal?.aborted) throw new ApiError('Request was cancelled', 0, 'NETWORK_ERROR');
 			if (request.signal.aborted) throw new ApiError('Request timed out', 0, 'NETWORK_ERROR');
 			const aborted = error instanceof DOMException && error.name === 'AbortError';
@@ -465,7 +486,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 				if (error instanceof ApiError) throw error;
 				throw new ApiError(networkErrorMessage(error), 0, 'NETWORK_ERROR');
 			}
-			await abortableDelay(retryDelay, init.signal ?? undefined);
+			await abortableDelay(retryDelay, request.signal);
 		} finally {
 			request.cleanup();
 		}
@@ -598,11 +619,12 @@ export const api = {
 		broadcastSessionLifecycle('login');
 	},
 	async logout(): Promise<void> {
+		const generation = accountSessionGeneration;
 		const localOnly = isTestSession();
 		try {
 			if (!localOnly) await request('/auth/logout', { method: 'POST' });
 		} finally {
-			await endLocalSession();
+			await endLocalSession(generation);
 		}
 	},
 	listFiles(path: string): Promise<FileListing> {
@@ -1122,19 +1144,19 @@ export const api = {
 						const value = sseFrameData(event)?.trim();
 						if (!value) continue;
 						if (value === '[DONE]') return;
+						let payload: unknown;
 						try {
-							const payload = JSON.parse(value) as { choices?: Array<{ delta?: { content?: string } }> };
-							const token = payload.choices?.[0]?.delta?.content;
-							if (token) {
-								outputCharacters += token.length;
-								if (outputCharacters > MAX_AI_STREAM_OUTPUT_CHARACTERS)
-									throw new ApiError('AI stream response is too large', 502);
-								onToken(token);
-							}
-						} catch (error) {
-							if (error instanceof ApiError) throw error;
-							/* ignore keep-alive or malformed provider frames */
+							payload = JSON.parse(value);
+						} catch {
+							continue; // Ignore keep-alive or malformed provider frames.
 						}
+						const choice = isRecord(payload) && Array.isArray(payload.choices) ? payload.choices[0] : null;
+						const token = isRecord(choice) && isRecord(choice.delta) ? choice.delta.content : null;
+						if (typeof token !== 'string' || !token) continue;
+						outputCharacters += token.length;
+						if (outputCharacters > MAX_AI_STREAM_OUTPUT_CHARACTERS)
+							throw new ApiError('AI stream response is too large', 502);
+						onToken(token);
 					}
 					if (chunk.done) break;
 				}

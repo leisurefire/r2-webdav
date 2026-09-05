@@ -14,14 +14,18 @@ export function startOfLocalDay(date: Date): Date {
 	return result;
 }
 
+export function eventOverlapsRange(event: CalendarEvent, from: number, to: number): boolean {
+	const eventStart = Date.parse(event.start);
+	const eventEnd = Date.parse(event.end);
+	if (eventEnd === eventStart) return eventStart >= from && eventStart < to;
+	return eventStart < to && eventEnd > from;
+}
+
 export function eventOccursOnDay(event: CalendarEvent, date: Date): boolean {
 	const start = startOfLocalDay(date).getTime();
 	const end = new Date(start);
 	end.setDate(end.getDate() + 1);
-	const eventStart = Date.parse(event.start);
-	const eventEnd = Date.parse(event.end);
-	if (eventEnd === eventStart) return eventStart >= start && eventStart < end.getTime();
-	return eventStart < end.getTime() && eventEnd > start;
+	return eventOverlapsRange(event, start, end.getTime());
 }
 
 export function eventDayPosition(

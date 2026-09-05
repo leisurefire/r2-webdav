@@ -11,12 +11,15 @@ import {
 	noteMutationFieldEpochs,
 	pauseNoteCommitForDelete,
 	protectedNoteFieldsSince,
+	prepareNotesForSessionEnd,
 	queueNoteCommit,
 	releaseNoteSyncSnapshot,
 	resumePausedNoteCommit,
+	resumeNotesForSession,
 	savePendingNote,
 } from './commits';
 import { noteOutbox } from './outbox';
+import { notesData, setNotesData } from './store';
 
 function fixture(): { note: Note; page: NotePage } {
 	const note: Note = {
@@ -34,12 +37,49 @@ function fixture(): { note: Note; page: NotePage } {
 }
 
 afterEach(() => {
+	resumeNotesForSession();
 	vi.restoreAllMocks();
 	for (const noteId of [...noteCommitStates.keys()]) discardNoteCommit(noteId);
 	noteMutationFieldEpochs.clear();
 });
 
 describe('note commit state lifetime', () => {
+	it('invalidates old drafts and rows when login starts without an earlier logout', () => {
+		const { note, page } = fixture();
+		setNotesData(page);
+		queueNoteCommit(page, note, { content: 'previous session' });
+		resumeNotesForSession();
+		expect(notesData).toBeNull();
+		expect(noteCommitStates.size).toBe(0);
+		expect(noteOutbox.size).toBe(0);
+		const next = fixture();
+		queueNoteCommit(next.page, next.note, { content: 'current session' });
+		expect(noteCommitStates.get(note.id)?.pending?.content).toBe('current session');
+	});
+
+	it('resumes saves after login and ignores a previous session save for the same note', async () => {
+		const { note, page } = fixture();
+		let resolveOld!: (value: Note) => void;
+		const oldResponse = new Promise<Note>((resolve) => {
+			resolveOld = resolve;
+		});
+		const update = vi.spyOn(api, 'updateNote').mockReturnValueOnce(oldResponse);
+		queueNoteCommit(page, note, { content: 'old session draft' });
+		const savingOld = savePendingNote(noteCommitStates.get(note.id)!);
+		prepareNotesForSessionEnd();
+		resumeNotesForSession();
+		const next = fixture();
+		queueNoteCommit(next.page, next.note, { content: 'new session draft' });
+		const current = noteCommitStates.get(note.id)!;
+		resolveOld({ ...note, content: 'old session draft' });
+		await expect(savingOld).resolves.toBe(false);
+		expect(noteCommitStates.get(note.id)).toBe(current);
+		expect(noteOutbox.get(note.id)?.changes.content).toBe('new session draft');
+		update.mockResolvedValueOnce({ ...next.note, content: 'new session draft' });
+		await expect(savePendingNote(current)).resolves.toBe(true);
+		expect(next.note.content).toBe('new session draft');
+	});
+
 	it('releases the strong NotePage reference after a successful save', async () => {
 		const { note, page } = fixture();
 		vi.spyOn(api, 'updateNote').mockResolvedValue({ ...note, content: 'after' });

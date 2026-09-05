@@ -2,6 +2,48 @@ import { expect, it, vi } from 'vitest';
 import type { SessionLifecycleListener } from './api/client';
 import { installSessionEndHandling } from './sessionLifecycle';
 
+it('redirects after failed cleanup without leaving a rejected background promise', async () => {
+	let lifecycle: SessionLifecycleListener | undefined;
+	const redirect = vi.fn();
+	installSessionEndHandling({
+		listen: (listener) => {
+			lifecycle = listener;
+			return () => {};
+		},
+		prepare: vi.fn(),
+		clear: () => Promise.reject(new Error('Storage unavailable')),
+		redirect,
+	});
+	lifecycle?.ended?.();
+	await vi.waitFor(() => expect(redirect).toHaveBeenCalledOnce());
+});
+
+it('does not redirect a new session after an older cleanup completes', async () => {
+	let lifecycle: SessionLifecycleListener | undefined;
+	let finishCleanup!: () => void;
+	const redirect = vi.fn();
+	const resume = vi.fn();
+	installSessionEndHandling({
+		listen: (listener) => {
+			lifecycle = listener;
+			return () => {};
+		},
+		prepare: vi.fn(),
+		resume,
+		clear: () =>
+			new Promise<void>((resolve) => {
+				finishCleanup = resolve;
+			}),
+		redirect,
+	});
+	lifecycle?.ended?.();
+	lifecycle?.started?.();
+	expect(resume).toHaveBeenCalledOnce();
+	finishCleanup();
+	await Promise.resolve();
+	expect(redirect).not.toHaveBeenCalled();
+});
+
 it('cleans up and redirects again when a later session ends in another tab', async () => {
 	let lifecycle: SessionLifecycleListener | undefined;
 	const prepare = vi.fn();

@@ -1,8 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { expect, it, vi } from 'vitest';
+import {
+	MAX_NOTE_VIEW_PREFERENCES_CHARACTERS,
+	NOTE_VIEW_PREFERENCES_KEY,
+	noteViewPreferences,
+	resetNoteViewPreferencesCache,
+	renderNoteEditorLoadFailure,
+} from './editorPane';
 
-it('bounds and lazily parses note view preferences', async () => {
+it('bounds and lazily parses note view preferences', () => {
 	const values = new Map<string, string>();
 	const getItem = vi.fn((key: string) => values.get(key) ?? null);
 	vi.stubGlobal('localStorage', {
@@ -10,12 +17,6 @@ it('bounds and lazily parses note view preferences', async () => {
 		setItem: (key: string, value: string) => values.set(key, value),
 		removeItem: (key: string) => values.delete(key),
 	});
-	const {
-		MAX_NOTE_VIEW_PREFERENCES_CHARACTERS,
-		NOTE_VIEW_PREFERENCES_KEY,
-		noteViewPreferences,
-		resetNoteViewPreferencesCache,
-	} = await import('./editorPane');
 	const noteId = '00000000-0000-4000-8000-000000000001';
 	values.set(NOTE_VIEW_PREFERENCES_KEY, 'x'.repeat(MAX_NOTE_VIEW_PREFERENCES_CHARACTERS + 1));
 	resetNoteViewPreferencesCache();
@@ -45,7 +46,7 @@ it('bounds and lazily parses note view preferences', async () => {
 	expect(getItem).toHaveBeenCalledTimes(1);
 });
 
-it('renders failed editor content as inert text and disables content search', async () => {
+it('renders failed editor content as inert text and disables content search', () => {
 	const values = new Map<string, string>();
 	vi.stubGlobal('localStorage', {
 		get length() {
@@ -58,7 +59,6 @@ it('renders failed editor content as inert text and disables content search', as
 		key: (index: number) => [...values.keys()][index] ?? null,
 	});
 	document.body.innerHTML = '<div id="app"></div>';
-	const { renderNoteEditorLoadFailure } = await import('./editorPane');
 	const source = document.createElement('div');
 	source.className = 'note-source-pending';
 	source.setAttribute('aria-busy', 'true');

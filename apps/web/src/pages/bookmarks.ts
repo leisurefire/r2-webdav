@@ -21,6 +21,7 @@ import { withControlsBusy } from '../ui/controls';
 import { enhanceSelect } from '../ui/dropdown';
 import { bookmarkHub, bookmarkLoadError, pullBookmarks } from '../bookmarks/store';
 import { buildBookmarkFolderTree, type BookmarkCard, type BookmarkFolder } from '../bookmarks/model';
+import { registerSessionDataReset } from '../sessionLifecycle';
 
 let selectedBookmarkFolderKey = '';
 let bookmarkSearchQuery = '';
@@ -31,6 +32,15 @@ let cachedBookmarkLocale = '';
 let cachedBookmarkTree: BookmarkFolder | null = null;
 const bookmarkFolderOptionsCache = new WeakMap<BookmarkFolder, BookmarkFolder[]>();
 let linksRenderRequest = 0;
+registerSessionDataReset(() => {
+	linksRenderRequest += 1;
+	selectedBookmarkFolderKey = '';
+	bookmarkSearchQuery = '';
+	bookmarkExpandedFolders.clear();
+	bookmarkTreeHighlightPending = undefined;
+	cachedBookmarkHub = undefined;
+	cachedBookmarkTree = null;
+});
 
 export function bookmarkFolderTree(): BookmarkFolder {
 	if (cachedBookmarkTree && cachedBookmarkHub === bookmarkHub && cachedBookmarkLocale === locale) {

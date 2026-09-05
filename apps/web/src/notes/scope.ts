@@ -1,6 +1,7 @@
 import { mapConcurrent, type Note, type NotePage } from '@r2-webdav/shared-types';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
+import { registerSessionDataReset } from '../sessionLifecycle';
 import { cacheNotes, cachedNotes, noteCacheKey, persistNotePages } from './cache';
 import {
 	captureNoteSyncSnapshot,
@@ -29,6 +30,7 @@ import {
 	noteScopesLoaded,
 	noteScopesLoading,
 	notesData,
+	notesSessionVersion,
 	selectedNoteFolderId,
 	setArchivedNotesData,
 	setNoteFolders,
@@ -37,7 +39,7 @@ import {
 	setSelectedNoteFolderId,
 	validatedNotePages,
 } from './store';
-import { mergeRemoteNote, reconcileNoteScope } from './sync';
+import { mergeRemoteNote, reconcileNoteScope, type ProtectedNoteFields } from './sync';
 import { MAX_NOTE_PAGE_ITEMS, normalizeNote, normalizeNoteFolders, noteMutationRequestFits } from './validation';
 
 export function resetNoteScopes(): void {
@@ -130,37 +132,47 @@ function noteCommitNeedsContent(noteId: string): boolean {
 /** Evict refetchable bodies before retained active/archive pages can exceed the global memory budget. */
 export function trimRetainedNoteContent(protectedIds: ReadonlySet<string> = new Set()): boolean {
 	const objects = [...new Set(retainedNotes())];
-	const ids = new Set(objects.map((note) => note.id));
+	const objectsById = new Map<string, Note[]>();
+	for (const note of objects) {
+		const copies = objectsById.get(note.id);
+		if (copies) copies.push(note);
+		else objectsById.set(note.id, [note]);
+	}
+	// Deleted/replaced notes must not leave one access timestamp per id alive
+	// for the entire browser session.
+	for (const id of noteContentAccess.keys()) if (!objectsById.has(id)) noteContentAccess.delete(id);
+	for (const id of noteContentLoaded) if (!objectsById.has(id)) noteContentLoaded.delete(id);
+	const itemCount = objectsById.size;
 	let characters = objects.reduce((total, note) => total + noteCharacterCount(note), 0);
-	if (ids.size <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS) {
-		retainedBudgetSnapshot = { items: ids.size, characters };
+	if (itemCount <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS) {
+		retainedBudgetSnapshot = { items: itemCount, characters };
 		return true;
 	}
 	const selectedId = currentSelectedNoteId();
-	const candidates = [...new Set(objects.map((note) => note.id))]
+	const candidates = [...objectsById.keys()]
 		.filter(
 			(id) =>
 				id !== selectedId &&
 				!protectedIds.has(id) &&
 				!noteCommitNeedsContent(id) &&
-				objects.some((note) => note.id === id && note.content.length > 0),
+				objectsById.get(id)!.some((note) => note.content.length > 0),
 		)
 		.sort((left, right) => (noteContentAccess.get(left) ?? 0) - (noteContentAccess.get(right) ?? 0));
 	for (const id of candidates) {
-		for (const note of objects) {
-			if (note.id !== id || !note.content) continue;
+		for (const note of objectsById.get(id)!) {
+			if (!note.content) continue;
 			characters -= note.content.length;
 			note.content = '';
 		}
 		noteContentLoaded.delete(id);
 		noteContentAccess.delete(id);
-		if (ids.size <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS) {
-			retainedBudgetSnapshot = { items: ids.size, characters };
+		if (itemCount <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS) {
+			retainedBudgetSnapshot = { items: itemCount, characters };
 			return true;
 		}
 	}
-	retainedBudgetSnapshot = { items: ids.size, characters };
-	return ids.size <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS;
+	retainedBudgetSnapshot = { items: itemCount, characters };
+	return itemCount <= MAX_NOTE_GLOBAL_ITEMS && characters <= MAX_NOTE_GLOBAL_CHARACTERS;
 }
 
 function applyRetainedNoteBudgetDelta(previous: Note, updated: Note, protectedIds: ReadonlySet<string>): boolean {
@@ -212,7 +224,7 @@ async function serializeNoteIndexLoad<T>(operation: () => Promise<T>): Promise<T
 	}
 }
 
-const noteContentRequests = new Map<string, Promise<Note>>();
+const noteContentRequests = new Map<string, { session: number; promise: Promise<Note> }>();
 
 export function mergeNotesIntoPage(page: NotePage, incoming: Note[], markContentLoaded: boolean): void {
 	invalidateRetainedNoteBudget();
@@ -220,8 +232,7 @@ export function mergeNotesIntoPage(page: NotePage, incoming: Note[], markContent
 	for (const note of incoming) {
 		const existing = byId.get(note.id);
 		if (existing) {
-			const keepContent = !markContentLoaded && noteContentLoaded.has(existing.id) ? existing.content : note.content;
-			Object.assign(existing, note, { content: keepContent });
+			mergeRemoteNote(existing, note, undefined, !markContentLoaded && noteContentLoaded.has(existing.id));
 			if (markContentLoaded) noteContentLoaded.add(existing.id);
 		} else {
 			page.items.push(note);
@@ -241,11 +252,28 @@ export function mergeNotesIntoPage(page: NotePage, incoming: Note[], markContent
 	}
 }
 
+/** A metadata version change invalidates its cached body before adopting the new CAS version. */
+function invalidateChangedNoteContent(incoming: Note[], protectedFields: ProtectedNoteFields): void {
+	const byId = new Map(retainedNotes().map((note) => [note.id, note]));
+	const selectedId = currentSelectedNoteId();
+	for (const remote of incoming) {
+		const existing = byId.get(remote.id);
+		if (
+			existing &&
+			existing.id !== selectedId &&
+			existing.updatedAt !== remote.updatedAt &&
+			!protectedFields.get(remote.id)?.size
+		)
+			noteContentLoaded.delete(remote.id);
+	}
+}
+
 export async function fetchNoteScopePages(
 	folderId: string | null | undefined,
 	archived: boolean,
 	budget: NoteFetchBudget = createNoteFetchBudget([], new Set()),
 ): Promise<{ items: Note[]; total: number }> {
+	const session = notesSessionVersion;
 	if (!budget.valid)
 		throw new ApiError('Loaded notes already exceed the browser safety limit', 413, 'PAYLOAD_TOO_LARGE');
 	const items: Note[] = [];
@@ -259,6 +287,7 @@ export async function fetchNoteScopePages(
 	const scopeFolder = archived ? undefined : folderId;
 	while (hasMore) {
 		const next = await api.notes(page, archived, scopeFolder, { limit: 50, content: false });
+		if (session !== notesSessionVersion) throw new DOMException('The note session ended', 'AbortError');
 		if (
 			next.page !== page ||
 			!Number.isSafeInteger(next.pageSize) ||
@@ -302,6 +331,7 @@ export async function fetchNoteScopePages(
 }
 
 export async function ensureFolderNotesLoaded(folderId: string | null, force = false): Promise<void> {
+	const session = notesSessionVersion;
 	const scope = noteScopeKey(folderId, false);
 	if (!force && noteScopesLoaded.has(scope)) return;
 	if (noteScopesLoading.has(scope)) return;
@@ -312,8 +342,9 @@ export async function ensureFolderNotesLoaded(folderId: string | null, force = f
 	if (notesData && pageFromPath() === 'notes') replaceNotesSidebar(notesData, currentSelectedNoteId());
 	try {
 		await serializeNoteIndexLoad(async () => {
+			if (session !== notesSessionVersion) return;
 			const { items, total } = await fetchNoteScopePages(folderId, false, noteFetchBudget(folderId, false));
-			if (noteScopeRequests.get(scope) !== request) return;
+			if (session !== notesSessionVersion || noteScopeRequests.get(scope) !== request) return;
 			if (!noteCollectionWithinBudget([...retainedNotes(), ...items]))
 				throw new ApiError('Loaded notes exceed the browser safety limit', 413, 'PAYLOAD_TOO_LARGE');
 			if (!notesData) setNotesData(emptyNotePage());
@@ -328,13 +359,9 @@ export async function ensureFolderNotesLoaded(folderId: string | null, force = f
 			}
 			// Apply the remote snapshot plus every local mutation that happened while it was in flight.
 			invalidateRetainedNoteBudget();
-			notesData!.items = reconcileNoteScope(
-				notesData!.items,
-				items,
-				folderId,
-				protectedNoteFieldsSince(syncSnapshot),
-				noteContentLoaded,
-			);
+			const protectedFields = protectedNoteFieldsSince(syncSnapshot);
+			invalidateChangedNoteContent(items, protectedFields);
+			notesData!.items = reconcileNoteScope(notesData!.items, items, folderId, protectedFields, noteContentLoaded);
 			restoreNoteOutbox(notesData!);
 			sortNotes(notesData!.items);
 			notesData!.total = Math.max(total, notesData!.items.length);
@@ -343,10 +370,10 @@ export async function ensureFolderNotesLoaded(folderId: string | null, force = f
 			if (pageFromPath() === 'notes' && notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
 		});
 	} catch (error) {
-		toast(errorMessage(error));
+		if (session === notesSessionVersion) toast(errorMessage(error));
 	} finally {
 		releaseNoteSyncSnapshot(syncSnapshot);
-		if (noteScopeRequests.get(scope) === request) {
+		if (session === notesSessionVersion && noteScopeRequests.get(scope) === request) {
 			noteScopesLoading.delete(scope);
 			if (pageFromPath() === 'notes' && notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
 		}
@@ -354,7 +381,9 @@ export async function ensureFolderNotesLoaded(folderId: string | null, force = f
 }
 
 export async function hydrateExpandedNoteScopes(force = false): Promise<void> {
+	const session = notesSessionVersion;
 	await ensureFolderNotesLoaded(null, force);
+	if (session !== notesSessionVersion) return;
 	const known = knownNoteFolderIds();
 	const expanded = [...noteExpandedFolders].filter((folderId) => known.has(folderId));
 	await mapConcurrent(expanded, 4, async (folderId) => {
@@ -364,25 +393,34 @@ export async function hydrateExpandedNoteScopes(force = false): Promise<void> {
 }
 
 export async function ensureNoteContent(note: Note): Promise<Note> {
+	const session = notesSessionVersion;
 	if (noteContentLoaded.has(note.id)) {
 		touchNoteContent(note.id);
 		return note;
 	}
 	const pending = noteContentRequests.get(note.id);
-	if (pending) return pending;
+	if (pending?.session === session) return pending.promise;
 
 	const syncSnapshot = captureNoteSyncSnapshot();
 	const request = (async () => {
 		noteContentLoading.add(note.id);
 		try {
 			const full = await api.getNote(note.id);
-			const previousContent = note.content;
+			if (session !== notesSessionVersion) return note;
+			// A cache/scope refresh may replace the row while its body is loading.
+			// Hydrate every retained copy so the shared loaded flag never describes
+			// only a detached object.
+			const copies = [...new Set([note, ...retainedNotes().filter((item) => item.id === note.id)])];
+			const previousContent = copies.map((item) => item.content);
 			invalidateRetainedNoteBudget();
-			mergeRemoteNote(note, full, protectedNoteFieldsSince(syncSnapshot).get(note.id));
+			const protectedFields = protectedNoteFieldsSince(syncSnapshot).get(note.id);
+			for (const item of copies) mergeRemoteNote(item, full, protectedFields);
 			noteContentLoaded.add(note.id);
 			touchNoteContent(note.id);
 			if (!trimRetainedNoteContent(new Set([note.id]))) {
-				note.content = previousContent;
+				copies.forEach((item, index) => {
+					item.content = previousContent[index];
+				});
 				noteContentLoaded.delete(note.id);
 				throw new ApiError('Loaded note bodies exceed the browser safety limit', 413, 'PAYLOAD_TOO_LARGE');
 			}
@@ -390,29 +428,57 @@ export async function ensureNoteContent(note: Note): Promise<Note> {
 			if (note.archived && archivedNotesData) cacheNotes(archivedNotesData, true);
 			return note;
 		} catch (error) {
-			toast(errorMessage(error));
+			if (session === notesSessionVersion) toast(errorMessage(error));
 			return note;
 		} finally {
 			releaseNoteSyncSnapshot(syncSnapshot);
-			noteContentLoading.delete(note.id);
-			noteContentRequests.delete(note.id);
+			if (session === notesSessionVersion) noteContentLoading.delete(note.id);
+			if (noteContentRequests.get(note.id)?.session === session) noteContentRequests.delete(note.id);
 		}
 	})();
-	noteContentRequests.set(note.id, request);
+	noteContentRequests.set(note.id, { session, promise: request });
 	return request;
+}
+
+/** Resolve navigation reads against current rows and local edits, including saves acknowledged mid-request. */
+export async function fetchNoteForNavigation(noteId: string, isCurrent = () => true): Promise<Note | null> {
+	const session = notesSessionVersion;
+	const snapshot = captureNoteSyncSnapshot();
+	try {
+		const remote = await api.getNote(noteId);
+		if (session !== notesSessionVersion || !isCurrent()) return null;
+		const existing = retainedNotes().find((item) => item.id === noteId);
+		if (existing) mergeRemoteNote(existing, remote, protectedNoteFieldsSince(snapshot).get(noteId));
+		const note = existing ?? remote;
+		if (note.archived && !archivedNotesData) setArchivedNotesData(emptyNotePage());
+		if (!note.archived && !notesData) setNotesData(emptyNotePage());
+		const target = note.archived ? archivedNotesData! : notesData!;
+		const other = note.archived ? notesData : archivedNotesData;
+		const otherIndex = other?.items.findIndex((item) => item.id === noteId) ?? -1;
+		if (other && otherIndex >= 0) {
+			other.items.splice(otherIndex, 1);
+			other.total = Math.max(0, other.total - 1);
+		}
+		mergeNotesIntoPage(target, [note], true);
+		return note;
+	} finally {
+		releaseNoteSyncSnapshot(snapshot);
+	}
 }
 
 export async function loadNoteFolders(force = false): Promise<void> {
 	if (noteFoldersLoaded && !force) return;
+	const session = notesSessionVersion;
 	try {
 		const folders = normalizeNoteFolders(await api.noteFolders());
+		if (session !== notesSessionVersion) return;
 		if (!folders) throw new ApiError('The server returned invalid note folders', 502, 'INTERNAL_ERROR');
 		setNoteFolders(folders);
 		setNoteFoldersLoaded(true);
 		if (selectedNoteFolderId && !noteFolders.some((folder) => folder.id === selectedNoteFolderId))
 			setSelectedNoteFolderId(undefined);
 	} catch (error) {
-		if (force) toast(errorMessage(error));
+		if (force && session === notesSessionVersion) toast(errorMessage(error));
 	}
 }
 
@@ -420,8 +486,14 @@ const noteFolderMutationChains = new Map<string, Promise<void>>();
 
 /** Serialize CAS mutations per folder so optimistic UI timestamps never become server validators. */
 export function queueNoteFolderMutation<T>(folderId: string, operation: () => Promise<T>): Promise<T> {
+	const session = notesSessionVersion;
 	const previous = noteFolderMutationChains.get(folderId) ?? Promise.resolve();
-	const result = previous.catch(() => {}).then(operation);
+	const result = previous
+		.catch(() => {})
+		.then(() => {
+			if (session !== notesSessionVersion) throw new DOMException('The note session ended', 'AbortError');
+			return operation();
+		});
 	const settled = result.then(
 		() => undefined,
 		() => undefined,
@@ -438,6 +510,7 @@ export function waitForNoteFolderMutation(folderId: string): Promise<void> {
 }
 
 export function moveNoteFolderOptimistically(folderId: string, parentId: string | null): void {
+	const session = notesSessionVersion;
 	const folder = noteFolders.find((item) => item.id === folderId);
 	if (!folder || parentId === (folder.parentId ?? null) || !canMoveNoteFolder(noteFolders, folderId, parentId)) return;
 	const previousParentId = folder.parentId ?? null;
@@ -452,6 +525,7 @@ export function moveNoteFolderOptimistically(folderId: string, parentId: string 
 			const current = noteFolders.find((item) => item.id === folderId);
 			if (!current) throw new Error('Folder no longer exists');
 			const updated = await api.updateNoteFolder(folderId, { parentId }, current.updatedAt);
+			if (session !== notesSessionVersion) return;
 			const latest = noteFolders.find((item) => item.id === folderId);
 			if (latest) {
 				const optimisticParent = latest.parentId;
@@ -461,7 +535,7 @@ export function moveNoteFolderOptimistically(folderId: string, parentId: string 
 			if (notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
 		}),
 	).catch((error) => {
-		if (noteFolderMutationVersions.get(folderId) === version) {
+		if (session === notesSessionVersion && noteFolderMutationVersions.get(folderId) === version) {
 			const current = noteFolders.find((item) => item.id === folderId);
 			if (current) current.parentId = previousParentId;
 			if (notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
@@ -552,7 +626,8 @@ export function mergePendingNoteStates(data: NotePage, archived: boolean, folder
 }
 
 export async function loadArchivedNotes(force = false): Promise<void> {
-	let cached = force ? null : cachedNotes(true, undefined);
+	const session = notesSessionVersion;
+	let cached = force ? null : (archivedNotesData ?? cachedNotes(true, undefined));
 	if (cached) {
 		mergePendingNoteStates(cached, true, undefined);
 		if (!noteCollectionWithinBudget([...(notesData?.items ?? []), ...cached.items])) cached = null;
@@ -567,15 +642,29 @@ export async function loadArchivedNotes(force = false): Promise<void> {
 	if (!force && validatedNotePages.has(cacheKey) && cached && noteScopesLoaded.has('archive')) return;
 	validatedNotePages.add(cacheKey);
 	const request = nextArchivedNotesRequest();
+	const syncSnapshot = captureNoteSyncSnapshot();
 	noteScopesLoading.add('archive');
 	try {
 		await serializeNoteIndexLoad(async () => {
+			if (session !== notesSessionVersion) return;
 			const { items, total } = await fetchNoteScopePages(undefined, true, noteFetchBudget(undefined, true));
 			if (request !== currentArchivedNotesRequest() || pageFromPath() !== 'notes') return;
 			if (!noteCollectionWithinBudget([...retainedNotes(), ...items]))
 				throw new ApiError('Loaded notes exceed the browser safety limit', 413, 'PAYLOAD_TOO_LARGE');
 			const page = emptyNotePage();
-			mergeNotesIntoPage(page, items, false);
+			const protectedFields = protectedNoteFieldsSince(syncSnapshot);
+			invalidateChangedNoteContent(items, protectedFields);
+			// Reuse hydrated objects, and retain mutations acknowledged after this
+			// request began even when the older archive snapshot omits them.
+			page.items = reconcileNoteScope(
+				[...new Map(retainedNotes().map((note) => [note.id, note])).values()],
+				items,
+				null,
+				protectedFields,
+				noteContentLoaded,
+				true,
+			).filter((note) => note.archived);
+			invalidateRetainedNoteBudget();
 			page.total = total;
 			mergePendingNoteStates(page, true, undefined);
 			if (!noteCollectionWithinBudget([...(notesData?.items ?? []), ...page.items]))
@@ -586,9 +675,19 @@ export async function loadArchivedNotes(force = false): Promise<void> {
 			if (notesData) replaceNotesSidebar(notesData, currentSelectedNoteId());
 		});
 	} catch (error) {
+		if (session !== notesSessionVersion) return;
 		validatedNotePages.delete(cacheKey);
 		if (!cached) toast(errorMessage(error));
 	} finally {
-		noteScopesLoading.delete('archive');
+		releaseNoteSyncSnapshot(syncSnapshot);
+		if (request === currentArchivedNotesRequest()) noteScopesLoading.delete('archive');
 	}
 }
+
+registerSessionDataReset(() => {
+	noteContentRequests.clear();
+	noteContentAccess.clear();
+	noteFolderMutationChains.clear();
+	noteIndexLoadTail = Promise.resolve();
+	invalidateRetainedNoteBudget();
+});

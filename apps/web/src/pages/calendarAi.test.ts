@@ -24,6 +24,31 @@ const event: CalendarEvent = {
 };
 
 describe('parseCalendarAiPlan', () => {
+	it('limits context and mutations to the target calendar even when cached UIDs overlap', () => {
+		const foreign = { ...event, calendarId: 'work', title: 'Private work event', uid: 'work-only' };
+		const context = calendarAiContext([event, foreign], {
+			id: 'default',
+			displayName: 'Calendar',
+			color: '#000000',
+			ctag: '1',
+		});
+		expect(context).toContain(event.title);
+		expect(context).not.toContain(foreign.title);
+		expect(() =>
+			parseCalendarAiPlan(
+				JSON.stringify({ operations: [{ action: 'delete', uid: foreign.uid }] }),
+				[event, foreign],
+				'default',
+			),
+		).toThrow(/not in the calendar/);
+		const plan = parseCalendarAiPlan(
+			JSON.stringify({ operations: [{ action: 'update', uid: event.uid, changes: { title: 'Renamed' } }] }),
+			[{ ...foreign, uid: event.uid, resourceName: 'work.ics' }, event],
+			'default',
+		);
+		expect(plan.operations[0]?.event.calendarId).toBe('default');
+	});
+
 	it('bounds long event descriptions within the AI context limit', () => {
 		const context = calendarAiContext(
 			Array.from({ length: 120 }, (_, index) => ({

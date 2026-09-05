@@ -177,3 +177,63 @@ it('evicts directory listings by total entry weight as well as directory count',
 	expect(stats.entries).toBeLessThanOrEqual(MAX_FILE_CACHE_TOTAL_LISTING_ENTRIES);
 	expect(cachedFiles('bulk-0')).toBeNull();
 });
+
+it('retains edits made while a text save is pending and submits them with the new etag', async () => {
+	Object.defineProperties(HTMLDialogElement.prototype, {
+		showModal: {
+			configurable: true,
+			value() {
+				this.setAttribute('open', '');
+			},
+		},
+		close: {
+			configurable: true,
+			value() {
+				this.dispatchEvent(new Event('close'));
+			},
+		},
+	});
+	const { api } = await import('../api/client');
+	vi.spyOn(api, 'previewFile').mockResolvedValue({ text: async () => 'Initial' } as Blob);
+	let completeSave!: (etag: string) => void;
+	const save = vi
+		.spyOn(api, 'saveTextFile')
+		.mockImplementationOnce(
+			() =>
+				new Promise<string>((resolve) => {
+					completeSave = resolve;
+				}),
+		)
+		.mockResolvedValue('third-etag');
+	const { openFilePreview } = await import('./files');
+	await openFilePreview({
+		name: 'text.txt',
+		path: 'text.txt',
+		type: 'file',
+		size: 7,
+		contentType: 'text/plain',
+		modifiedAt: new Date(0).toISOString(),
+		etag: 'first-etag',
+	});
+	const dialog = document.querySelector<HTMLDialogElement>('.file-preview-dialog')!;
+	const source = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+	const button = dialog.querySelector<HTMLButtonElement>('[data-file-save]')!;
+	source.value = 'Submitted';
+	source.dispatchEvent(new Event('input'));
+	button.click();
+	source.value = 'Newer edit';
+	source.dispatchEvent(new Event('input'));
+	completeSave('second-etag');
+	await vi.waitFor(() => expect(button.disabled).toBe(false));
+	const beforeUnload = new Event('beforeunload', { cancelable: true });
+	window.dispatchEvent(beforeUnload);
+	expect(beforeUnload.defaultPrevented).toBe(true);
+	expect(save).toHaveBeenNthCalledWith(1, 'text.txt', 'Submitted', 'text/plain', 'first-etag');
+	button.click();
+	await vi.waitFor(() => expect(button.disabled).toBe(false));
+	expect(save).toHaveBeenNthCalledWith(2, 'text.txt', 'Newer edit', 'text/plain', 'second-etag');
+	const savedBeforeUnload = new Event('beforeunload', { cancelable: true });
+	window.dispatchEvent(savedBeforeUnload);
+	expect(savedBeforeUnload.defaultPrevented).toBe(false);
+	dialog.close();
+});

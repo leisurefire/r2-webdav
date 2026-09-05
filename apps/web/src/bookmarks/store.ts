@@ -2,9 +2,19 @@ import { normalizeBookmarkHub, type BookmarkHub } from '@r2-webdav/shared-types'
 import { api } from '../api/client';
 import { errorMessage, toast } from '../shell';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
+import { registerSessionDataReset } from '../sessionLifecycle';
 
 export let bookmarkHub: BookmarkHub | null = null;
 export let bookmarkLoadError: string | null = null;
+let bookmarkPullRequest = 0;
+registerSessionDataReset(() => {
+	bookmarkPullRequest += 1;
+	bookmarkHub = null;
+	bookmarkLoadError = null;
+	bookmarkChecked = false;
+	tryRemoveLocalStorage('r2_bookmarks_cache');
+	tryRemoveLocalStorage('r2_bookmarks_checked');
+});
 export function setBookmarkHub(next: BookmarkHub | null): void {
 	bookmarkHub = next;
 }
@@ -50,10 +60,14 @@ export function cacheBookmarks(value: BookmarkHub | null): void {
 
 export async function pullBookmarks(force = false): Promise<void> {
 	if (!force && bookmarkChecked) return;
+	const request = ++bookmarkPullRequest;
 	try {
-		cacheBookmarks(await api.bookmarks());
+		const result = await api.bookmarks();
+		if (request !== bookmarkPullRequest) return;
+		cacheBookmarks(result);
 		bookmarkLoadError = null;
 	} catch (error) {
+		if (request !== bookmarkPullRequest) return;
 		bookmarkLoadError = errorMessage(error);
 		if (force) toast(errorMessage(error));
 	}

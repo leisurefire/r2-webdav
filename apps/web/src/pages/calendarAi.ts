@@ -114,6 +114,7 @@ export function parseCalendarAiPlan(
 	const existingByUid = new Map<string, CalendarEvent>();
 	const ambiguousUids = new Set<string>();
 	for (const event of existingEvents) {
+		if (event.calendarId !== calendarId) continue;
 		const current = existingByUid.get(event.uid);
 		if (!current) existingByUid.set(event.uid, event);
 		else if ((current.resourceName ?? `uid:${current.uid}`) !== (event.resourceName ?? `uid:${event.uid}`))
@@ -150,7 +151,7 @@ export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSum
 	].join('\n');
 	let rows = '[';
 	for (const event of events
-		.slice()
+		.filter((event) => event.calendarId === calendar.id)
 		.sort((left, right) => left.start.localeCompare(right.start))
 		.slice(0, 120)) {
 		const encoded = JSON.stringify({

@@ -33,11 +33,13 @@ export function mergeRemoteNote(
 				break;
 		}
 	}
-	if (protectedFields.size) existing.updatedAt = local.updatedAt;
+	// Retained body text and its CAS validator must describe the same version,
+	// including an open editor intentionally kept stable during index refresh.
+	if (protectedFields.size || contentLoaded) existing.updatedAt = local.updatedAt;
 }
 
-function noteIsInScope(note: Note, folderId: string | null): boolean {
-	return !note.archived && (note.folderId ?? null) === folderId;
+function noteIsInScope(note: Note, folderId: string | null, archived: boolean): boolean {
+	return archived ? note.archived : !note.archived && (note.folderId ?? null) === folderId;
 }
 
 /**
@@ -51,12 +53,13 @@ export function reconcileNoteScope(
 	folderId: string | null,
 	protectedFields: ProtectedNoteFields,
 	contentLoadedIds: ReadonlySet<string> = new Set(),
+	archived = false,
 ): Note[] {
 	const incomingById = new Map(incoming.map((note) => [note.id, note]));
 	const result = current.filter((note) => {
-		if (!noteIsInScope(note, folderId)) return true;
+		if (!noteIsInScope(note, folderId, archived)) return true;
 		const fields = protectedFields.get(note.id);
-		return Boolean(fields?.has('folderId') || fields?.has('archived') || incomingById.has(note.id));
+		return Boolean(fields?.size || incomingById.has(note.id));
 	});
 	const byId = new Map(result.map((note) => [note.id, note]));
 	for (const remote of incoming) {

@@ -1,5 +1,4 @@
 import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
-import { api } from '../api/client';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
 import { locale, t } from '../i18n';
 import {
@@ -14,8 +13,9 @@ import {
 	textareaMarkup,
 } from '../ui/helpers';
 import { onDisconnect } from '../ui/lifecycle';
+import { registerSessionDataReset } from '../sessionLifecycle';
 import { flushNoteCommit, noteCommitStates } from './commits';
-import { emptyNotePage, ensureFolderNotesLoaded, mergeNotesIntoPage, optimisticallyUpdateNote } from './scope';
+import { ensureFolderNotesLoaded, fetchNoteForNavigation, optimisticallyUpdateNote } from './scope';
 import type { NoteChanges } from './outbox';
 import { noteFolderPath } from './folderTree';
 import { currentSelectedNoteId, deleteNote, paintNotes, replaceNotesSidebar } from './controller';
@@ -25,14 +25,12 @@ import { noteSaveCopy, paintNoteSaveStatus } from './status';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import {
 	noteExpandedFolders,
-	noteContentLoaded,
 	noteFolders,
 	notesData,
 	mobileNoteDialogOpen,
 	setFlushMobileNote,
 	setMobileNoteId,
 	setSelectedNoteFolderId,
-	setNotesData,
 } from './store';
 
 let pendingWikiHeading: { noteId: string; heading: string } | null = null;
@@ -151,8 +149,11 @@ export function resetNoteViewPreferencesCache(): void {
 	noteViewPreferencesCache = null;
 }
 
+registerSessionDataReset(() => {
+	resetNoteViewPreferencesCache();
+	pendingWikiHeading = null;
+});
 if (typeof window !== 'undefined') {
-	window.addEventListener('truespace:session-ended', resetNoteViewPreferencesCache);
 	window.addEventListener('storage', (event) => {
 		if (event.key === NOTE_VIEW_PREFERENCES_KEY) resetNoteViewPreferencesCache();
 	});
@@ -701,11 +702,8 @@ export function bindNoteEditor(
 			}
 			await flushNoteCommit(selected.id);
 			if (request !== wikiLinkRequest || !root.isConnected) return;
-			const full = await api.getNote(linked.id);
-			if (request !== wikiLinkRequest || !root.isConnected) return;
-			if (!notesData) setNotesData(emptyNotePage());
-			mergeNotesIntoPage(notesData!, [full], true);
-			noteContentLoaded.add(full.id);
+			const full = await fetchNoteForNavigation(linked.id, () => request === wikiLinkRequest && root.isConnected);
+			if (!full) return;
 			if (full.folderId) {
 				for (const folder of noteFolderPath(noteFolders, full.folderId)) noteExpandedFolders.add(folder.id);
 				setSelectedNoteFolderId(full.folderId);

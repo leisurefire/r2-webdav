@@ -57,13 +57,24 @@ export function buildBookmarkFolderTree(
 				folders.push(build(node.children, folderPath, [...pathKeys, folderKey], folderKey));
 			}
 		}
+		let allLinks: BookmarkCard[] | undefined;
 		return {
 			key,
 			name: path.at(-1) ?? labels.all,
 			path,
 			pathKeys,
 			links,
-			allLinks: [...links, ...folders.flatMap((folder) => folder.allLinks)],
+			get allLinks() {
+				if (allLinks) return allLinks;
+				allLinks = [...links];
+				const pending = [...folders].reverse();
+				while (pending.length) {
+					const folder = pending.pop()!;
+					for (const link of folder.links) allLinks.push(link);
+					for (let index = folder.folders.length - 1; index >= 0; index -= 1) pending.push(folder.folders[index]);
+				}
+				return allLinks;
+			},
 			folders,
 		};
 	};
