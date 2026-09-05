@@ -166,16 +166,16 @@ export function bindNoteContextChat(
 		button?: HTMLButtonElement;
 	}
 	let review: ChatReview | null = null;
+	let reviewDocument: typeof view.state.doc | null = null;
 	const reviewBarId = 'chat-review';
 	const removeReviewBar = () => root.querySelector(`[data-chat-review="${reviewBarId}"]`)?.remove();
 	const discardChatReview = () => {
 		removeReviewBar();
 		if (!review) return;
-		const previewText = buildAiReviewPreview(review.original, review.generated).text;
-		const current = review.undoTo <= view.state.doc.length ? view.state.sliceDoc(review.undoFrom, review.undoTo) : '';
-		if (current !== previewText && current !== review.generated) {
+		if (view.state.doc !== reviewDocument) {
 			// Never overwrite a manual edit made while the review was open.
 			review = null;
+			reviewDocument = null;
 			clearAiReview(view);
 			return;
 		}
@@ -185,6 +185,7 @@ export function bindNoteContextChat(
 			annotations: Transaction.userEvent.of('input'),
 		});
 		review = null;
+		reviewDocument = null;
 	};
 	const close = () => {
 		controller?.abort();
@@ -238,6 +239,9 @@ export function bindNoteContextChat(
 		let numberedContext = initialContext.numberedContext;
 		let contextTruncated = initialContext.truncated;
 		let contextStartLine = hasSelection ? view.state.doc.lineAt(selection.from).number : 1;
+		let contextDocument = view.state.doc;
+		let sessionRevision = 0;
+		let historyLoading = true;
 		const startLine = contextStartLine;
 		const endLine = hasSelection
 			? view.state.doc.lineAt(Math.max(selection.from, selection.to - 1)).number
@@ -276,16 +280,20 @@ export function bindNoteContextChat(
 			messages: [],
 		};
 		const saveLatestChange = (change: NoteChatChange | null) => {
-			session.latestChange = change ?? undefined;
-			if (!sessions.some((item) => item.id === session.id)) return;
-			session.updatedAt = new Date().toISOString();
-			return updateLatestChangeWithRetry(noteId, session.id, change).then((saved) => {
-				session = saved;
-				sessions = [saved, ...sessions.filter((item) => item.id !== saved.id)];
+			const target = session;
+			target.latestChange = change ?? undefined;
+			if (!sessions.some((item) => item.id === target.id)) return;
+			target.updatedAt = new Date().toISOString();
+			return updateLatestChangeWithRetry(noteId, target.id, change).then((saved) => {
+				// This response owns review metadata only. Replacing the active
+				// session here can switch chats or discard a newer local turn.
+				if (target.latestChange === (change ?? undefined)) target.updatedAt = saved.updatedAt;
 				return saved;
 			});
 		};
 		panel = document.createElement('aside');
+		const openedPanel = panel;
+		const isOpen = () => panel === openedPanel && openedPanel.isConnected;
 		panel.className = 'note-ai-chat-panel workspace-rail workspace-rail-right';
 		panel.setAttribute('aria-label', t('AI 对话', 'AI conversation'));
 		panel.innerHTML = `<header class="note-ai-chat-head workspace-rail-head">
@@ -499,6 +507,8 @@ export function bindNoteContextChat(
 			discardChatReview();
 			controller?.abort();
 			controller = null;
+			sessionRevision += 1;
+			setGenerating(false);
 			session = {
 				id: crypto.randomUUID(),
 				title: t('新对话', 'New chat'),
@@ -513,9 +523,16 @@ export function bindNoteContextChat(
 			renderConversation();
 			input.focus();
 		};
+		const reviewIsCurrent = () => {
+			if (!review || view.state.doc === reviewDocument) return true;
+			options.onError(
+				new Error(t('正文已被修改，请关闭审阅后重新生成。', 'The note changed. Close the review and generate again.')),
+			);
+			return false;
+		};
 		/** Toggle diff decorations: hiding them leaves clean generated text; showing restores the inline preview. */
 		const toggleChatDiff = () => {
-			if (!review) return;
+			if (!review || !reviewIsCurrent()) return;
 			review.diffVisible = !review.diffVisible;
 			if (review.diffVisible) {
 				const preview = buildAiReviewPreview(review.original, review.generated);
@@ -533,6 +550,7 @@ export function bindNoteContextChat(
 				});
 				review.undoTo = review.undoFrom + review.generated.length;
 			}
+			reviewDocument = view.state.doc;
 			if (review.button) {
 				const label = review.diffVisible ? t('隐藏差异', 'Hide diff') : t('查看差异', 'Show diff');
 				review.button.title = label;
@@ -544,7 +562,7 @@ export function bindNoteContextChat(
 		};
 		/** Accept the pending review: keep the generated text, drop deleted spans, close the bar. */
 		const acceptChatReview = () => {
-			if (!review) return;
+			if (!review || !reviewIsCurrent()) return;
 			const acceptedFrom = review.undoFrom;
 			const acceptedText = review.generated;
 			if (review.diffVisible) {
@@ -555,13 +573,15 @@ export function bindNoteContextChat(
 				});
 			}
 			chatRange = { from: acceptedFrom, to: acceptedFrom + acceptedText.length };
+			contextDocument = view.state.doc;
 			clearAiReview(view);
 			review = null;
+			reviewDocument = null;
 			removeReviewBar();
 		};
 		/** Keep the original context and insert the AI result below it. */
 		const insertChatBelow = () => {
-			if (!review) return;
+			if (!review || !reviewIsCurrent()) return;
 			clearAiReview(view);
 			const original = review.original;
 			const generated = review.generated.trimEnd();
@@ -575,7 +595,10 @@ export function bindNoteContextChat(
 				scrollIntoView: true,
 			});
 			markNewContent(view, insertedFrom, insertedFrom + generated.length);
+			chatRange = { from: review.undoFrom, to: review.undoFrom + combined.length };
+			contextDocument = view.state.doc;
 			review = null;
+			reviewDocument = null;
 			removeReviewBar();
 		};
 		/**
@@ -606,6 +629,7 @@ export function bindNoteContextChat(
 				changes: { from: chatRange.from, to: chatRange.to, insert: preview.text },
 				annotations: Transaction.userEvent.of('input'),
 			});
+			reviewDocument = view.state.doc;
 			review = {
 				undoFrom: chatRange.from,
 				undoTo: chatRange.from + preview.text.length,
@@ -639,23 +663,10 @@ export function bindNoteContextChat(
 			review.button = bar.querySelector<HTMLButtonElement>('[data-review-diff]')!;
 			review.button.addEventListener('click', toggleChatDiff);
 			bar.querySelector('[data-review-revert]')?.addEventListener('click', () => {
-				if (!review) return;
-				const previewText = buildAiReviewPreview(review.original, review.generated).text;
-				const current =
-					review.undoTo <= view.state.doc.length ? view.state.sliceDoc(review.undoFrom, review.undoTo) : '';
-				if (current !== previewText && current !== review.generated) {
-					options.onError(
-						new Error(
-							t(
-								'当前内容已被手动修改，无法安全撤销。',
-								'The note changed after this edit, so it cannot be safely reverted.',
-							),
-						),
-					);
-					return;
-				}
+				if (!review || !reviewIsCurrent()) return;
 				const change = session.latestChange;
 				discardChatReview();
+				contextDocument = view.state.doc;
 				if (change) {
 					change.status = 'reverted';
 					change.updatedAt = new Date().toISOString();
@@ -668,7 +679,21 @@ export function bindNoteContextChat(
 		};
 		/** Re-read the submitted range in edit mode so each turn builds on the current document. */
 		const refreshEditContext = (): boolean => {
+			if (!reviewIsCurrent()) return false;
 			if (review) acceptChatReview();
+			if (hasSelection && view.state.doc !== contextDocument) {
+				options.onError(
+					new Error(
+						t(
+							'所选上下文已被修改，请重新打开对话以选择当前内容。',
+							'The selected context changed. Reopen the chat to use the current selection.',
+						),
+					),
+				);
+				return false;
+			}
+			if (!hasSelection) chatRange = { from: 0, to: view.state.doc.length };
+			contextDocument = view.state.doc;
 			const contextTo = Math.min(chatRange.to, view.state.doc.length);
 			const sampledTo = Math.min(contextTo, chatRange.from + MAX_NOTE_CHAT_CONTEXT_CHARACTERS + 1);
 			const firstLine = view.state.doc.lineAt(chatRange.from).number;
@@ -681,13 +706,7 @@ export function bindNoteContextChat(
 			contextText = built.editableContext;
 			numberedContext = built.numberedContext;
 			contextTruncated = built.truncated;
-			return !contextTruncated;
-		};
-		const submit = async () => {
-			const question = input.value.trim();
-			if (!question || controller) return;
-			const requestMode = chatMode;
-			if (requestMode === 'edit' && !refreshEditContext()) {
+			if (contextTruncated) {
 				options.onError(
 					new Error(
 						t(
@@ -696,8 +715,14 @@ export function bindNoteContextChat(
 						),
 					),
 				);
-				return;
 			}
+			return !contextTruncated;
+		};
+		const submit = async () => {
+			const question = input.value.trim();
+			if (!question || controller || historyLoading || !isOpen()) return;
+			const requestMode = chatMode;
+			if (requestMode === 'edit' && !refreshEditContext()) return;
 			input.value = '';
 			input.style.height = '';
 			// Drop the empty-state prompts as soon as a real turn starts.
@@ -715,6 +740,10 @@ export function bindNoteContextChat(
 			paintIcons(answerNode);
 			messagesNode.scrollTop = messagesNode.scrollHeight;
 			const requestController = new AbortController();
+			const requestSession = session;
+			const requestDocument = view.state.doc;
+			const isCurrentRequest = () =>
+				isOpen() && controller === requestController && session === requestSession && !requestController.signal.aborted;
 			controller = requestController;
 			setGenerating(true);
 			let answer = '';
@@ -742,11 +771,16 @@ export function bindNoteContextChat(
 								: t('已完成内容分析。', 'Content analysis complete.'),
 					},
 					(token) => {
+						if (!isCurrentRequest()) return;
 						answer += token;
 						answerRender.update(answer);
 					},
 					requestController.signal,
 				);
+				if (!isCurrentRequest()) {
+					answerRender.cancel();
+					return;
+				}
 				answerRender.flush();
 				if (!answer.trim()) throw new Error(t('AI 没有返回内容', 'AI returned no content'));
 				conversation.push({
@@ -760,7 +794,18 @@ export function bindNoteContextChat(
 				sessions = [session, ...sessions.filter((item) => item.id !== session.id)];
 				paintHistory();
 				renderAnswer(answerNode, answer, citationSnapshot);
-				if (requestMode === 'edit' && !requestController.signal.aborted) addReviewActions(answerNode, answer);
+				if (requestMode === 'edit') {
+					if (view.state.doc !== requestDocument) {
+						options.onError(
+							new Error(
+								t(
+									'生成期间正文已被修改，AI 修改未应用。',
+									'The note changed during generation, so the AI edits were not applied.',
+								),
+							),
+						);
+					} else addReviewActions(answerNode, answer);
+				}
 			} catch (error) {
 				answerRender.cancel();
 				if (requestController.signal.aborted) {
@@ -859,6 +904,10 @@ export function bindNoteContextChat(
 			}
 			const next = sessions.find((item) => item.id === historySelect.value);
 			if (!next) return;
+			controller?.abort();
+			controller = null;
+			sessionRevision += 1;
+			setGenerating(false);
 			discardChatReview();
 			session = next;
 			conversation = session.messages;
@@ -896,22 +945,25 @@ export function bindNoteContextChat(
 		});
 		window.setTimeout(() => input.focus(), 0);
 		try {
-			sessions = await api.noteAiChats(noteId);
-			if (!panel?.isConnected) return;
+			const revision = sessionRevision;
+			const loadedSessions = await api.noteAiChats(noteId);
+			if (!isOpen()) return;
+			sessions = loadedSessions;
 			const matching =
 				sessions.find((item) => item.id === requestedSessionId) ??
 				sessions.find((item) => item.contextKey === contextKey);
-			if (matching) {
+			if (matching && sessionRevision === revision) {
 				session = matching;
 				conversation = session.messages;
 			}
 			paintHistory();
 			renderConversation();
 		} catch (error) {
-			if (panel?.isConnected) options.onError(error);
+			if (isOpen()) options.onError(error);
 		} finally {
-			if (panel?.isConnected) send.disabled = false;
-			if (initialPrompt.trim() && panel?.isConnected) {
+			historyLoading = false;
+			if (isOpen()) send.disabled = false;
+			if (initialPrompt.trim() && isOpen() && sessionRevision === 0) {
 				input.value = initialPrompt.trim();
 				input.dispatchEvent(new Event('input'));
 				void submit();

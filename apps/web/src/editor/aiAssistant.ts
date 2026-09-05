@@ -84,11 +84,6 @@ const POLISH_INSTRUCTIONS = {
 
 type PolishStyle = keyof typeof POLISH_INSTRUCTIONS;
 
-/** How much of [from, to) is wrapped by paired markers: none, partially, or fully. */
-function markerCoverage(view: EditorView, from: number, to: number, marker: string): 'none' | 'partial' | 'full' {
-	return markdownMarkerCoverage(view.state.doc.toString(), from, to, marker);
-}
-
 export function bindMarkdownAiAssistant(
 	view: EditorView,
 	host: HTMLElement,
@@ -158,6 +153,16 @@ export function bindMarkdownAiAssistant(
 		if (range.to > range.from) holdSelectionHighlight(view, range.from, range.to);
 		else clearSelectionHold(view);
 		panel = document.createElement('div');
+		const openedPanel = panel;
+		const isOpen = () => !destroyed && panel === openedPanel && openedPanel.isConnected;
+		let expectedDocument = view.state.doc;
+		const documentIsCurrent = () => {
+			if (view.state.doc === expectedDocument) return true;
+			onError(
+				new Error(t('正文已被修改，请关闭面板后重新生成。', 'The note changed. Close the panel and generate again.')),
+			);
+			return false;
+		};
 		panel.className = 'ai-panel';
 		const actionLabel = {
 			generate: t('AI 写作', 'Write with AI'),
@@ -285,6 +290,7 @@ export function bindMarkdownAiAssistant(
 				spaceSession = saved;
 				spaceChange = saved.latestChange ?? spaceChange;
 			});
+			void spaceSave.catch(onError);
 		};
 		const updateSpaceChange = (change: NoteChatChange | null) => {
 			if (!spaceSession || !options.noteId) return;
@@ -294,6 +300,7 @@ export function bindMarkdownAiAssistant(
 				.then((saved) => {
 					spaceSession = saved;
 				});
+			void spaceSave.catch(onError);
 		};
 
 		let hideInstruction = Boolean(panelOptions.hideInstruction);
@@ -327,10 +334,13 @@ export function bindMarkdownAiAssistant(
 				return;
 			}
 			clearAiReview(view);
-			view.dispatch({
-				changes: { from: review.undoFrom, to: review.undoTo, insert: review.original },
-				annotations: Transaction.userEvent.of('input'),
-			});
+			if (view.state.doc === expectedDocument) {
+				view.dispatch({
+					changes: { from: review.undoFrom, to: review.undoTo, insert: review.original },
+					annotations: Transaction.userEvent.of('input'),
+				});
+				expectedDocument = view.state.doc;
+			}
 			review = null;
 		};
 
@@ -356,6 +366,7 @@ export function bindMarkdownAiAssistant(
 		};
 
 		const generate = async () => {
+			if (!isOpen() || !documentIsCurrent()) return;
 			const instruction = input.value.trim() || presetInstruction || undefined;
 			// Selection actions must operate on the frozen selection only — never the whole note.
 			const selectionAction = action === 'summarize' || action === 'polish' || action === 'rewrite';
@@ -374,7 +385,9 @@ export function bindMarkdownAiAssistant(
 				return;
 			}
 			controller?.abort();
-			controller = new AbortController();
+			const requestController = new AbortController();
+			controller = requestController;
+			const isCurrentRequest = () => isOpen() && controller === requestController && !requestController.signal.aborted;
 			result = '';
 			streamText = '';
 			setStage('busy');
@@ -402,14 +415,22 @@ export function bindMarkdownAiAssistant(
 						context: documentContext,
 					},
 					(token) => {
+						if (!isCurrentRequest()) return;
 						streamText += token;
 						streamRender?.update(streamText);
 					},
-					controller.signal,
+					requestController.signal,
 				);
+				if (!isCurrentRequest()) {
+					streamRender?.cancel();
+					return;
+				}
 				streamRender?.flush();
 				// Panel may have been closed (abort) or the editor remounted while the stream finished.
-				if (destroyed || !panel?.isConnected || controller.signal.aborted) return;
+				if (!documentIsCurrent()) {
+					setStage('input');
+					return;
+				}
 				let note = '';
 				result = normalizeAiMarkdown(streamText);
 				if (action === 'rewrite') {
@@ -427,6 +448,7 @@ export function bindMarkdownAiAssistant(
 						changes: { from: range.from, to: range.to, insert: preview.text },
 						annotations: Transaction.userEvent.of('input'),
 					});
+					expectedDocument = view.state.doc;
 					review = {
 						undoFrom: range.from,
 						undoTo: range.from + preview.text.length,
@@ -450,8 +472,7 @@ export function bindMarkdownAiAssistant(
 				setStage('done');
 			} catch (error) {
 				streamRender?.cancel();
-				if (destroyed || !panel?.isConnected) return;
-				if (controller.signal.aborted) return;
+				if (!isCurrentRequest()) return;
 				resultNode.innerHTML = `<div class="ai-error"><span>${t('生成失败', 'Generation failed.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
 				setStage('done');
 				editButton.hidden = false;
@@ -504,6 +525,7 @@ export function bindMarkdownAiAssistant(
 				return;
 			}
 			if (stage !== 'done') return;
+			if (!result || !documentIsCurrent()) return;
 			if (review) {
 				// Accept: keep only the generated text (drop deleted spans from the preview).
 				const acceptedText = review.generated;
@@ -558,6 +580,7 @@ export function bindMarkdownAiAssistant(
 		});
 		const insertGeneratedBelow = () => {
 			if (stage !== 'done') return;
+			if (!documentIsCurrent()) return;
 			const generated = (review?.generated ?? result).trimEnd();
 			if (!generated) return;
 			if (review) {
@@ -607,24 +630,13 @@ export function bindMarkdownAiAssistant(
 		insertBelowButton.addEventListener('click', insertGeneratedBelow);
 		revertButton.addEventListener('click', () => {
 			if (!review) return;
-			const previewText = buildAiReviewPreview(review.original, review.generated).text;
-			const current = review.undoTo <= view.state.doc.length ? view.state.sliceDoc(review.undoFrom, review.undoTo) : '';
-			if (current !== previewText && current !== review.generated) {
-				onError(
-					new Error(
-						t(
-							'当前内容已被手动修改，无法安全撤销。',
-							'The note changed after this edit, so it cannot be safely reverted.',
-						),
-					),
-				);
-				return;
-			}
+			if (!documentIsCurrent()) return;
 			clearAiReview(view);
 			view.dispatch({
 				changes: { from: review.undoFrom, to: review.undoTo, insert: review.original },
 				annotations: Transaction.userEvent.of('input'),
 			});
+			expectedDocument = view.state.doc;
 			spaceChange = spaceSession?.latestChange
 				? { ...spaceSession.latestChange, status: 'reverted', updatedAt: new Date().toISOString() }
 				: null;
@@ -696,6 +708,13 @@ export function bindMarkdownAiAssistant(
 			to: range.to,
 			text: view.state.sliceDoc(range.from, range.to),
 		};
+		// Inline format spans cannot cross a newline. Sample the touched lines
+		// once instead of materializing/scanning the entire note for every button.
+		const formatFrom = view.state.doc.lineAt(range.from).from;
+		const formatTo = view.state.doc.lineAt(range.to).to;
+		const formatText = view.state.sliceDoc(formatFrom, formatTo);
+		const markerCoverage = (marker: string) =>
+			markdownMarkerCoverage(formatText, range.from - formatFrom, range.to - formatFrom, marker);
 		holdSelectionHighlight(view, range.from, range.to);
 		const coords = view.coordsAtPos(range.from);
 		// Reuse an existing menu when possible so mobile bottom bar does not flash.
@@ -703,7 +722,7 @@ export function bindMarkdownAiAssistant(
 		if (existing) {
 			existing.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((button) => {
 				const marker = button.dataset.marker ?? '**';
-				const active = markerCoverage(view, range.from, range.to, marker) === 'full';
+				const active = markerCoverage(marker) === 'full';
 				button.classList.toggle('active', active);
 				button.setAttribute('aria-pressed', String(active));
 			});
@@ -740,7 +759,7 @@ export function bindMarkdownAiAssistant(
 		// partial coverage stays neutral and pressing it wraps everything together.
 		toolbar.querySelectorAll<HTMLButtonElement>('[data-format]').forEach((button) => {
 			const marker = button.dataset.marker ?? '**';
-			const active = markerCoverage(view, range.from, range.to, marker) === 'full';
+			const active = markerCoverage(marker) === 'full';
 			button.classList.toggle('active', active);
 			button.setAttribute('aria-pressed', String(active));
 			button.addEventListener('mousedown', (event) => {
