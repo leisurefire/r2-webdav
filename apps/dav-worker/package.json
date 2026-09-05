@@ -12,7 +12,7 @@
 	},
 	"dependencies": {
 		"@r2-webdav/shared-types": "0.1.0",
-		"@xmldom/xmldom": "^0.9.11",
+		"@xmldom/xmldom": "^0.9.12",
 		"ical.js": "^2.2.1",
 		"lunar-typescript": "^1.8.6"
 	},
