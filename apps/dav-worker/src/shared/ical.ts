@@ -18,6 +18,18 @@ export function isComplexCalendarEvent(event: CalendarEvent): boolean {
 	return (event as ParsedCalendarEvent)[COMPLEX_RECURRENCE] === true;
 }
 
+/** Check the written Gregorian date before Date/ICAL can normalize overflow. */
+export function hasValidCalendarDate(value: string): boolean {
+	const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(value);
+	if (!match) return false;
+	const year = Number(match[1]);
+	const month = Number(match[2]);
+	const day = Number(match[3]);
+	const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+	const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+	return month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1];
+}
+
 function toIcalText(value: string): string {
 	return value
 		.replaceAll('\\', '\\\\')
@@ -43,7 +55,10 @@ function foldLine(value: string): string {
 	let chunkBytes = 0;
 	let limit = 75;
 	for (const character of value) {
-		const characterBytes = encoder.encode(character).byteLength;
+		// for...of already yields whole code points. Count their UTF-8 width
+		// without allocating a temporary byte array for every character.
+		const codePoint = character.codePointAt(0)!;
+		const characterBytes = codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
 		if (chunk && chunkBytes + characterBytes > limit) {
 			chunks.push(chunk);
 			chunk = '';
@@ -87,8 +102,8 @@ export function calendarEventMetadataOverlaps(
 	}
 	const start = Date.parse(metadata[EVENT_START_METADATA] ?? '');
 	const end = Date.parse(metadata[EVENT_END_METADATA] ?? '');
-	if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
-	return end > fromTime && start < toTime;
+	if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+	return (end === start ? start >= fromTime : end > fromTime) && start < toTime;
 }
 
 export function parseIcs(source: string, calendarId: string): CalendarEvent {
@@ -99,6 +114,18 @@ export function parseIcs(source: string, calendarId: string): CalendarEvent {
 		throw new Error('The iCalendar payload contains an invalid number of VEVENTs');
 	}
 	const parsedComponents = vevents.map((vevent) => {
+		for (const property of vevent.getAllProperties()) {
+			if (property.type !== 'date' && property.type !== 'date-time') continue;
+			for (const value of property.toJSON().slice(3)) {
+				if (typeof value !== 'string' || !hasValidCalendarDate(value)) {
+					throw new Error('VEVENT contains an invalid calendar date');
+				}
+				const time = /T(\d{2}):(\d{2}):(\d{2})/.exec(value);
+				if (time && (Number(time[1]) > 23 || Number(time[2]) > 59 || Number(time[3]) > 60)) {
+					throw new Error('VEVENT contains an invalid calendar time');
+				}
+			}
+		}
 		const parsed = new ICAL.Event(vevent);
 		if (!parsed.uid || !parsed.startDate) throw new Error('VEVENT requires UID and DTSTART');
 		const uid = String(parsed.uid);
@@ -125,8 +152,7 @@ export function parseIcs(source: string, calendarId: string): CalendarEvent {
 	}
 	const primary = masters[0] ?? parsedComponents[0];
 	const { vevent, parsed: event, title, description, location } = primary;
-	const toDate = (value: ICAL.Time): Date =>
-		value.isDate ? new Date(Date.UTC(value.year, value.month - 1, value.day)) : value.toJSDate();
+	const toDate = (value: ICAL.Time): Date => (value.isDate ? new Date(value.toString()) : value.toJSDate());
 	for (const { parsed } of parsedComponents) {
 		const componentStart = toDate(parsed.startDate);
 		const componentEnd = parsed.endDate
@@ -188,9 +214,8 @@ export function parseIcs(source: string, calendarId: string): CalendarEvent {
 		!hasProperty('exdate') &&
 		!hasProperty('exrule') &&
 		/^FREQ=YEARLY$/i.test(recurrenceRule);
-	const isSupportedLunarBirthday =
+	const isSupportedLunarYearly =
 		vevents.length === 1 &&
-		result.kind === 'birthday' &&
 		result.calendarSystem === 'lunar' &&
 		Boolean(result.lunarDate) &&
 		hasProperty('rdate') &&
@@ -198,7 +223,8 @@ export function parseIcs(source: string, calendarId: string): CalendarEvent {
 		!hasProperty('rrule') &&
 		!hasProperty('exdate') &&
 		!hasProperty('exrule');
-	if (hasRecurrenceProperties && !isSupportedSimpleYearly && !isSupportedLunarBirthday) {
+	if (isSupportedLunarYearly) result.recurrence = 'yearly';
+	if (hasRecurrenceProperties && !isSupportedSimpleYearly && !isSupportedLunarYearly) {
 		result[COMPLEX_RECURRENCE] = true;
 	}
 	return result;
@@ -210,7 +236,7 @@ function lunarOccurrenceDates(event: CalendarEvent): string[] {
 	for (let year = Math.max(event.lunarDate.year, 1900); year <= 2100; year += 1) {
 		let lunarDay = event.lunarDate.day;
 		let solar: ReturnType<Lunar['getSolar']> | null = null;
-		while (lunarDay >= 1 && solar === null) {
+		while (lunarDay >= Math.max(1, event.lunarDate.day - 1) && solar === null) {
 			try {
 				solar = Lunar.fromYmd(
 					year,
@@ -284,7 +310,15 @@ export function createIcs(event: CalendarEvent): string {
 	if (event.recurrence === 'yearly' && event.calendarSystem !== 'lunar') lines.push('RRULE:FREQ=YEARLY');
 	if (event.recurrence === 'yearly' && event.calendarSystem === 'lunar') {
 		const occurrences = lunarOccurrenceDates(event);
-		if (occurrences.length) lines.push(`RDATE;VALUE=DATE:${occurrences.join(',')}`);
+		if (occurrences.length) {
+			// RDATE must have the same value type as DTSTART. Timed lunar events
+			// retain their UTC time on each computed Gregorian occurrence date.
+			lines.push(
+				event.allDay
+					? `RDATE;VALUE=DATE:${occurrences.join(',')}`
+					: `RDATE:${occurrences.map((date) => `${date}${start.slice(8)}`).join(',')}`,
+			);
+		}
 	}
 	lines.push('END:VEVENT', 'END:VCALENDAR', '');
 	const source = lines.map(foldLine).join('\r\n');

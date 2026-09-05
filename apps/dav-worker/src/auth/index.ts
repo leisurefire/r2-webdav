@@ -1,9 +1,13 @@
-import { isSessionToken, type DeviceSession } from '@r2-webdav/shared-types';
+import {
+	isSessionToken,
+	SESSION_TTL_SECONDS,
+	SESSION_REFRESH_INTERVAL_MS,
+	type DeviceSession,
+} from '@r2-webdav/shared-types';
 import { DEFAULT_USER, type Env } from '../env';
 
 const encoder = new TextEncoder();
-export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
-export const SESSION_REFRESH_INTERVAL_MS = 5 * 60_000;
+export { SESSION_TTL_SECONDS, SESSION_REFRESH_INTERVAL_MS, sessionCookie } from '@r2-webdav/shared-types';
 const SESSION_TABLE = 'r2_webdav_sessions';
 const LOGIN_ATTEMPT_TABLE = 'r2_webdav_login_attempts';
 const LOGIN_WINDOW_MS = 15 * 60_000;
@@ -363,10 +367,6 @@ function deviceDetails(
 	};
 }
 
-export function sessionCookie(token: string, maxAge = SESSION_TTL_SECONDS): string {
-	return `r2_session=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
-}
-
 export async function createSession(request: Request, env: Env): Promise<SessionContext> {
 	await ensureDatabase(env);
 	const id = crypto.randomUUID();
@@ -446,11 +446,17 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 	if (refreshed) {
 		const now = new Date().toISOString();
 		expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
-		await env.NOTES_DB.prepare(
-			`UPDATE ${SESSION_TABLE} SET last_seen_at = ?, expires_at = ?, ip = COALESCE(?, ip) WHERE id = ?`,
+		const renewed = await env.NOTES_DB.prepare(
+			`UPDATE ${SESSION_TABLE}
+			 SET last_seen_at = MAX(last_seen_at, ?), expires_at = MAX(expires_at, ?), ip = COALESCE(?, ip)
+			 WHERE id = ? AND expires_at > ? RETURNING expires_at`,
 		)
-			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP')?.slice(0, 100) ?? null, row.id)
-			.run();
+			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP')?.slice(0, 100) ?? null, row.id, now)
+			.first<{ expires_at: string }>();
+		// A revoke between the initial read and renewal must not authorize this
+		// request. Concurrent refreshes also must not shorten the stored lifetime.
+		if (!renewed) return null;
+		expiresAt = renewed.expires_at;
 	}
 	return { id: row.id, token, userId: row.user_id, expiresAt, refreshed };
 }

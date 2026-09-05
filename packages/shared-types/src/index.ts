@@ -15,6 +15,13 @@ export type ApiSuccess<T> = { ok: true; data: T };
 export type ApiFailure = { ok: false; error: { code: ApiErrorCode; message: string } };
 export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
 
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const SESSION_REFRESH_INTERVAL_MS = 5 * 60_000;
+
+export function sessionCookie(token: string, maxAge = SESSION_TTL_SECONDS): string {
+	return `r2_session=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
+}
+
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: unknown): value is string {

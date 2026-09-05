@@ -123,76 +123,89 @@ function unauthorized(api: boolean, retryAfter = 0): Response {
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
-		const url = new URL(request.url);
-		const isApi = url.pathname.startsWith('/api/v1/');
-		const isLogin = url.pathname === '/api/v1/auth/login';
-		const isHealth = url.pathname === '/api/v1/health';
-
-		if (request.method === 'OPTIONS') {
-			if (isApi) {
-				await cancelBody(request.body);
-				return applyCors(request, new Response(null, { status: 204 }), env);
-			}
-			if (url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav') {
-				return applyCors(request, await handleCalDav(request, env), env);
-			}
-			return applyCors(request, await handleWebDav(request, env.bucket, env.NOTES_DB), env);
+		try {
+			return await handleRequest(request, env);
+		} catch (error) {
+			console.error('Worker request failed', error);
+			await cancelBody(request.body);
+			const response = new URL(request.url).pathname.startsWith('/api/v1/')
+				? jsonError('INTERNAL_ERROR', 'The service is temporarily unavailable', 503)
+				: new Response('Service temporarily unavailable', { status: 503 });
+			response.headers.set('Retry-After', '1');
+			return applyCors(request, response, env);
 		}
+	},
+};
 
+async function handleRequest(request: Request, env: Env): Promise<Response> {
+	const url = new URL(request.url);
+	const isApi = url.pathname.startsWith('/api/v1/');
+	const isCalDav =
+		url.pathname === '/caldav' || url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav';
+	const isLogin = url.pathname === '/api/v1/auth/login';
+	const isHealth = url.pathname === '/api/v1/health';
+
+	if (request.method === 'OPTIONS') {
 		if (isApi) {
-			if (!isCookieMutationAllowed(request, env)) {
+			await cancelBody(request.body);
+			return applyCors(request, new Response(null, { status: 204 }), env);
+		}
+		if (isCalDav) {
+			return applyCors(request, await handleCalDav(request, env), env);
+		}
+		return applyCors(request, await handleWebDav(request, env.bucket, env.NOTES_DB), env);
+	}
+
+	if (isApi) {
+		if (!isCookieMutationAllowed(request, env)) {
+			await cancelBody(request.body);
+			return applyCors(request, jsonError('FORBIDDEN', 'Request origin is not allowed', 403), env);
+		}
+		let session: SessionContext | null = null;
+		if (!isLogin && !isHealth) {
+			try {
+				session = await authorizeSession(request, env);
+			} catch (error) {
+				console.error('Session validation failed', error);
 				await cancelBody(request.body);
-				return applyCors(request, jsonError('FORBIDDEN', 'Request origin is not allowed', 403), env);
-			}
-			let session: SessionContext | null = null;
-			if (!isLogin && !isHealth) {
-				try {
-					session = await authorizeSession(request, env);
-				} catch (error) {
-					console.error('Session validation failed', error);
-					await cancelBody(request.body);
-					return applyCors(
-						request,
-						jsonError('INTERNAL_ERROR', 'Session validation failed. Please sign in again.', 500),
-						env,
-					);
-				}
-			}
-			if (!isLogin && !isHealth && url.pathname !== '/api/v1/auth/logout' && !session) {
-				await cancelBody(request.body);
-				return applyCors(request, unauthorized(true), env);
-			}
-			if (!isLogin && !isHealth) await ensureStorage(env.bucket);
-			const response = await handleApi(request, env, session);
-			if (session?.refreshed && !response.headers.has('Set-Cookie')) {
-				const headers = new Headers(response.headers);
-				headers.set('Set-Cookie', sessionCookie(session.token));
 				return applyCors(
 					request,
-					new Response(response.body, { status: response.status, statusText: response.statusText, headers }),
+					jsonError('INTERNAL_ERROR', 'Session validation failed. Please sign in again.', 500),
 					env,
 				);
 			}
-			return applyCors(request, response, env);
 		}
-
-		let davAuthorization;
-		try {
-			davAuthorization = await authorizeDav(request, env);
-		} catch (error) {
-			console.error('DAV authentication failed', error);
+		if (!isLogin && !isHealth && url.pathname !== '/api/v1/auth/logout' && !session) {
 			await cancelBody(request.body);
-			return applyCors(request, new Response('Authentication service unavailable', { status: 503 }), env);
+			return applyCors(request, unauthorized(true), env);
 		}
-		if (!davAuthorization.authorized) {
-			await cancelBody(request.body);
-			return applyCors(request, unauthorized(false, davAuthorization.retryAfter), env);
+		if (!isLogin && !isHealth && !url.pathname.startsWith('/api/v1/auth/')) await ensureStorage(env.bucket);
+		const response = await handleApi(request, env, session);
+		if (session?.refreshed && !response.headers.has('Set-Cookie')) {
+			const headers = new Headers(response.headers);
+			headers.set('Set-Cookie', sessionCookie(session.token));
+			return applyCors(
+				request,
+				new Response(response.body, { status: response.status, statusText: response.statusText, headers }),
+				env,
+			);
 		}
-		await ensureStorage(env.bucket);
-		const response =
-			url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav'
-				? await handleCalDav(request, env)
-				: await handleWebDav(request, env.bucket, env.NOTES_DB);
 		return applyCors(request, response, env);
-	},
-};
+	}
+
+	let davAuthorization;
+	try {
+		davAuthorization = await authorizeDav(request, env);
+	} catch (error) {
+		console.error('DAV authentication failed', error);
+		await cancelBody(request.body);
+		return applyCors(request, new Response('Authentication service unavailable', { status: 503 }), env);
+	}
+	if (!davAuthorization.authorized) {
+		await cancelBody(request.body);
+		return applyCors(request, unauthorized(false, davAuthorization.retryAfter), env);
+	}
+	await ensureStorage(env.bucket);
+	const response = isCalDav ? await handleCalDav(request, env) : await handleWebDav(request, env.bucket, env.NOTES_DB);
+	return applyCors(request, response, env);
+}

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../functions/_shared/session', () => ({
+vi.mock('../functions/_shared/session', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../functions/_shared/session')>()),
 	authenticatedUser: async () => 'test-user',
 	cookieMutationAllowed: () => true,
 }));
@@ -168,6 +169,99 @@ beforeEach(() => vi.restoreAllMocks());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Pages Functions security boundaries', () => {
+	it.each([
+		{ method: 'GET', path: '', params: {} },
+		{ method: 'GET', path: `/${noteId}`, params: { id: noteId } },
+		{ method: 'GET', path: '/folders', params: { id: ['folders'] } },
+		{ method: 'PATCH', path: `/${noteId}`, params: { id: noteId } },
+		{ method: 'DELETE', path: `/${noteId}`, params: { id: noteId } },
+	])(
+		'keeps asynchronous $method $path database failures inside the JSON error boundary',
+		async ({ method, path, params }) => {
+			vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			const failQuery = async () => {
+				throw new Error('D1_ERROR: Network connection lost.');
+			};
+			const database = {
+				prepare: () => ({
+					bind() {
+						return this;
+					},
+					first: failQuery,
+					all: failQuery,
+					run: failQuery,
+				}),
+			} as unknown as D1Database;
+			const response = await handleNotes({
+				request: new Request(`https://app.example.test/api/v1/notes${path}`, {
+					method,
+					headers: { 'Content-Type': 'application/json', 'If-Match': '"2026-01-01T00:00:00.000Z"' },
+					...(method === 'PATCH'
+						? { body: JSON.stringify({ title: 'New title', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' }) }
+						: {}),
+				}),
+				env: { NOTES_DB: database },
+				params,
+			} as unknown as Parameters<typeof handleNotes>[0]);
+			expect(response.status).toBe(500);
+			expect(response.headers.get('Cache-Control')).toBe('no-store');
+			expect(await response.json()).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+		},
+	);
+
+	it.each([
+		{ method: 'POST', path: '', params: {}, body: { title: 'New note' } },
+		{ method: 'POST', path: '/folders', params: { id: ['folders'] }, body: { name: 'New folder' } },
+		{
+			method: 'PATCH',
+			path: `/folders/${folderId}`,
+			params: { id: ['folders', folderId] },
+			body: { name: 'Renamed', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' },
+		},
+		{ method: 'DELETE', path: `/folders/${folderId}`, params: { id: ['folders', folderId] } },
+	])('distinguishes constraints from storage outages for $method $path', async ({ method, path, params, body }) => {
+		vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		for (const [message, status, code] of [
+			['D1_ERROR: Network connection lost.', 500, 'INTERNAL_ERROR'],
+			['D1_ERROR: UNIQUE constraint failed: r2_webdav_notes.id: SQLITE_CONSTRAINT', 409, 'CONFLICT'],
+		] as const) {
+			const failWrite = async () => {
+				throw new Error(message);
+			};
+			const database = {
+				prepare(sql: string) {
+					return {
+						bind() {
+							return this;
+						},
+						async first() {
+							if (sql.startsWith('UPDATE ')) return failWrite();
+							if (sql.startsWith('WITH RECURSIVE'))
+								return { count: 0, creates_cycle: 0, max_depth: 0, subtree_depth: 1 };
+							if (sql.startsWith('SELECT id, name, parent_id') || sql.startsWith('SELECT parent_id, updated_at')) {
+								return { id: folderId, name: 'Original', parent_id: null, updated_at: '2026-01-01T00:00:00.000Z' };
+							}
+							return null;
+						},
+						run: failWrite,
+					};
+				},
+				batch: failWrite,
+			} as unknown as D1Database;
+			const response = await handleNotes({
+				request: new Request(`https://app.example.test/api/v1/notes${path}`, {
+					method,
+					headers: { 'Content-Type': 'application/json', 'If-Match': '"2026-01-01T00:00:00.000Z"' },
+					...(body ? { body: JSON.stringify(body) } : {}),
+				}),
+				env: { NOTES_DB: database },
+				params,
+			} as unknown as Parameters<typeof handleNotes>[0]);
+			expect(response.status).toBe(status);
+			expect(await response.json()).toMatchObject({ ok: false, error: { code } });
+		}
+	});
+
 	it('retries ai_chats CAS conflicts without losing a concurrent chat', async () => {
 		const concurrent = JSON.stringify([storedChat(concurrentChatId, 'Concurrent')]);
 		const control: ChatDatabaseControl = {

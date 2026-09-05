@@ -1,5 +1,5 @@
 import { isRecord, isUuid, readJsonBody, type ApiErrorCode, type ApiResponse } from '@r2-webdav/shared-types';
-import { authenticatedUser, cookieMutationAllowed } from '../../_shared/session';
+import { authenticatedUser, cookieMutationAllowed, withSessionHeaders } from '../../_shared/session';
 
 interface Env {
 	NOTES_DB: D1Database;
@@ -576,10 +576,10 @@ export async function saveChatAnswer(
 	if (result.kind === 'conflict') throw new Error('AI chat history changed too frequently');
 }
 
-export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil }) => {
+export const onRequest = withSessionHeaders<Env>(async ({ request, env, waitUntil }, responseHeaders) => {
 	try {
 		if (!cookieMutationAllowed(request)) return fail('Request origin is not allowed', 403);
-		const owner = await authenticatedUser(request, env);
+		const owner = await authenticatedUser(request, env, responseHeaders);
 		if (!owner) return fail('Authentication required', 401);
 		if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return methodNotAllowed();
 		if (request.method === 'GET') {
@@ -887,4 +887,4 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 		// configuration, validation, or rate-limit failures).
 		await cancelStream(request.body);
 	}
-};
+});

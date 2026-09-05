@@ -2,14 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyD1Migrations, env, SELF, type D1Migration } from 'cloudflare:test';
 import { Lunar } from 'lunar-typescript';
 import { onRequest as handleNotes } from '../../web/functions/api/v1/notes/[[id]]';
-import { createSession, SESSION_REFRESH_INTERVAL_MS, verifyCredentials } from '../src/auth';
+import { authorizeSession, createSession, SESSION_REFRESH_INTERVAL_MS, verifyCredentials } from '../src/auth';
 import { handleCalDav } from '../src/caldav';
 import type { Env } from '../src/env';
 import { mapConcurrent, type CalendarEvent } from '@r2-webdav/shared-types';
-import { calendarEventMetadata, calendarEventMetadataOverlaps, createIcs, parseIcs } from '../src/shared/ical';
+import {
+	calendarEventMetadata,
+	calendarEventMetadataOverlaps,
+	createIcs,
+	isComplexCalendarEvent,
+	parseIcs,
+} from '../src/shared/ical';
 import { bumpCalendarCtag, ensureStorage, invalidateStorageInitialization } from '../src/shared/storage';
 import { onRequest as handleAi, readStreamedAnswer } from '../../web/functions/api/v1/ai';
 import { handleWebDav } from '../src/webdav';
+import { handleApi } from '../src/api';
 import worker from '../src';
 
 const basic = `Basic ${btoa('test-user:test-password')}`;
@@ -1804,27 +1811,23 @@ describe('DAV protocols', () => {
 	});
 
 	it('rejects excessive calendar lists before fetching per-calendar metadata', async () => {
-		const token = await login();
-		await SELF.fetch('https://dav.example.com/api/v1/calendars', {
-			headers: { Authorization: `Bearer ${token}` },
+		const get = vi.fn(async () => {
+			throw new Error('Metadata reads must be bounded');
 		});
-		for (let offset = 0; offset < 401; offset += 50) {
-			await Promise.all(
-				Array.from({ length: Math.min(50, 401 - offset) }, (_, index) =>
-					env.bucket.put(`caldav/default/calendars/extra-${offset + index}`, new Uint8Array(), {
-						customMetadata: {
-							resourcetype: '<collection /><calendar xmlns="urn:ietf:params:xml:ns:caldav"/>',
-							ctag: '1',
-						},
-					}),
-				),
-			);
-		}
-		const response = await SELF.fetch('https://dav.example.com/api/v1/calendars', {
-			headers: { Authorization: `Bearer ${token}` },
-		});
+		const bucket = {
+			list: vi.fn(async () => ({
+				objects: Array.from({ length: 401 }, (_, index) => ({
+					key: `caldav/default/calendars/extra-${index}`,
+					customMetadata: { resourcetype: '<collection /><calendar xmlns="urn:ietf:params:xml:ns:caldav"/>' },
+				})),
+				truncated: false,
+			})),
+			get,
+		} as unknown as R2Bucket;
+		const response = await handleApi(new Request('https://dav.example.com/api/v1/calendars'), { ...env, bucket });
 		expect(response.status).toBe(413);
-	}, 15_000);
+		expect(get).not.toHaveBeenCalled();
+	});
 
 	it('converges concurrent calendar ctag bumps without false post-commit failures', async () => {
 		await SELF.fetch('https://dav.example.com/', { headers: { Authorization: basic } });
@@ -2115,5 +2118,522 @@ describe('DAV protocols', () => {
 		expect(solarIcs).toContain('RRULE:FREQ=YEARLY');
 		expect(lunarIcs).toContain('X-TRUESPACE-CALENDAR-SYSTEM:LUNAR');
 		expect(lunarIcs).toContain('RDATE;VALUE=DATE:');
+	});
+});
+
+describe('backend audit regressions', () => {
+	const calendarUrl = 'https://dav.example.com/caldav/default/calendars/default/';
+	const event: CalendarEvent = {
+		uid: 'audit-event',
+		title: 'Audit event',
+		start: '2026-07-17T09:00:00.000Z',
+		end: '2026-07-17T10:00:00.000Z',
+		allDay: false,
+		calendarId: 'default',
+	};
+	const query =
+		'<c:calendar-query xmlns:c="urn:ietf:params:xml:ns:caldav"><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="20260701T000000Z" end="20260801T000000Z"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>';
+	const withBucket = (overrides: Partial<R2Bucket>): Env => ({
+		...env,
+		bucket: new Proxy(env.bucket, {
+			get(target, property) {
+				const override = Reflect.get(overrides, property);
+				if (override !== undefined) return override;
+				const value = Reflect.get(target, property);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		}),
+	});
+
+	it('reads only multiget hrefs and explicitly reports missing resources', async () => {
+		await ensureStorage(env.bucket);
+		await env.bucket.put('caldav/default/calendars/default/audit-event.ics', createIcs(event));
+		const list = vi.fn(async () => {
+			throw new Error('Multiget must not scan the calendar');
+		});
+		const response = await handleCalDav(
+			new Request(calendarUrl, {
+				method: 'REPORT',
+				body: `<c:calendar-multiget xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:d="DAV:"><d:prop><d:getetag/><c:calendar-data/></d:prop><d:href>${calendarUrl}audit-event.ics</d:href><d:href>${calendarUrl}deleted.ics</d:href></c:calendar-multiget>`,
+			}),
+			withBucket({ list }),
+		);
+		expect(response.status).toBe(207);
+		const source = await response.text();
+		expect(source).toContain('Audit event');
+		expect(source).toContain(
+			'<d:href>/caldav/default/calendars/default/deleted.ics</d:href><d:status>HTTP/1.1 404 Not Found</d:status>',
+		);
+		expect(list).not.toHaveBeenCalled();
+	});
+
+	it('rechecks REPORT ranges against the current fetched object after a concurrent PUT', async () => {
+		await ensureStorage(env.bucket);
+		const key = 'caldav/default/calendars/default/audit-event.ics';
+		await env.bucket.put(key, createIcs(event), { customMetadata: calendarEventMetadata(event) });
+		const current = {
+			...event,
+			title: 'Moved outside query',
+			start: '2026-09-17T09:00:00.000Z',
+			end: '2026-09-17T10:00:00.000Z',
+		};
+		const originalGet = env.bucket.get.bind(env.bucket);
+		const get = vi.fn(async (...args: Parameters<R2Bucket['get']>) => {
+			if (args[0] === key)
+				await env.bucket.put(key, createIcs(current), { customMetadata: calendarEventMetadata(current) });
+			return originalGet(...args);
+		}) as R2Bucket['get'];
+		const response = await handleCalDav(
+			new Request(calendarUrl, { method: 'REPORT', body: query }),
+			withBucket({ get }),
+		);
+		expect(response.status).toBe(207);
+		expect(await response.text()).not.toContain('Moved outside query');
+	});
+
+	it('rejects malformed XML and normalized-away calendar dates as client errors', async () => {
+		await ensureStorage(env.bucket);
+		for (const body of ['<c:calendar-query', query.replace('20260701T000000Z', '20260230T000000Z')]) {
+			const response = await handleCalDav(new Request(calendarUrl, { method: 'REPORT', body }), env);
+			expect(response.status).toBe(400);
+		}
+	});
+
+	it('keeps all-day JSON responses, range metadata and ICS date values consistent', async () => {
+		const token = await login();
+		const response = await SELF.fetch('https://dav.example.com/api/v1/calendars/default/events', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				...event,
+				start: '2026-07-17T12:00:00.000Z',
+				end: '2026-07-18T12:00:00.000Z',
+				allDay: true,
+			}),
+		});
+		expect(response.status).toBe(201);
+		const saved = await response.json<{ ok: true; data: CalendarEvent }>();
+		expect(saved.data.start).toBe('2026-07-17T00:00:00.000Z');
+		expect(saved.data.end).toBe('2026-07-18T00:00:00.000Z');
+		const body = await env.bucket.get('caldav/default/calendars/default/audit-event.ics');
+		expect(body?.customMetadata).toMatchObject({ eventStart: saved.data.start, eventEnd: saved.data.end });
+		expect(parseIcs(await body!.text(), 'default')).toMatchObject({ start: saved.data.start, end: saved.data.end });
+		const invalid = await SELF.fetch('https://dav.example.com/api/v1/calendars/default/events', {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ ...event, uid: 'invalid-all-day', allDay: true }),
+		});
+		expect(invalid.status).toBe(400);
+	});
+
+	it('skips February 29 annual occurrences in non-leap years instead of moving them to March', async () => {
+		await ensureStorage(env.bucket);
+		const leap = {
+			...event,
+			start: '2024-02-29T09:00:00.000Z',
+			end: '2024-02-29T10:00:00.000Z',
+			recurrence: 'yearly' as const,
+		};
+		await env.bucket.put('caldav/default/calendars/default/leap.ics', createIcs(leap), {
+			customMetadata: calendarEventMetadata(leap),
+		});
+		const response = await handleApi(
+			new Request('https://dav.example.com/api/v1/calendars/default/events?from=2025-01-01&to=2026-01-01'),
+			env,
+		);
+		expect(await response.json()).toMatchObject({ ok: true, data: [] });
+	});
+
+	it('round-trips timed lunar annual events without hiding them as unsupported recurrence', async () => {
+		await ensureStorage(env.bucket);
+		const solar = Lunar.fromYmd(2026, 6, 5).getSolar().toYmd();
+		const lunar: CalendarEvent = {
+			...event,
+			kind: 'event',
+			calendarSystem: 'lunar',
+			recurrence: 'yearly',
+			start: `${solar}T09:00:00.000Z`,
+			end: `${solar}T10:00:00.000Z`,
+			lunarDate: { year: 2026, month: 6, day: 5, leap: false },
+		};
+		const source = createIcs(lunar);
+		expect(source).not.toContain('RDATE;VALUE=DATE:');
+		expect(source).toContain('RDATE:20260718T090000Z');
+		const parsed = parseIcs(source, 'default');
+		expect(parsed.recurrence).toBe('yearly');
+		expect(isComplexCalendarEvent(parsed)).toBe(false);
+		await env.bucket.put('caldav/default/calendars/default/lunar.ics', source, {
+			customMetadata: calendarEventMetadata(lunar),
+		});
+		const response = await handleApi(
+			new Request('https://dav.example.com/api/v1/calendars/default/events?from=2027-01-01&to=2028-01-01'),
+			env,
+		);
+		const nextSolar = Lunar.fromYmd(2027, 6, 5).getSolar().toYmd();
+		expect(await response.json()).toMatchObject({
+			ok: true,
+			data: [expect.objectContaining({ start: `${nextSolar}T09:00:00.000Z`, recurrence: 'yearly' })],
+		});
+	});
+
+	it('includes instantaneous events at the inclusive beginning of a range', async () => {
+		await ensureStorage(env.bucket);
+		const instant = { ...event, start: '2026-07-01T00:00:00.000Z', end: '2026-07-01T00:00:00.000Z' };
+		await env.bucket.put('caldav/default/calendars/default/instant.ics', createIcs(instant), {
+			customMetadata: calendarEventMetadata(instant),
+		});
+		const response = await handleApi(
+			new Request('https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01&to=2026-08-01'),
+			env,
+		);
+		expect(await response.json()).toMatchObject({ ok: true, data: [expect.objectContaining({ uid: event.uid })] });
+		const report = await handleCalDav(new Request(calendarUrl, { method: 'REPORT', body: query }), env);
+		expect(await report.text()).toContain('Audit event');
+	});
+
+	it('does not turn a failed calendar body read into a successful incomplete list', async () => {
+		await ensureStorage(env.bucket);
+		const key = 'caldav/default/calendars/default/audit-event.ics';
+		await env.bucket.put(key, createIcs(event), { customMetadata: calendarEventMetadata(event) });
+		const object = (await env.bucket.head(key))!;
+		const get = vi.fn(async () => ({
+			...object,
+			body: new ReadableStream(),
+			text: async () => {
+				throw new Error('R2 read failed');
+			},
+		})) as unknown as R2Bucket['get'];
+		const response = await handleApi(
+			new Request('https://dav.example.com/api/v1/calendars/default/events'),
+			withBucket({ get }),
+		);
+		expect(response.status).toBe(503);
+		expect(await response.json()).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+	});
+
+	it('preserves file write date preconditions through the JSON API adapter', async () => {
+		const token = await login();
+		await ensureStorage(env.bucket);
+		await env.bucket.put('fs/default/conditional.txt', 'original');
+		const response = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=conditional.txt', {
+			method: 'PUT',
+			headers: { Authorization: `Bearer ${token}`, 'If-Unmodified-Since': 'Sat, 01 Jan 2000 00:00:00 GMT' },
+			body: 'replacement',
+		});
+		expect(response.status).toBe(412);
+		expect(await env.bucket.get('fs/default/conditional.txt').then((body) => body?.text())).toBe('original');
+	});
+
+	it('rejects PUT on an existing collection without altering its marker or children', async () => {
+		await ensureStorage(env.bucket);
+		await env.bucket.put('fs/default/folder', new Uint8Array(), { customMetadata: { resourcetype: '<collection />' } });
+		await env.bucket.put('fs/default/folder/child.txt', 'child');
+		const response = await handleWebDav(
+			new Request('https://dav.example.com/folder', { method: 'PUT', body: 'replacement' }),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(response.status).toBe(405);
+		expect((await env.bucket.head('fs/default/folder'))?.size).toBe(0);
+		expect(await env.bucket.head('fs/default/folder/child.txt')).not.toBeNull();
+	});
+
+	it('returns a CORS-visible API error on storage failure and allows logout without R2', async () => {
+		const session = await createSession(new Request('https://dav.example.com/'), env);
+		const head = vi.fn(async () => {
+			throw new Error('Storage unavailable');
+		});
+		const failedEnv = withBucket({ head });
+		const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		try {
+			const response = await worker.fetch(
+				new Request('https://dav.example.com/api/v1/fs', {
+					headers: { Authorization: `Bearer ${session.token}`, Origin: 'https://app.example.com' },
+				}),
+				failedEnv,
+			);
+			expect(response.status).toBe(503);
+			expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example.com');
+			expect(await response.json()).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+			const previousCalls = head.mock.calls.length;
+			const logout = await worker.fetch(
+				new Request('https://dav.example.com/api/v1/auth/logout', {
+					method: 'POST',
+					headers: { Authorization: `Bearer ${session.token}` },
+				}),
+				failedEnv,
+			);
+			expect(logout.status).toBe(200);
+			expect(head).toHaveBeenCalledTimes(previousCalls);
+		} finally {
+			consoleError.mockRestore();
+		}
+	});
+
+	it('routes slashless CalDAV discovery to the calendar handler', async () => {
+		const response = await SELF.fetch('https://dav.example.com/caldav', { method: 'OPTIONS' });
+		expect(response.headers.get('DAV')).toContain('calendar-access');
+	});
+
+	it('rejects overflowing ICS and JSON event dates before calendar normalization', async () => {
+		await ensureStorage(env.bucket);
+		for (const date of ['20260230', '20261301', '20260431']) {
+			const source = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:invalid\r\nDTSTART;VALUE=DATE:${date}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+			const dav = await handleCalDav(new Request(`${calendarUrl}invalid.ics`, { method: 'PUT', body: source }), env);
+			expect(dav.status).toBe(400);
+			const isoDate = date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+			const api = await handleApi(
+				new Request('https://dav.example.com/api/v1/calendars/default/events', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ title: 'Invalid', start: `${isoDate}T00:00:00Z`, end: '2027-02-01T00:00:00Z' }),
+				}),
+				env,
+			);
+			expect(api.status).toBe(400);
+		}
+		const overflow =
+			'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:invalid\r\nDTSTART:20260228T250000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+		expect(() => parseIcs(overflow, 'default')).toThrow('invalid calendar time');
+		const valid = parseIcs(overflow.replace('20260228T250000Z', '20240229T230000Z'), 'default');
+		expect(valid.start).toBe('2024-02-29T23:00:00.000Z');
+	});
+
+	it('honors client preconditions before rewriting DAV properties', async () => {
+		await ensureStorage(env.bucket);
+		const original = await env.bucket.put('fs/default/properties.txt', 'original');
+		const body =
+			'<d:propertyupdate xmlns:d="DAV:" xmlns:x="urn:test"><d:set><d:prop><x:review>new</x:review></d:prop></d:set></d:propertyupdate>';
+		for (const headers of [
+			{ 'If-Match': '"stale"' },
+			{ 'If-Unmodified-Since': 'Sat, 01 Jan 2000 00:00:00 GMT' },
+		] as Record<string, string>[]) {
+			const response = await handleWebDav(
+				new Request('https://dav.example.com/properties.txt', {
+					method: 'PROPPATCH',
+					headers,
+					body,
+				}),
+				env.bucket,
+				env.NOTES_DB,
+			);
+			expect(response.status).toBe(412);
+			expect((await env.bucket.head(original!.key))?.customMetadata).toEqual(original!.customMetadata);
+		}
+		const accepted = await handleWebDav(
+			new Request('https://dav.example.com/properties.txt', {
+				method: 'PROPPATCH',
+				headers: { 'If-Match': original!.httpEtag },
+				body,
+			}),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(accepted.status).toBe(207);
+		expect(await accepted.text()).toContain('HTTP/1.1 200 OK');
+		expect((await env.bucket.head(original!.key))?.customMetadata).not.toEqual(original!.customMetadata);
+	});
+
+	it.each(['revoke', 'renew'] as const)('keeps session renewal consistent with a concurrent %s', async (action) => {
+		const request = new Request('https://dav.example.com/api/v1/auth/devices');
+		const session = await createSession(request, env);
+		const oldTime = new Date(Date.now() - SESSION_REFRESH_INTERVAL_MS - 1_000).toISOString();
+		await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ? WHERE id = ?')
+			.bind(oldTime, session.id)
+			.run();
+		const newerSeen = new Date(Date.now() + 1_000).toISOString();
+		const newerExpiry = new Date(Date.now() + 40 * 24 * 60 * 60_000).toISOString();
+		let raced = false;
+		const database = new Proxy(env.NOTES_DB, {
+			get(target, property) {
+				if (property === 'prepare')
+					return (sql: string) => {
+						const statement = target.prepare(sql);
+						if (!sql.startsWith('SELECT id, user_id, last_seen_at, expires_at')) return statement;
+						return {
+							bind(...values: unknown[]) {
+								const bound = statement.bind(...values);
+								return {
+									async first() {
+										const result = await bound.first();
+										raced = true;
+										if (action === 'revoke')
+											await target.prepare('DELETE FROM r2_webdav_sessions WHERE id = ?').bind(session.id).run();
+										else
+											await target
+												.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
+												.bind(newerSeen, newerExpiry, session.id)
+												.run();
+										return result;
+									},
+								};
+							},
+						};
+					};
+				const value = Reflect.get(target, property, target);
+				return typeof value === 'function' ? value.bind(target) : value;
+			},
+		});
+		const authenticated = await authorizeSession(
+			new Request(request, { headers: { Authorization: `Bearer ${session.token}` } }),
+			{ ...env, NOTES_DB: database },
+		);
+		expect(raced).toBe(true);
+		if (action === 'revoke') expect(authenticated).toBeNull();
+		else {
+			expect(authenticated?.expiresAt).toBe(newerExpiry);
+			expect(
+				await env.NOTES_DB.prepare('SELECT last_seen_at, expires_at FROM r2_webdav_sessions WHERE id = ?')
+					.bind(session.id)
+					.first(),
+			).toEqual({ last_seen_at: newerSeen, expires_at: newerExpiry });
+		}
+	});
+
+	it.each(['PROPPATCH', 'LOCK', 'UNLOCK'] as const)(
+		'releases the fetched %s source after rejected or failed metadata writes',
+		async (method) => {
+			await ensureStorage(env.bucket);
+			const path = `metadata-${method.toLowerCase()}.txt`;
+			const key = `fs/default/${path}`;
+			await env.bucket.put(key, 'original');
+			const lockBody =
+				'<d:lockinfo xmlns:d="DAV:"><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype></d:lockinfo>';
+			let token: string | null = null;
+			if (method === 'UNLOCK') {
+				const locked = await handleWebDav(
+					new Request(`https://dav.example.com/${path}`, { method: 'LOCK', body: lockBody }),
+					env.bucket,
+					env.NOTES_DB,
+				);
+				expect(locked.status).toBe(200);
+				token = locked.headers.get('Lock-Token');
+				await locked.text();
+			}
+			const original = await env.bucket.head(key);
+			for (const failure of ['precondition', 'storage']) {
+				const cancel = vi.fn();
+				const source = new ReadableStream<Uint8Array>({ cancel });
+				const bucket = new Proxy(env.bucket, {
+					get(target, property) {
+						if (property === 'get')
+							return async (requestedKey: string, options?: R2GetOptions) =>
+								requestedKey === key ? { ...original, body: source } : target.get(requestedKey, options);
+						if (property === 'put')
+							return async () => {
+								if (failure === 'storage') throw new Error('Injected metadata write failure');
+								return null;
+							};
+						const value = Reflect.get(target, property, target);
+						return typeof value === 'function' ? value.bind(target) : value;
+					},
+				});
+				const pending = handleWebDav(
+					new Request(`https://dav.example.com/${path}`, {
+						method,
+						headers: token ? { 'Lock-Token': token } : undefined,
+						body:
+							method === 'PROPPATCH'
+								? '<d:propertyupdate xmlns:d="DAV:" xmlns:x="urn:test"><d:set><d:prop><x:review>new</x:review></d:prop></d:set></d:propertyupdate>'
+								: method === 'LOCK'
+									? lockBody
+									: undefined,
+					}),
+					bucket,
+					env.NOTES_DB,
+				);
+				if (failure === 'storage') await expect(pending).rejects.toThrow('Injected metadata write failure');
+				else expect((await pending).status).toBe(412);
+				expect(cancel).toHaveBeenCalledTimes(1);
+				expect((await env.bucket.head(key))?.customMetadata).toEqual(original?.customMetadata);
+			}
+		},
+	);
+
+	it('requires an existing token for LOCK refresh and ignores its Depth header', async () => {
+		await ensureStorage(env.bucket);
+		await env.bucket.put('fs/default/refresh', '', { customMetadata: { resourcetype: '<collection />' } });
+		const url = 'https://dav.example.com/refresh/';
+		const anonymous = await handleWebDav(new Request(url, { method: 'LOCK' }), env.bucket, env.NOTES_DB);
+		expect(anonymous.status).toBe(400);
+		const stale = await handleWebDav(
+			new Request(url, { method: 'LOCK', headers: { If: '(<urn:uuid:missing>)' } }),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(stale.status).toBe(412);
+		const locked = await handleWebDav(
+			new Request(url, {
+				method: 'LOCK',
+				headers: { Depth: '0' },
+				body: '<d:lockinfo xmlns:d="DAV:"><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype></d:lockinfo>',
+			}),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(locked.status).toBe(200);
+		const token = locked.headers.get('Lock-Token')!;
+		await locked.text();
+		for (const depth of ['infinity', 'invalid']) {
+			const refreshed = await handleWebDav(
+				new Request(url, { method: 'LOCK', headers: { If: `(${token})`, Depth: depth } }),
+				env.bucket,
+				env.NOTES_DB,
+			);
+			expect(refreshed.status).toBe(200);
+			expect(refreshed.headers.has('Lock-Token')).toBe(false);
+			expect(await refreshed.text()).toContain('<depth>0</depth>');
+		}
+		const child = await handleWebDav(
+			new Request(`${url}child.txt`, { method: 'PUT', body: 'unlocked descendant' }),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(child.status).toBe(201);
+	});
+
+	it('rejects conflicting ancestor and descendant locks while allowing shared scopes', async () => {
+		await ensureStorage(env.bucket);
+		await env.bucket.put('fs/default/lock-conflicts', '', { customMetadata: { resourcetype: '<collection />' } });
+		await env.bucket.put('fs/default/lock-conflicts/child.txt', 'child');
+		const lock = (path: string, scope: 'shared' | 'exclusive', headers: Record<string, string> = {}) =>
+			handleWebDav(
+				new Request(`https://dav.example.com/lock-conflicts/${path}`, {
+					method: 'LOCK',
+					headers,
+					body: `<d:lockinfo xmlns:d="DAV:"><d:lockscope><d:${scope}/></d:lockscope><d:locktype><d:write/></d:locktype></d:lockinfo>`,
+				}),
+				env.bucket,
+				env.NOTES_DB,
+			);
+		const child = await lock('child.txt', 'exclusive');
+		expect(child.status).toBe(200);
+		const token = child.headers.get('Lock-Token')!;
+		await child.text();
+		for (const scope of ['shared', 'exclusive'] as const) {
+			const parent = await lock('', scope, { If: `(${token})` });
+			expect(parent.status).toBe(207);
+			expect(await parent.text()).toContain('HTTP/1.1 423 Locked');
+			expect((await env.bucket.head('fs/default/lock-conflicts'))?.customMetadata).toEqual({
+				resourcetype: '<collection />',
+			});
+		}
+		const unlocked = await handleWebDav(
+			new Request('https://dav.example.com/lock-conflicts/child.txt', {
+				method: 'UNLOCK',
+				headers: { 'Lock-Token': token },
+			}),
+			env.bucket,
+			env.NOTES_DB,
+		);
+		expect(unlocked.status).toBe(204);
+		const sharedParent = await lock('', 'shared');
+		expect(sharedParent.status).toBe(200);
+		const parentToken = sharedParent.headers.get('Lock-Token')!;
+		await sharedParent.text();
+		expect((await lock('child.txt', 'exclusive', { If: `(${parentToken})` })).status).toBe(423);
+		const sharedChild = await lock('child.txt', 'shared');
+		expect(sharedChild.status).toBe(200);
+		await sharedChild.text();
 	});
 });

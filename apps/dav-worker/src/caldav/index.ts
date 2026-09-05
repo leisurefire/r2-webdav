@@ -50,14 +50,13 @@ async function runCalendarMutation(env: Env, key: string, operation: () => Promi
  */
 async function backfillEventMetadata(
 	env: Env,
-	object: R2Object,
 	bodyObject: R2ObjectBody,
 	source: string,
 	event: ReturnType<typeof parseIcs>,
 ): Promise<void> {
 	try {
-		await env.bucket.put(object.key, source, {
-			onlyIf: new Headers({ 'If-Match': object.httpEtag }),
+		await env.bucket.put(bodyObject.key, source, {
+			onlyIf: new Headers({ 'If-Match': bodyObject.httpEtag }),
 			httpMetadata: bodyObject.httpMetadata,
 			customMetadata: { ...bodyObject.customMetadata, ...calendarEventMetadata(event) },
 		});
@@ -115,12 +114,16 @@ interface ReportRequest {
 function parseXmlDocument(body: string): Document | null {
 	if (!body.trim() || /<!DOCTYPE|<!ENTITY/i.test(body)) return null;
 	const errors: string[] = [];
-	const document = new DOMParser({
-		onError: (level, message) => {
-			if (level !== 'warning') errors.push(message);
-		},
-	}).parseFromString(body, 'application/xml');
-	return errors.length === 0 ? document : null;
+	try {
+		const document = new DOMParser({
+			onError: (level, message) => {
+				if (level !== 'warning') errors.push(message);
+			},
+		}).parseFromString(body, 'application/xml');
+		return errors.length === 0 ? document : null;
+	} catch {
+		return null;
+	}
 }
 
 function elements(document: Document, namespace: string, localName: string): Element[] {
@@ -134,7 +137,11 @@ function parseReportRequest(body: string, request: Request, calendarId: string):
 	const rootName = root.localName ?? root.nodeName;
 	if (rootName !== 'calendar-query' && rootName !== 'calendar-multiget') return null;
 	const hrefElements = elements(document, 'DAV:', 'href');
-	if (hrefElements.length > MAX_REPORT_HREFS || (rootName === 'calendar-multiget' && hrefElements.length === 0)) {
+	if (
+		hrefElements.length > MAX_REPORT_HREFS ||
+		(rootName === 'calendar-multiget' && hrefElements.length === 0) ||
+		(rootName === 'calendar-query' && hrefElements.length > 0)
+	) {
 		return null;
 	}
 	const requestedNames = new Set<string>();
@@ -156,15 +163,18 @@ function parseReportRequest(body: string, request: Request, calendarId: string):
 		}
 	}
 	const ranges = elements(document, 'urn:ietf:params:xml:ns:caldav', 'time-range');
-	if (ranges.length > 1) return null;
+	if (ranges.length > 1 || (rootName === 'calendar-multiget' && ranges.length > 0)) return null;
 	if (ranges.length === 0) {
 		return { requestedNames, fromTime: Number.NEGATIVE_INFINITY, toTime: Number.POSITIVE_INFINITY, hasRange: false };
 	}
 	const start = ranges[0].getAttribute('start');
 	const end = ranges[0].getAttribute('end');
 	if (!start || !end || !/^\d{8}T\d{6}Z$/.test(start) || !/^\d{8}T\d{6}Z$/.test(end)) return null;
-	const parseRange = (value: string) =>
-		Date.parse(value.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3T$4:$5:$6Z'));
+	const parseRange = (value: string) => {
+		const iso = value.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3T$4:$5:$6Z');
+		const time = Date.parse(iso);
+		return Number.isFinite(time) && new Date(time).toISOString() === iso.replace('Z', '.000Z') ? time : Number.NaN;
+	};
 	const fromTime = parseRange(start);
 	const toTime = parseRange(end);
 	if (
@@ -315,16 +325,25 @@ async function handleReport(
 	const { requestedNames, fromTime, toTime, hasRange } = reportRequest;
 	let responses = '';
 	let responseBytes = 0;
-	const objects = await listAll(env.bucket, `${calendarKey(target.calendarId)}/`, MAX_CALENDAR_OBJECTS + 1);
-	if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
-	const candidates = objects.filter((object) => {
-		if (!object.key.endsWith('.ics') || object.size > MAX_XML_BODY_BYTES) return false;
-		if (requestedNames.size > 0 && !requestedNames.has(object.key.split('/').at(-1)!)) return false;
-		return calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false;
-	});
+	let candidates: Pick<R2Object, 'key'>[];
+	if (requestedNames.size > 0) {
+		// A multiget names exact resources. Its cost must depend on the requested
+		// objects, including missing ones, rather than the size of the calendar.
+		candidates = Array.from(requestedNames, (name) => ({ key: calendarKey(target.calendarId, name) }));
+	} else {
+		const prefix = `${calendarKey(target.calendarId)}/`;
+		const objects = await listAll(env.bucket, prefix, MAX_CALENDAR_OBJECTS + 1);
+		if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
+		const matching = objects.filter((object) => {
+			if (!/^[A-Za-z0-9._@-]{1,204}\.ics$/.test(object.key.slice(prefix.length)) || object.size > MAX_XML_BODY_BYTES)
+				return false;
+			return calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false;
+		});
+		if (matching.reduce((total, object) => total + object.size, 0) > MAX_REPORT_INPUT_BYTES)
+			return new Response('Insufficient Storage', { status: 507 });
+		candidates = matching;
+	}
 	if (candidates.length > MAX_REPORT_READ_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
-	const inputBytes = candidates.reduce((total, object) => total + object.size, 0);
-	if (inputBytes > MAX_REPORT_INPUT_BYTES) return new Response('Insufficient Storage', { status: 507 });
 	// Process only one concurrency window at a time so the response limit is
 	// enforced before thousands of large calendar bodies can accumulate in RAM.
 	// Fetch stream handles concurrently, then validate their current sizes and
@@ -359,11 +378,27 @@ async function handleReport(
 		actualInputBytes += currentBytes;
 		for (let index = 0; index < fetched.length; index += 1) {
 			const { object, bodyObject } = fetched[index];
-			if (bodyObject === null) continue;
+			if (bodyObject === null) {
+				if (requestedNames.size > 0) {
+					const href = `${calendarHref(target.calendarId)}${encodeURIComponent(object.key.split('/').at(-1)!)}`;
+					const missing = `<d:response><d:href>${escapeXml(href)}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>`;
+					responses += missing;
+					responseBytes += encoder.encode(missing).byteLength;
+				}
+				continue;
+			}
+			// list() is only a hint: PUT can replace a resource before get(). Range
+			// checks and backfills must use metadata and ETags from the returned body.
+			const currentOverlap = calendarEventMetadataOverlaps(bodyObject.customMetadata, fromTime, toTime);
+			if (hasRange && currentOverlap === false) {
+				await cancelBody(bodyObject.body);
+				continue;
+			}
 			let source: string;
 			try {
 				source = await bodyObject.text();
 			} catch {
+				await cancelBody(bodyObject.body);
 				await Promise.all(
 					fetched
 						.slice(index + 1)
@@ -371,13 +406,12 @@ async function handleReport(
 				);
 				return new Response('Calendar storage is unavailable', { status: 503 });
 			}
-			const needsMetadata = calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) === null;
+			const needsMetadata = currentOverlap === null;
 			if (needsMetadata) {
 				try {
 					const event = parseIcs(source, target.calendarId);
-					await backfillEventMetadata(env, object, bodyObject, source, event);
-					const recurrence = calendarEventMetadata(event).eventRecurrence;
-					if (hasRange && !recurrence && (Date.parse(event.end) <= fromTime || Date.parse(event.start) >= toTime))
+					await backfillEventMetadata(env, bodyObject, source, event);
+					if (hasRange && calendarEventMetadataOverlaps(calendarEventMetadata(event), fromTime, toTime) === false)
 						continue;
 				} catch {
 					if (hasRange) continue;
@@ -401,6 +435,7 @@ async function handleReport(
 			responseBytes += encodedBytes;
 		}
 	}
+	if (responseBytes > MAX_REPORT_RESPONSE_BYTES) return new Response('Insufficient Storage', { status: 507 });
 	return multistatus(responses);
 }
 

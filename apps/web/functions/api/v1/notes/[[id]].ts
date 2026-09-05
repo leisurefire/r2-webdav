@@ -8,7 +8,7 @@ import {
 	type NoteFolder,
 	type NotePage,
 } from '@r2-webdav/shared-types';
-import { authenticatedUser, cookieMutationAllowed } from '../../../_shared/session';
+import { authenticatedUser, cookieMutationAllowed, withSessionHeaders } from '../../../_shared/session';
 
 interface Env {
 	NOTES_DB: D1Database;
@@ -67,6 +67,15 @@ function methodNotAllowed(methods: readonly string[]): Response {
 	const response = error('METHOD_NOT_ALLOWED', 'Method not allowed for this endpoint', 405);
 	response.headers.set('Allow', methods.join(', '));
 	return response;
+}
+
+function isStorageConflict(cause: unknown): boolean {
+	return (
+		cause instanceof Error &&
+		/\b(?:(?:UNIQUE|FOREIGN KEY) constraint failed|invalid folder parent|folder cycle|folder depth limit)\b/i.test(
+			cause.message,
+		)
+	);
 }
 
 async function cancelBody(body: ReadableStream | null | undefined): Promise<void> {
@@ -301,8 +310,9 @@ async function createNote(request: Request, env: Env, owner: string): Promise<Re
 		)
 			.bind(id, owner, title, input.content ?? '', now, now, now, folderId)
 			.run();
-	} catch {
-		return error('CONFLICT', 'A note with this ID already exists', 409);
+	} catch (cause) {
+		if (!isStorageConflict(cause)) throw cause;
+		return error('CONFLICT', 'Note ID or folder conflicts with a concurrent change', 409);
 	}
 	return data(
 		{
@@ -450,7 +460,8 @@ async function createFolder(request: Request, env: Env, owner: string): Promise<
 		)
 			.bind(id, owner, name, parentId, now, now)
 			.run();
-	} catch {
+	} catch (cause) {
+		if (!isStorageConflict(cause)) throw cause;
 		return error('CONFLICT', 'A folder with this name already exists', 409);
 	}
 	return data({ id, name, parentId, noteCount: 0, createdAt: now, updatedAt: now } satisfies NoteFolder, 201);
@@ -514,7 +525,8 @@ async function renameFolder(request: Request, env: Env, owner: string, id: strin
 		)
 			.bind(name, parentId, now, id, owner, expectedUpdatedAt)
 			.first<Omit<FolderRow, 'note_count'>>();
-	} catch {
+	} catch (cause) {
+		if (!isStorageConflict(cause)) throw cause;
 		return error('CONFLICT', 'Folder name or hierarchy conflicts with a concurrent change', 409);
 	}
 	if (!committed) {
@@ -587,7 +599,8 @@ async function deleteFolder(request: Request, env: Env, owner: string, id: strin
 				expectedUpdatedAt,
 			),
 		]);
-	} catch {
+	} catch (cause) {
+		if (!isStorageConflict(cause)) throw cause;
 		return error('CONFLICT', 'Folder hierarchy conflicts with a concurrent change', 409);
 	}
 	if (!(results[2]?.meta.changes ?? 0)) {
@@ -618,10 +631,10 @@ async function deleteNote(request: Request, env: Env, owner: string, id: string)
 	return data({ deleted: true });
 }
 
-export const onRequest: PagesFunction<Env> = async ({ request, env, params }) => {
+export const onRequest = withSessionHeaders<Env>(async ({ request, env, params }, responseHeaders) => {
 	try {
 		if (!cookieMutationAllowed(request)) return error('FORBIDDEN', 'Request origin is not allowed', 403);
-		const owner = await authenticatedUser(request, env);
+		const owner = await authenticatedUser(request, env, responseHeaders);
 		if (!owner) return error('UNAUTHORIZED', 'Authentication required', 401);
 		const rawId = (
 			Array.isArray(params.id) ? params.id : typeof params.id === 'string' ? params.id.split('/') : []
@@ -630,20 +643,20 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
 			if (rawId.length > 2) return error('NOT_FOUND', 'Folder endpoint not found', 404);
 			const folderId = rawId[1];
 			if (folderId && !isUuid(folderId)) return error('BAD_REQUEST', 'Invalid folder ID', 400);
-			if (!folderId && request.method === 'GET') return listFolders(env, owner);
-			if (!folderId && request.method === 'POST') return createFolder(request, env, owner);
-			if (folderId && request.method === 'PATCH') return renameFolder(request, env, owner, folderId);
-			if (folderId && request.method === 'DELETE') return deleteFolder(request, env, owner, folderId);
+			if (!folderId && request.method === 'GET') return await listFolders(env, owner);
+			if (!folderId && request.method === 'POST') return await createFolder(request, env, owner);
+			if (folderId && request.method === 'PATCH') return await renameFolder(request, env, owner, folderId);
+			if (folderId && request.method === 'DELETE') return await deleteFolder(request, env, owner, folderId);
 			return methodNotAllowed(folderId ? ['PATCH', 'DELETE'] : ['GET', 'POST']);
 		}
 		if (rawId.length > 1) return error('NOT_FOUND', 'Notes endpoint not found', 404);
 		const id = rawId[0] || null;
 		if (id && !isUuid(id)) return error('BAD_REQUEST', 'Invalid note ID', 400);
-		if (!id && request.method === 'GET') return listNotes(request, env, owner);
-		if (!id && request.method === 'POST') return createNote(request, env, owner);
-		if (id && request.method === 'GET') return getNote(env, owner, id);
-		if (id && request.method === 'PATCH') return updateNote(request, env, owner, id);
-		if (id && request.method === 'DELETE') return deleteNote(request, env, owner, id);
+		if (!id && request.method === 'GET') return await listNotes(request, env, owner);
+		if (!id && request.method === 'POST') return await createNote(request, env, owner);
+		if (id && request.method === 'GET') return await getNote(env, owner, id);
+		if (id && request.method === 'PATCH') return await updateNote(request, env, owner, id);
+		if (id && request.method === 'DELETE') return await deleteNote(request, env, owner, id);
 		return methodNotAllowed(id ? ['GET', 'PATCH', 'DELETE'] : ['GET', 'POST']);
 	} catch (cause) {
 		console.error('Pages notes function failed', cause);
@@ -653,4 +666,4 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, params }) =>
 		// validation, or database failures). Closed/locked streams are harmless.
 		await cancelBody(request.body);
 	}
-};
+});

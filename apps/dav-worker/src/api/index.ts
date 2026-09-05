@@ -29,6 +29,7 @@ import {
 	calendarEventMetadata,
 	calendarEventMetadataOverlaps,
 	createIcs,
+	hasValidCalendarDate,
 	isComplexCalendarEvent,
 	parseIcs,
 } from '../shared/ical';
@@ -103,7 +104,16 @@ async function davMutation(
 	headers?: HeadersInit,
 ): Promise<Response> {
 	const davHeaders = new Headers(headers);
-	for (const name of ['If-Match', 'If-None-Match', 'If', 'Lock-Token', 'Content-Type']) {
+	for (const name of [
+		'If-Match',
+		'If-None-Match',
+		'If-Unmodified-Since',
+		'If',
+		'Lock-Token',
+		'Content-Type',
+		'Content-Length',
+	]) {
+		if (name === 'Content-Length' && method !== 'PUT') continue;
 		const value = request.headers.get(name);
 		if (value !== null && !davHeaders.has(name)) davHeaders.set(name, value);
 	}
@@ -281,12 +291,18 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 		from !== null &&
 		(!Number.isFinite(fromTime) ||
 			!Number.isFinite(toTime) ||
+			!hasValidCalendarDate(from) ||
+			!hasValidCalendarDate(to!) ||
 			fromTime >= toTime ||
 			toTime - fromTime > MAX_CALENDAR_RANGE_MS)
 	) {
 		return jsonError('BAD_REQUEST', 'Calendar range must be valid and no longer than five years');
 	}
-	const overlaps = (event: CalendarEvent) => Date.parse(event.end) > fromTime && Date.parse(event.start) < toTime;
+	const overlaps = (event: CalendarEvent) => {
+		const start = Date.parse(event.start);
+		const end = Date.parse(event.end);
+		return (end === start ? start >= fromTime : end > fromTime) && start < toTime;
+	};
 	const lunarSolarDate = (year: number, event: CalendarEvent): Date | null => {
 		if (!event.lunarDate) return null;
 		const months = event.lunarDate.leap ? [-event.lunarDate.month, event.lunarDate.month] : [event.lunarDate.month];
@@ -327,6 +343,8 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 			} else {
 				occurrenceStart = new Date(originalStart);
 				occurrenceStart.setUTCFullYear(year);
+				// RRULE skips invalid dates, including February 29 in non-leap years.
+				if (occurrenceStart.getUTCMonth() !== originalStart.getUTCMonth()) continue;
 			}
 			const instance = {
 				...event,
@@ -388,9 +406,21 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 		for (let index = 0; index < fetched.length; index += 1) {
 			const body = fetched[index].body;
 			if (body === null) continue;
+			let source: string;
+			try {
+				source = await body.text();
+			} catch {
+				await cancelBody(body.body);
+				await Promise.all(
+					fetched
+						.slice(index + 1)
+						.flatMap(({ body: remaining }) => (remaining === null ? [] : [cancelBody(remaining.body)])),
+				);
+				return jsonError('INTERNAL_ERROR', 'Calendar storage is unavailable', 503);
+			}
 			let parsed: CalendarEvent[];
 			try {
-				const event = parseIcs(await body.text(), calendarId);
+				const event = parseIcs(source, calendarId);
 				if (isComplexCalendarEvent(event)) {
 					parsed = [];
 					continue;
@@ -445,6 +475,8 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 	if (input.lunarDate !== undefined && !isRecord(input.lunarDate))
 		return jsonError('BAD_REQUEST', 'Invalid lunar date');
 	if (
+		!hasValidCalendarDate(input.start) ||
+		!hasValidCalendarDate(input.end) ||
 		!Number.isFinite(Date.parse(input.start)) ||
 		!Number.isFinite(Date.parse(input.end)) ||
 		Date.parse(input.end) <= Date.parse(input.start)
@@ -522,6 +554,15 @@ async function putEvent(request: Request, env: Env, calendarId: string): Promise
 			);
 		} catch {
 			return jsonError('BAD_REQUEST', 'The selected lunar date does not exist');
+		}
+	}
+	if (event.allDay) {
+		// DATE resources have no time component. Persist exactly the dates returned
+		// by the API so range metadata cannot disagree with the generated ICS.
+		event.start = `${event.start.slice(0, 10)}T00:00:00.000Z`;
+		event.end = `${event.end.slice(0, 10)}T00:00:00.000Z`;
+		if (event.kind !== 'birthday' && Date.parse(event.end) <= Date.parse(event.start)) {
+			return jsonError('BAD_REQUEST', 'All-day events must end on a later date');
 		}
 	}
 	if (event.kind === 'birthday') event.end = new Date(Date.parse(event.start) + 24 * 60 * 60_000).toISOString();
