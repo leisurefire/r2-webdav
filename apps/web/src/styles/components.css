@@ -621,17 +621,20 @@ input[type='checkbox'] {
 
 .custom-select-search > svg {
 	position: absolute;
-	top: 15px;
+	top: 50%;
 	left: 10px;
+	transform: translateY(-50%);
 	width: 13px;
 	height: 13px;
 	color: var(--quiet);
 	pointer-events: none;
 }
 
-.custom-select-search-input {
+.custom-select-search > .custom-select-search-input {
 	width: 100%;
+	min-width: 0;
 	height: 30px;
+	min-height: 30px;
 	padding: 5px 9px 5px 30px;
 	border: 1px solid var(--control-border);
 	border-radius: var(--control-radius);
