@@ -106,44 +106,6 @@
 		overflow: hidden;
 	}
 
-	body:has(.login-page) {
-		overflow-x: hidden;
-		overflow-y: auto;
-	}
-
-	.login-page {
-		min-height: var(--app-viewport-height);
-		padding-right: var(--safe-area-right);
-		padding-bottom: var(--safe-area-bottom);
-		padding-left: var(--safe-area-left);
-	}
-
-	.login-intro {
-		min-height: max(210px, calc(210px + var(--safe-area-top)));
-		padding: calc(24px + var(--safe-area-top)) 24px 24px;
-	}
-
-	.login-panel {
-		padding: 42px 24px max(52px, calc(28px + var(--safe-area-bottom)));
-	}
-
-	.login-language {
-		top: max(12px, calc(var(--safe-area-top) + 8px));
-		right: max(12px, calc(var(--safe-area-right) + 8px));
-	}
-
-	.test-account-card {
-		align-items: flex-start;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.test-account-card code {
-		padding: 4px 7px;
-		border-radius: 5px;
-		background: var(--surface-strong);
-	}
-
 	.app-shell,
 	.app-shell.sidebar-collapsed {
 		width: 100%;

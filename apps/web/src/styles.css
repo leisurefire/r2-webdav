@@ -56,9 +56,7 @@ button {
 	grid-template-rows: 76px minmax(0, 1fr);
 }
 
-.brand,
-.login-brand,
-.intro-brand {
+.brand {
 	display: flex;
 	align-items: center;
 	gap: 11px;
@@ -490,165 +488,6 @@ button {
 	font-size: 13px;
 }
 
-.login-page {
-	min-height: var(--app-viewport-height, 100vh);
-	display: grid;
-	grid-template-columns: minmax(420px, 1.08fr) minmax(420px, 0.92fr);
-	background: var(--app-bg);
-}
-
-.login-intro {
-	position: relative;
-	min-height: var(--app-viewport-height, 100vh);
-	overflow: hidden;
-	background: var(--login-intro-bg);
-	color: var(--ink);
-	border-right: 1px solid var(--line);
-	padding: clamp(28px, 4.5vw, 64px);
-	display: flex;
-	flex-direction: column;
-}
-
-.intro-copy {
-	position: relative;
-	z-index: 2;
-	margin: auto 0;
-}
-
-.intro-index {
-	display: block;
-	margin-bottom: 24px;
-	color: #8f8f8f;
-	font-size: 11px;
-	letter-spacing: 0;
-}
-
-.intro-copy h1 {
-	margin: 0;
-	font-size: 48px;
-	font-weight: 600;
-	line-height: 1.16;
-	letter-spacing: 0;
-}
-
-.intro-copy p {
-	max-width: 450px;
-	margin: 28px 0 0;
-	color: #666666;
-	font-size: 15px;
-	line-height: 1.6;
-}
-
-.storage-signal {
-	position: absolute;
-	right: -2vw;
-	bottom: -4vw;
-	display: flex;
-	align-items: flex-end;
-	gap: 12px;
-	color: #f1f1f1;
-	pointer-events: none;
-}
-
-.storage-signal span {
-	font-size: 320px;
-	font-weight: 700;
-	line-height: 0.7;
-}
-
-.storage-signal svg {
-	width: clamp(70px, 10vw, 150px);
-	height: clamp(70px, 10vw, 150px);
-	stroke-width: 1;
-}
-
-.login-panel {
-	display: grid;
-	place-items: center;
-	padding: clamp(30px, 7vw, 96px);
-}
-
-.login-box {
-	width: 100%;
-	max-width: 420px;
-	min-width: 0;
-}
-
-.login-brand {
-	display: none;
-	margin-bottom: 72px;
-}
-
-.login-heading h1 {
-	margin: 9px 0 10px;
-	font-size: 28px;
-	font-weight: 600;
-	line-height: 1.21;
-}
-
-.login-heading p {
-	margin: 0 0 30px;
-	color: var(--muted);
-	font-size: 14px;
-}
-
-.login-form {
-	display: grid;
-	gap: 14px;
-}
-
-.login-form .button {
-	height: 44px;
-	margin-top: 2px;
-}
-
-.login-form .input {
-	height: 44px;
-}
-
-.login-footnote {
-	margin: 22px 0 0;
-	color: var(--quiet);
-	font-size: 11px;
-	text-align: center;
-}
-
-.test-account-card {
-	width: 100%;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 16px;
-	margin-top: 18px;
-	padding: 13px 14px;
-	border: 1px solid var(--line);
-	border-radius: 10px;
-	background: var(--surface);
-	color: inherit;
-	text-align: left;
-	cursor: pointer;
-}
-
-.test-account-card span {
-	display: grid;
-	gap: 3px;
-}
-
-.test-account-card small {
-	color: var(--muted);
-	line-height: 1.35;
-}
-
-.test-account-card code {
-	white-space: nowrap;
-	font-size: 12px;
-}
-
-.test-account-card:hover,
-.test-account-card:focus-visible {
-	border-color: var(--ink);
-}
-
 [hidden] {
 	display: none !important;
 }
@@ -1005,28 +844,6 @@ button {
 	height: 6px;
 }
 
-.login-intro {
-	background: #111111;
-	color: #ffffff;
-	border-color: #111111;
-}
-
-.intro-copy p,
-.intro-index {
-	color: #a7a7a7;
-}
-
-.storage-signal {
-	color: #1c1c1c;
-}
-
-.login-language {
-	position: fixed;
-	top: max(22px, calc(var(--safe-area-top, 0px) + 10px));
-	right: max(22px, calc(var(--safe-area-right, 0px) + 10px));
-	z-index: 5;
-}
-
 @media (max-width: 980px) {
 	.app-shell {
 		grid-template-columns: 208px minmax(0, 1fr);
@@ -1034,14 +851,6 @@ button {
 
 	.content {
 		padding: 12px 32px 48px;
-	}
-
-	.login-page {
-		grid-template-columns: minmax(360px, 0.85fr) minmax(400px, 1.15fr);
-	}
-
-	.intro-copy h1 {
-		font-size: 48px;
 	}
 }
 
@@ -1161,59 +970,6 @@ button {
 		line-height: 19px;
 		padding: 0 3px;
 		font-size: 9px;
-	}
-
-	.login-page {
-		display: block;
-		overflow-x: hidden;
-	}
-
-	.login-intro {
-		min-height: 210px;
-		padding: 24px;
-	}
-
-	.intro-copy {
-		width: 100%;
-		min-width: 0;
-		margin-top: auto;
-	}
-
-	.intro-index,
-	.intro-copy p {
-		display: none;
-	}
-
-	.intro-copy h1 {
-		font-size: 39px;
-		overflow-wrap: anywhere;
-	}
-
-	.storage-signal {
-		right: -12px;
-		bottom: -12px;
-	}
-
-	.storage-signal span {
-		font-size: 140px;
-	}
-
-	.storage-signal svg {
-		width: 60px;
-		height: 60px;
-	}
-
-	.login-panel {
-		display: block;
-		padding: 42px 24px 52px;
-	}
-
-	.login-box {
-		max-width: none;
-	}
-
-	.login-brand {
-		display: none;
 	}
 
 	.language-button span {
@@ -2848,24 +2604,8 @@ button {
 }
 
 @media (prefers-color-scheme: dark) {
-	:root {
-		color-scheme: dark;
-		color: #f3f3f3;
-		background: #171717;
-		--ink: #f3f3f3;
-		--input-caret: #ffffff;
-		--muted: #a3a3a3;
-		--quiet: #777777;
-		--accent: #93c5fd;
-		--line: #303030;
-		--soft-line: #292929;
-		--surface: #242424;
-		--surface-strong: #2c2c2c;
-	}
-
 	body,
-	.workspace,
-	.login-panel {
+	.workspace {
 		background: var(--app-bg);
 	}
 
@@ -2962,15 +2702,6 @@ button {
 
 	.device-icon {
 		background: #292929;
-	}
-
-	.login-intro {
-		background: #0e0e0e;
-		border-color: #303030;
-	}
-
-	.storage-signal {
-		color: #181818;
 	}
 
 	input[type='checkbox'] {

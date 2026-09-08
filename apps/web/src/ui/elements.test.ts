@@ -2,6 +2,27 @@
 
 import { expect, it } from 'vitest';
 import { createButtonElement, createInputElement } from './elements';
+import { controlButtonMarkup } from './markup';
+
+it('keeps false ARIA states and rejects event-handler attributes in both component renderers', () => {
+	const attributes = {
+		'aria-expanded': false,
+		disabled: false,
+		onclick: 'alert(1)',
+		onFocus: 'alert(1)',
+		srcdoc: '<script>bad()</script>',
+	};
+	const button = createButtonElement({ attributes });
+	const container = document.createElement('div');
+	container.innerHTML = controlButtonMarkup({ content: 'Open', attributes });
+	for (const element of [button, container.firstElementChild!]) {
+		expect(element.getAttribute('aria-expanded')).toBe('false');
+		expect(element.hasAttribute('disabled')).toBe(false);
+		expect(element.hasAttribute('onclick')).toBe(false);
+		expect(element.hasAttribute('onfocus')).toBe(false);
+		expect(element.hasAttribute('srcdoc')).toBe(false);
+	}
+});
 
 it('creates imperative controls with the same native Light DOM roots', () => {
 	const button = createButtonElement({

@@ -1,0 +1,152 @@
+/* Shared theme, spacing and motion tokens. */
+
+:root {
+	--ink: #37352f;
+	--input-caret: #37352f;
+	--muted: #666560;
+	--quiet: #706f6a;
+	--module-accent: #0b6bcb;
+	--module-accent-hover: #095cae;
+	--module-accent-text: #0b6bcb;
+	--module-secondary: #7c6ff0;
+	--accent: var(--module-accent);
+	--accent-hover: var(--module-accent-hover);
+	--accent-text: var(--module-accent-text);
+	--accent-soft: color-mix(in srgb, var(--accent) 9%, var(--sidebar-bg));
+	--danger: #c93636;
+	--danger-soft: rgb(235 87 87 / 0.1);
+	--success: #2f9e69;
+	--calendar-accent: #cf4145;
+	--calendar-accent-hover: #b9363a;
+	--calendar-accent-text: #c93f43;
+	--calendar-secondary: #7c6ff0;
+	/* Legacy aliases stay global because the mini calendar lives outside .calendar-app. */
+	--calendar-coral: var(--calendar-accent);
+	--calendar-violet: var(--calendar-secondary);
+	--line: #e9e9e7;
+	--soft-line: #f1f1ef;
+	--line-strong: #d3d1cb;
+	--app-bg: #ffffff;
+	--sidebar-bg: #f7f7f5;
+	--panel-bg: #ffffff;
+	--surface: #f7f7f5;
+	--surface-strong: #efefed;
+	--elevated-bg: #ffffff;
+	--hover-bg: rgb(55 53 47 / 0.08);
+	--active-bg: rgb(55 53 47 / 0.12);
+	--control-border: #deddd9;
+	--search-bg: var(--surface);
+	--search-hover-bg: var(--surface-strong);
+	--search-focus-bg: var(--elevated-bg);
+	--login-intro-bg: #f7f7f5;
+	--control-radius: 8px;
+	--overlay-radius: 12px;
+	--card-radius: 10px;
+	--pill-radius: 9999px;
+	--control-height: 36px;
+	--compact-control-height: 30px;
+	--icon-control-size: 32px;
+	--compact-icon-control-size: 28px;
+	--menu-row-height: 34px;
+	--toolbar-height: 44px;
+	--workspace-top-row-height: 56px;
+	--workspace-detail-rail-width: 380px;
+	--workspace-readable-min-width: 680px;
+	--page-gutter-x: 24px;
+	--page-gutter-y: 12px;
+	--toolbar-gap: 6px;
+	--toolbar-spacing: 10px;
+	--sidebar-width: 252px;
+	--sidebar-collapsed-width: 56px;
+	--safe-area-top: env(safe-area-inset-top, 0px);
+	--safe-area-right: env(safe-area-inset-right, 0px);
+	--safe-area-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-area-left: env(safe-area-inset-left, 0px);
+	--app-viewport-height: var(--legacy-viewport-height, 100vh);
+	--overlay-shadow: 0 16px 36px rgb(15 15 15 / 0.14), 0 2px 8px rgb(15 15 15 / 0.08);
+	--control-shadow: 0 1px 2px rgb(15 15 15 / 0.08);
+	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--accent);
+	--motion-fast: 120ms ease;
+	--motion-base: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+	--motion-slow: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+	--motion-emphasis: 320ms cubic-bezier(0.22, 1, 0.36, 1);
+	--motion-spinner: 760ms linear;
+	--motion-pulse: 1200ms ease-in-out;
+}
+
+.app-shell[data-page='files'] {
+	--module-accent: #0b6bcb;
+	--module-accent-hover: #095cae;
+	--module-accent-text: #0b6bcb;
+}
+
+.app-shell[data-page='calendar'],
+.event-dialog,
+.calendar-ai-panel {
+	--module-accent: var(--calendar-accent);
+	--module-accent-hover: var(--calendar-accent-hover);
+	--module-accent-text: var(--calendar-accent-text);
+	--module-secondary: var(--calendar-secondary);
+	--accent: var(--module-accent);
+	--accent-hover: var(--module-accent-hover);
+	--accent-text: var(--module-accent-text);
+	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--module-accent);
+}
+
+.app-shell[data-page='notes'] {
+	--module-accent: #6558d3;
+	--module-accent-hover: #5549bb;
+	--module-accent-text: #5549bb;
+}
+
+.app-shell[data-page='links'] {
+	--module-accent: #187d70;
+	--module-accent-hover: #12685d;
+	--module-accent-text: #12685d;
+}
+
+/* Resolve aliases at the module scope so descendants inherit that module's color. */
+.app-shell {
+	--accent: var(--module-accent);
+	--accent-hover: var(--module-accent-hover);
+	--accent-text: var(--module-accent-text);
+	--accent-soft: color-mix(in srgb, var(--accent) 9%, var(--sidebar-bg));
+	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+	.app-shell[data-page='files'] {
+		--module-accent-text: #79b8f4;
+	}
+	.app-shell[data-page='notes'] {
+		--module-accent-text: #b5a9ff;
+	}
+	.app-shell[data-page='links'] {
+		--module-accent-text: #74cdb6;
+	}
+	:root {
+		--ink: #f1f1ef;
+		--input-caret: #ffffff;
+		--muted: #a8a8a5;
+		--quiet: #92928d;
+		--accent-text: #6aabeb;
+		--danger: #ff7b72;
+		--danger-soft: rgb(235 87 87 / 0.12);
+		--calendar-accent-text: #ff7676;
+		--line: #30302f;
+		--soft-line: #292928;
+		--line-strong: #464644;
+		--app-bg: #191919;
+		--sidebar-bg: #202020;
+		--panel-bg: #191919;
+		--surface: #242424;
+		--surface-strong: #2c2c2b;
+		--elevated-bg: #252524;
+		--hover-bg: #2c2c2b;
+		--active-bg: #343434;
+		--control-border: #3a3a39;
+		--login-intro-bg: #151515;
+		--overlay-shadow: 0 18px 48px rgb(0 0 0 / 0.44), 0 2px 8px rgb(0 0 0 / 0.28);
+		--control-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
+	}
+}

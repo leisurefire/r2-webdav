@@ -1,0 +1,206 @@
+/* Loaded with the login route. Shared controls inherit the application theme. */
+.login-page {
+	min-height: var(--app-viewport-height);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	background: var(--app-bg);
+}
+
+.login-intro {
+	min-height: var(--app-viewport-height);
+	display: flex;
+	flex-direction: column;
+	gap: 48px;
+	padding: clamp(32px, 5vw, 80px);
+	background: var(--sidebar-bg);
+	border-right: 1px solid var(--line);
+}
+
+.intro-copy {
+	margin-block: auto;
+	max-width: 480px;
+}
+
+.intro-index {
+	display: block;
+	margin-bottom: 24px;
+	color: var(--accent-text);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.intro-copy h1 {
+	margin: 0;
+	font-size: clamp(36px, 4.2vw, 60px);
+	line-height: 1.18;
+	font-weight: 600;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+
+.intro-copy p {
+	margin: 24px 0 0;
+	max-width: 380px;
+	font-size: 15px;
+	line-height: 1.8;
+	color: var(--muted);
+}
+
+.intro-headline-line {
+	display: block;
+	font-size: clamp(30px, 3.6vw, 52px);
+	white-space: nowrap;
+}
+
+.login-modules {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 20px;
+	margin-top: 36px;
+}
+
+.login-modules > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.login-modules svg,
+.login-heading .page-kicker svg {
+	width: 15px;
+	height: 15px;
+}
+
+.login-intro-footer {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding-top: 20px;
+	border-top: 1px solid var(--line);
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+.login-panel {
+	display: grid;
+	place-items: center;
+	padding: 84px clamp(24px, 5vw, 80px);
+	min-width: 0;
+}
+
+.login-box {
+	width: 100%;
+	max-width: 384px;
+	min-width: 0;
+}
+
+.login-brand {
+	display: none;
+}
+
+.login-heading .page-kicker {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.login-heading h1 {
+	margin: 12px 0;
+	font-size: 30px;
+	font-weight: 600;
+	line-height: 1.3;
+}
+
+.login-heading p {
+	margin: 0 0 32px;
+	color: var(--muted);
+	line-height: 1.6;
+}
+
+.login-form {
+	display: grid;
+	gap: 18px;
+}
+
+.login-form :is(.input, .button) {
+	min-height: 46px;
+	border-radius: var(--control-radius);
+}
+
+.login-form .button {
+	margin-top: 4px;
+	justify-content: space-between;
+	padding-inline: 16px;
+}
+
+#login-error:empty {
+	display: none;
+}
+
+#login-error:not(:empty) {
+	margin-top: 14px;
+}
+
+.login-divider {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin: 28px 0 18px;
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+.login-divider::before,
+.login-divider::after {
+	content: '';
+	flex: 1;
+	height: 1px;
+	background: var(--line);
+}
+
+.login-footnote {
+	margin: 16px 0 0;
+	color: var(--quiet);
+	font-size: 11px;
+	line-height: 1.7;
+	text-align: center;
+}
+
+.login-language {
+	position: fixed;
+	top: max(20px, calc(var(--safe-area-top) + 8px));
+	right: max(20px, calc(var(--safe-area-right) + 8px));
+	z-index: 5;
+	background: var(--app-bg);
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	body:has(.login-page) {
+		overflow-y: auto;
+	}
+
+	.login-page {
+		display: block;
+		padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
+	}
+
+	.login-intro {
+		display: none;
+	}
+
+	.login-panel {
+		min-height: var(--app-viewport-height);
+		padding: 76px 24px 40px;
+	}
+
+	.login-brand {
+		display: inline-flex;
+		margin-bottom: 40px;
+	}
+
+	.login-heading h1 {
+		font-size: 28px;
+	}
+}

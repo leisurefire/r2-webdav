@@ -18,12 +18,42 @@ export function html(value: unknown): string {
 	);
 }
 
+export function isSafeMarkupAttribute(name: string): boolean {
+	return /^[a-z][\w:-]*$/i.test(name) && !/^on/i.test(name) && name.toLowerCase() !== 'srcdoc';
+}
+
 export function markupAttributes(attributes: Record<string, MarkupAttributeValue> = {}): string {
 	return Object.entries(attributes)
-		.filter(([name, value]) => /^[a-z][\w:-]*$/i.test(name) && value != null)
+		.filter(([name, value]) => isSafeMarkupAttribute(name) && value != null)
 		.filter(([name, value]) => value !== false || name.startsWith('aria-'))
 		.map(([name, value]) => (value === true && !name.startsWith('aria-') ? name : `${name}="${html(value)}"`))
 		.join(' ');
+}
+
+/** Shared identity for the application shell and entry surfaces. */
+export function brandMarkup(options: { className?: string; logoClassName?: string } = {}): string {
+	return `<span class="${html(classNames('ui-brand', options.className))}"><img class="${html(classNames('brand-logo', options.logoClassName))}" src="/favicon.png" alt="" width="24" height="24"><span class="brand-full">TrueSpace</span></span>`;
+}
+
+export interface ActionCardOptions {
+	title: string;
+	description: string;
+	icon: string;
+	className?: string;
+	attributes?: Record<string, MarkupAttributeValue>;
+}
+
+/** A single accessible action; all copy is text, never caller-supplied HTML. */
+export function actionCardMarkup(options: ActionCardOptions): string {
+	return controlButtonMarkup({
+		content: `<span class="ui-action-card-icon">${iconMarkup(options.icon)}</span><span class="ui-action-card-copy"><strong>${html(options.title)}</strong><small>${html(options.description)}</small></span>${iconMarkup('chevron-right', 'ui-action-card-arrow')}`,
+		className: classNames('ui-action-card', options.className),
+		attributes: options.attributes,
+	});
+}
+
+export function loadingStateMarkup(label: string, compact = false): string {
+	return `<div class="${classNames('true-loading', compact && 'compact')}" role="status" aria-label="${html(label)}"><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="visually-hidden">${html(label)}</span></div>`;
 }
 
 export interface IconButtonOptions {

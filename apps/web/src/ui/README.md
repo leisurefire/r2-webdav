@@ -19,4 +19,8 @@ Shadow DOM remains appropriate only for a future independently distributed embed
 - Composite components (fields, menus, dialogs, segments, status and empty states) compose those primitives.
 - Feature modules own data and behavior. They do not reproduce primitive control markup or design states.
 
+`brandMarkup`, `actionCardMarkup`, and `loadingStateMarkup` also own the shared identity, action-card, and loading structures. Text and attribute renderers escape copy and reject executable event-handler attributes; declarative and imperative controls both preserve explicit `aria-*="false"` states.
+
+Theme values live in `styles/tokens.css`, shared component appearance in `styles/components.css`, and page layout in route stylesheets. The login controller loads `styles/login.css` with its route; `pages/loginView.ts` composes components without owning session state. Module color aliases resolve on the shell so navigation and focus use the current workspace color in both light and dark themes.
+
 `scripts/component-contract.test.ts` scans production TypeScript and rejects native interactive controls created outside this layer. This keeps the migration complete as the application evolves.

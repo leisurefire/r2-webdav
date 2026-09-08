@@ -83,11 +83,12 @@ import { api, ApiError } from './api/client';
 import { isTestSession } from './api/localTestAccount';
 import { locale, t } from './i18n';
 import {
+	brandMarkup,
 	controlButtonMarkup,
-	html,
 	iconButtonMarkup,
 	iconMarkup,
 	menuItemMarkup,
+	loadingStateMarkup,
 	navigationButtonMarkup,
 } from './ui/markup';
 import { enhanceCollectionTrees } from './ui/tree';
@@ -229,7 +230,7 @@ export function errorMessage(error: unknown): string {
 }
 
 export function loadingMarkup(compact = false): string {
-	return `<div class="true-loading ${compact ? 'compact' : ''}" role="status" aria-label="${html(t('loading'))}"><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="visually-hidden">${html(t('loading'))}</span></div>`;
+	return loadingStateMarkup(t('loading'), compact);
 }
 
 export function pageFromPath(): Page {
@@ -254,7 +255,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			? '折叠侧栏'
 			: 'Collapse sidebar';
 	const brandMenuButton = controlButtonMarkup({
-		content: `<img class="shell-brand-logo" src="/favicon.png" alt=""><span class="brand-full">TrueSpace</span>${iconMarkup('chevron-down', 'brand-chevron')}`,
+		content: `${brandMarkup({ logoClassName: 'shell-brand-logo' })}${iconMarkup('chevron-down', 'brand-chevron')}`,
 		className: 'brand brand-menu-button',
 		label: `TrueSpace · ${accountMenuLabel}`,
 		attributes: {

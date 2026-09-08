@@ -1,4 +1,4 @@
-import { classNames, type MarkupAttributeValue } from './markup';
+import { classNames, isSafeMarkupAttribute, type MarkupAttributeValue } from './markup';
 
 export interface ElementOptions {
 	className?: string;
@@ -7,7 +7,7 @@ export interface ElementOptions {
 
 function applyAttributes(element: HTMLElement, attributes: Record<string, MarkupAttributeValue> = {}): void {
 	for (const [name, value] of Object.entries(attributes)) {
-		if (!/^[a-z][\w:-]*$/i.test(name) || value == null || value === false) continue;
+		if (!isSafeMarkupAttribute(name) || value == null || (value === false && !name.startsWith('aria-'))) continue;
 		if (value === true && !name.startsWith('aria-')) element.setAttribute(name, '');
 		else element.setAttribute(name, String(value));
 	}
