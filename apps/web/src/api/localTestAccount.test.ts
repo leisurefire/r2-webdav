@@ -5,6 +5,7 @@ import {
 	MAX_LOCAL_TEST_DATA_CHARACTERS,
 	normalizeLocalTestData,
 	TEST_DATA_KEY,
+	TEST_SESSION_KEY,
 } from './localTestAccount';
 
 const values = new Map<string, string>();
@@ -23,6 +24,36 @@ beforeEach(() => {
 });
 
 describe('local test account', () => {
+	it('does not publish a session if initializing the workspace cannot persist', async () => {
+		vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+			if (key === TEST_DATA_KEY) throw new DOMException('Full', 'QuotaExceededError');
+			values.set(key, value);
+		});
+		await expect(api.login('test', 'test')).rejects.toThrow('persist');
+		expect(localStorage.getItem(TEST_SESSION_KEY)).toBeNull();
+		expect(hasSession()).toBe(false);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('reuses validated data, observes external changes, and rolls back failed persistence', async () => {
+		await api.login('test', 'test');
+		const parse = vi.spyOn(JSON, 'parse');
+		await api.listFiles('');
+		await api.listFiles('');
+		expect(parse).not.toHaveBeenCalled();
+		parse.mockRestore();
+		const data = JSON.parse(localStorage.getItem(TEST_DATA_KEY)!);
+		data.files.find((file: { path: string }) => file.path === 'Welcome.txt').content = 'Changed in another tab';
+		localStorage.setItem(TEST_DATA_KEY, JSON.stringify(data));
+		expect(await (await api.previewFile('Welcome.txt')).text()).toBe('Changed in another tab');
+		const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+			throw new Error('Storage full');
+		});
+		await expect(api.saveTextFile('uncommitted.txt', 'unsaved', 'text/plain')).rejects.toThrow();
+		write.mockRestore();
+		expect((await api.listFiles('')).entries.some((file) => file.name === 'uncommitted.txt')).toBe(false);
+	});
+
 	it('logs in and serves mutable workspace data without contacting the backend', async () => {
 		await api.login('test', 'test');
 		expect(hasSession()).toBe(true);

@@ -199,12 +199,21 @@ function seedData(): LocalData {
 	};
 }
 
+let cachedWorkspace: { serialized: string; data: LocalData } | null = null;
+
 function load(): LocalData {
 	try {
 		const value = tryGetLocalStorage(TEST_DATA_KEY);
+		// Compare the stored snapshot on every read so changes in another tab stay visible.
+		// Clone the validated snapshot: failed mutations must never change the cache.
+		if (value && value === cachedWorkspace?.serialized) return structuredClone(cachedWorkspace.data);
+		cachedWorkspace = null;
 		if (value && value.length <= MAX_LOCAL_TEST_DATA_CHARACTERS) {
 			const normalized = normalizeLocalTestData(JSON.parse(value));
-			if (normalized) return normalized;
+			if (normalized) {
+				cachedWorkspace = { serialized: value, data: structuredClone(normalized) };
+				return normalized;
+			}
 		}
 	} catch {
 		// Reset malformed test data to the bundled local seed.
@@ -222,6 +231,7 @@ function save(data: LocalData): void {
 	if (serialized.length > MAX_LOCAL_TEST_DATA_CHARACTERS)
 		throw new Error('Local test workspace storage limit exceeded');
 	if (!trySetLocalStorage(TEST_DATA_KEY, serialized)) throw new Error('Unable to persist the local test workspace');
+	cachedWorkspace = { serialized, data: structuredClone(normalized) };
 }
 
 function etag(value: LocalFile): string {
@@ -269,9 +279,10 @@ export function isTestSession(): boolean {
 
 export function loginTestAccount(username: string, password: string): boolean {
 	if (username !== TEST_ACCOUNT_USERNAME || password !== TEST_ACCOUNT_PASSWORD) return false;
-	tryRemoveLocalStorage(BACKEND_SESSION_TOKEN_KEY);
-	if (!trySetLocalStorage(TEST_SESSION_KEY, '1')) return false;
+	// Publish the session only after workspace initialization succeeds.
 	load();
+	if (!trySetLocalStorage(TEST_SESSION_KEY, '1')) return false;
+	tryRemoveLocalStorage(BACKEND_SESSION_TOKEN_KEY);
 	return true;
 }
 
@@ -281,6 +292,7 @@ export function isTestAccountUsername(username: string): boolean {
 
 export function logoutTestAccount(): void {
 	tryRemoveLocalStorage(TEST_SESSION_KEY);
+	cachedWorkspace = null;
 }
 
 export const localTestApi = {
