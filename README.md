@@ -48,6 +48,8 @@ npm run dev:web
 
 The default local URLs are `http://localhost:8787` for DAV/API and `http://localhost:5173` for the UI. Set `VITE_API_BASE` in `apps/web/.env.local` when the Worker uses a different origin. Vite does not execute Pages Functions; use `wrangler pages dev dist` from `apps/web` when testing the Notes API locally.
 
+The login page also offers a one-click local test account. It enters `/files` immediately without filling or submitting the credential form; workspace data stays in this browser and API/AI requests are blocked. Browser storage must be writable to initialize this persistent test workspace. Initialization failures keep the login page available for retry.
+
 ## Configuration
 
 Configure the R2 bucket name in the root `wrangler.toml`. Keeping the Worker config at the repository root lets Cloudflare Workers Builds run its default `npx wrangler deploy` and `npx wrangler versions upload` commands in this monorepo. Set secrets with Wrangler:
@@ -80,6 +82,8 @@ Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do n
 - Product site and docs: `/about/`, `/about/docs/`
 
 WebDAV and CalDAV accept Basic credentials or a random Bearer session token. Browser API routes accept the session through an HttpOnly cookie or `Authorization: Bearer` header. Worker and Pages must bind the same `NOTES_DB` so Pages Functions can validate sessions.
+
+Worker and Pages share token parsing and Cookie origin validation. Cookie-authenticated mutations, including WebDAV/CalDAV writes, require an exact same-origin or explicitly configured Worker CORS origin (Pages accepts its own origin). Browser login requests also validate their origin before creating a session. Native DAV clients using Basic or Bearer credentials remain supported. Database schema initialization is isolated in `apps/dav-worker/src/shared/database.ts` and retains the existing migrations and data layout.
 
 WebDAV file-to-file `COPY`/`MOVE` overwrite is an atomic conditional replacement. Overwriting an existing collection returns `409`: R2 has no multi-object transaction, so deleting a populated destination before copying could otherwise lose the original collection on a partial failure. Copy or move to a new path, verify it, and delete the old collection explicitly.
 

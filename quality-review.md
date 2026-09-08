@@ -6,6 +6,16 @@ Review date: 2026-08-20
 
 Each round reviewed both browser behavior and its Worker or Pages contract before making a focused, reviewable commit. The review covered UI consistency, keyboard and assistive-technology behavior, failure recovery, bounded resource use, API semantics, documentation, and automated tests. A round was complete only after relevant type checks and tests passed.
 
+## Component and architecture follow-up — 2026-09-08
+
+- The login test-account card enters the local workspace immediately. Both entry paths share a guarded controller, preserve actionable errors, and ignore completed navigation from a disconnected view. Session state is published only after local workspace initialization succeeds.
+- Brand, action-card, and loading markup live in the shared component layer. Login composition and CSS load with the route. Global theme tokens have one dedicated stylesheet; module accents, focus, radii, and dark-theme contrast use those tokens. Both attribute renderers preserve false ARIA values and reject event-handler attributes.
+- Local test data uses a bounded, validated snapshot cache. Each read checks the persisted snapshot for external changes and returns an independent clone; a failed write cannot modify the committed cache. Existing format and item limits remain in place.
+- Worker and Pages share token extraction, hashing, and cookie-origin validation. DAV writes now use the same boundary as JSON mutations. Login rejects untrusted browser origins before session creation, while native Basic/Bearer DAV clients continue to work. Exact origin checks follow the [OWASP CSRF origin-validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#using-standard-headers-to-verify-origin). CORS responses always vary on Origin.
+- Database initialization lives independently of authentication. Indexes and folder integrity triggers are created together in one transactional D1 batch, replacing seven sequential calls. Existing migrations, folder constraints, and stored-data layout are preserved.
+
+Regression coverage includes one-click entry without form values, duplicate submission, failure recovery, local storage exhaustion, external snapshot changes, failed-write rollback, shared attribute safety, and JSON/DAV origin checks. Browser review covers 1440px desktop, 390px mobile, 320px dark mode, workspace navigation, keyboard entry, settings, and persisted-session reload. The local test-account journeys issue no backend or AI requests.
+
 ## Iteration record
 
 | Round | Commit                   | Frontend and backend outcome                                                                                        |
