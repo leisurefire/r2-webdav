@@ -153,7 +153,7 @@ button {
 	border: 1px solid var(--line);
 	border-radius: 13px;
 	background: var(--elevated-bg);
-	box-shadow: 0 12px 32px rgb(0 0 0 / 0.13);
+	box-shadow: var(--popover-shadow);
 }
 
 .account-popover[hidden] {
@@ -206,7 +206,7 @@ button {
 }
 
 .content {
-	padding: 16px 56px 64px;
+	padding: var(--page-gutter-y) var(--page-gutter-x);
 }
 
 .toolbar,
@@ -279,7 +279,7 @@ button {
 
 .file-card:hover {
 	transform: translateY(-1px);
-	box-shadow: 0 8px 20px rgb(0 0 0 / 0.08);
+	box-shadow: var(--floating-shadow);
 }
 
 .file-card-actions {
@@ -290,7 +290,7 @@ button {
 	border: 1px solid var(--line);
 	border-radius: 6px;
 	background: var(--panel-bg);
-	box-shadow: 0 3px 10px rgb(0 0 0 / 0.08);
+	box-shadow: var(--floating-shadow);
 }
 
 .file-card-actions .row-action {
@@ -454,7 +454,7 @@ button {
 
 .day-cell.today .day-number {
 	background: var(--ink);
-	color: #ffffff;
+	color: var(--on-accent);
 }
 
 .event-chip {
@@ -520,8 +520,8 @@ button {
 	margin-top: 10px;
 	padding: 7px 9px;
 	border-radius: 6px;
-	background: color-mix(in srgb, #d09d34 9%, var(--panel-bg));
-	color: #906d2c;
+	background: color-mix(in srgb, var(--warning) 9%, var(--panel-bg));
+	color: var(--warning-text);
 	font-size: 10px;
 }
 
@@ -532,8 +532,8 @@ button {
 }
 
 .date-conversion-preview.invalid {
-	background: color-mix(in srgb, #d14f4f 9%, var(--panel-bg));
-	color: #b34747;
+	background: color-mix(in srgb, var(--danger) 9%, var(--panel-bg));
+	color: var(--danger);
 }
 
 .event-dialog-section {
@@ -655,7 +655,7 @@ button {
 }
 
 .note-card.active {
-	box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+	box-shadow: var(--control-shadow);
 }
 
 .note-card-title {
@@ -1111,7 +1111,7 @@ button {
 	background: var(--panel-bg);
 	color: var(--ink);
 	font-weight: 650;
-	box-shadow: 0 1px 3px rgb(0 0 0 / 0.09);
+	box-shadow: var(--control-shadow);
 }
 
 .calendar-workbench {
@@ -1217,7 +1217,7 @@ button {
 }
 
 .mini-day.calendar-workday small {
-	color: #b17924;
+	color: var(--warning-text);
 }
 
 .mini-day.outside {
@@ -1236,14 +1236,14 @@ button {
 
 .mini-day.selected {
 	background: var(--calendar-coral);
-	color: #fff;
+	color: var(--on-accent);
 	font-weight: 700;
 	opacity: 1;
 }
 
 .mini-day.selected:hover {
 	background: var(--calendar-accent-hover);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .mini-day.selected small {
@@ -1298,7 +1298,7 @@ button {
 	flex: none;
 	border-radius: 4px;
 	background: var(--event-color);
-	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+	box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .calendar-source-icon {
@@ -1306,7 +1306,7 @@ button {
 	height: 13px;
 	display: grid;
 	place-items: center;
-	color: #d09d34;
+	color: var(--warning);
 }
 
 .calendar-source-icon svg {
@@ -1441,7 +1441,7 @@ button {
 .month-view .day-cell.today .day-number,
 .month-view .day-cell.selected .day-number {
 	background: var(--calendar-coral);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .day-quick-add {
@@ -1506,9 +1506,9 @@ button {
 }
 
 .holiday-chip.workday {
-	border-left-color: #b17924;
-	background: color-mix(in srgb, #b17924 10%, var(--panel-bg));
-	color: color-mix(in srgb, #b17924 70%, var(--ink));
+	border-left-color: var(--warning-text);
+	background: color-mix(in srgb, var(--warning-text) 10%, var(--panel-bg));
+	color: color-mix(in srgb, var(--warning-text) 70%, var(--ink));
 }
 
 .holiday-chip.compact {
@@ -1590,7 +1590,7 @@ button {
 }
 
 .event-chip.birthday::before {
-	background: #e19445;
+	background: var(--warning);
 }
 
 .day-more {
@@ -1682,7 +1682,7 @@ button {
 
 .week-day-head.today strong {
 	background: var(--calendar-coral);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .week-day-head:hover {
@@ -1772,7 +1772,7 @@ button {
 	padding: 2px 4px;
 	border-radius: 4px;
 	background: var(--calendar-coral);
-	color: #fff;
+	color: var(--on-accent);
 	font-size: 8px;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
@@ -1815,13 +1815,13 @@ button {
 	color: color-mix(in srgb, var(--event-color) 68%, var(--ink));
 	text-align: left;
 	overflow: hidden;
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+	box-shadow: var(--control-shadow);
 }
 
 .week-event:hover {
 	z-index: 4;
 	background: color-mix(in srgb, var(--event-color) 24%, var(--panel-bg));
-	box-shadow: 0 5px 16px rgb(0 0 0 / 0.1);
+	box-shadow: var(--floating-shadow);
 }
 
 .week-event time {
@@ -1878,7 +1878,7 @@ button {
 
 .agenda-day.today > header time strong {
 	background: var(--calendar-coral);
-	color: #fff;
+	color: var(--on-accent);
 }
 
 .agenda-day > header time span {
@@ -1889,7 +1889,7 @@ button {
 .agenda-day > header > small {
 	display: block;
 	margin: 5px 0 0 44px;
-	color: #a27732;
+	color: var(--warning-text);
 	font-size: 10px;
 }
 
@@ -2086,7 +2086,7 @@ button {
 
 .calendar-ai-body textarea:focus {
 	border-color: var(--calendar-violet);
-	box-shadow: 0 0 0 3px rgb(124 111 240 / 0.1);
+	box-shadow: 0 0 0 3px var(--secondary-soft);
 }
 
 .calendar-ai-suggestions {
@@ -2210,18 +2210,18 @@ button {
 	display: grid;
 	place-items: center;
 	border-radius: 8px;
-	background: #e9f5ed;
-	color: #3b8954;
+	background: var(--success-soft);
+	color: var(--success);
 }
 
 .calendar-ai-operation--update .calendar-ai-op-icon {
-	background: #eeeafd;
-	color: #6e5eca;
+	background: var(--secondary-soft);
+	color: var(--secondary-text);
 }
 
 .calendar-ai-operation--delete .calendar-ai-op-icon {
-	background: #fbe9e9;
-	color: #c65454;
+	background: var(--danger-soft);
+	color: var(--danger);
 }
 
 .calendar-ai-op-icon svg {
@@ -2267,7 +2267,7 @@ button {
 	justify-content: center;
 	gap: 10px;
 	padding: 24px;
-	color: #b64c4c;
+	color: var(--danger);
 }
 
 .calendar-ai-error svg {
@@ -2316,7 +2316,7 @@ button {
 .calendar-ai-actions > span svg {
 	width: 13px;
 	height: 13px;
-	color: #4c9a69;
+	color: var(--success);
 }
 
 /* Event modal: clearer information hierarchy and less fragile date controls. */
@@ -2430,7 +2430,7 @@ button {
 		border: 1px solid var(--line);
 		border-radius: 16px 16px 0 0;
 		background: var(--sidebar-bg);
-		box-shadow: 0 -18px 48px rgb(0 0 0 / 0.22);
+		box-shadow: var(--sheet-shadow);
 		overflow: hidden;
 	}
 
@@ -2467,7 +2467,7 @@ button {
 		max-height: calc(100dvh - 24px);
 		border: 1px solid var(--line);
 		border-radius: 16px 16px 0 0;
-		box-shadow: 0 -18px 48px rgb(0 0 0 / 0.22);
+		box-shadow: var(--sheet-shadow);
 	}
 
 	.calendar-ai-panel.bottom-sheet .calendar-ai-head {
@@ -2616,18 +2616,18 @@ button {
 
 	.progress-bar,
 	.day-cell.today .day-number {
-		background: #f3f3f3;
-		color: #111111;
+		background: var(--ink);
+		color: var(--app-bg);
 	}
 
 	.language-button {
-		border-color: #3c3c3c;
-		background: #1d1d1d;
+		border-color: var(--control-border);
+		background: var(--panel-bg);
 		color: var(--ink);
 	}
 
 	.language-button:hover {
-		background: #292929;
+		background: var(--surface-strong);
 	}
 
 	.nav-button {
@@ -2642,7 +2642,7 @@ button {
 
 	.account-popover {
 		background: var(--elevated-bg);
-		box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+		box-shadow: var(--popover-shadow);
 	}
 
 	.account-popover .account-logout {
@@ -2650,7 +2650,7 @@ button {
 	}
 
 	.crumb:hover {
-		background: #222222;
+		background: var(--hover-bg);
 	}
 
 	.day-cell {
@@ -2663,49 +2663,49 @@ button {
 	}
 
 	.event-chip {
-		background: #292929;
-		color: #c0c0c0;
+		background: var(--surface-strong);
+		color: var(--muted);
 	}
 
 	.event-chip:hover {
-		background: #343434;
+		background: var(--active-bg);
 	}
 
 	.segment-control,
 	.current-badge {
-		background: #292929;
+		background: var(--surface-strong);
 	}
 
 	.segment-control button.active {
-		background: #3a3a3a;
-		color: #ffffff;
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+		background: var(--active-bg);
+		color: var(--on-accent);
+		box-shadow: var(--control-shadow);
 	}
 
 	.note-card:hover,
 	.note-card.active {
-		background: #292929;
+		background: var(--surface-strong);
 	}
 
 	.note-card.active {
-		box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+		box-shadow: var(--control-shadow);
 	}
 
 	.note-editor {
-		background: #171717;
-		color: #dddddd;
+		background: var(--panel-bg);
+		color: var(--ink);
 	}
 
 	.note-editor-head > input {
-		color: #f3f3f3;
+		color: var(--ink);
 	}
 
 	.device-icon {
-		background: #292929;
+		background: var(--surface-strong);
 	}
 
 	input[type='checkbox'] {
-		accent-color: #f3f3f3;
+		accent-color: var(--ink);
 	}
 }
 
@@ -2938,7 +2938,7 @@ button {
 
 .action-menu-popover button.danger,
 .ui-menu-popover button.danger {
-	color: #b42318;
+	color: var(--danger);
 }
 
 .action-menu-popover svg,
@@ -3088,7 +3088,7 @@ button {
 }
 
 .custom-select-action.danger:hover {
-	color: #b42318 !important;
+	color: var(--danger) !important;
 }
 
 .file-card:has(.action-menu.open) {
@@ -4395,12 +4395,6 @@ body:has(.app-shell) {
 }
 
 @media (prefers-color-scheme: dark) {
-	:root {
-		--sidebar-bg: #1b1b1b;
-		--panel-bg: #171717;
-		--hover-bg: #292929;
-	}
-
 	.sidebar,
 	.note-compose,
 	.note-compose textarea,

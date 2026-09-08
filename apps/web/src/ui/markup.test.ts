@@ -23,6 +23,14 @@ import {
 } from './markup';
 
 describe('shared UI markup', () => {
+	it('preserves an attribute label unless an explicit control label replaces it', () => {
+		expect(controlButtonMarkup({ content: '', attributes: { 'aria-label': 'Untitled note' } })).toContain(
+			'aria-label="Untitled note"',
+		);
+		expect(
+			controlButtonMarkup({ content: '', label: 'Delete', tone: 'danger', attributes: { 'aria-label': 'Old' } }),
+		).toContain('aria-label="Delete"');
+	});
 	it('escapes text and attribute values', () => {
 		expect(html(`<button title="'">&`)).toBe('&lt;button title=&quot;&#039;&quot;&gt;&amp;');
 		expect(markupAttributes({ title: 'A&B', disabled: true, hidden: false, 'aria-pressed': false, empty: null })).toBe(

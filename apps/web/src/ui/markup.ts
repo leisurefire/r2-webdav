@@ -70,6 +70,7 @@ export interface ControlButtonOptions {
 	/** Trusted child markup. Dynamic text must be escaped before it is passed here. */
 	content: string;
 	type?: ButtonType;
+	tone?: ButtonTone;
 	className?: string;
 	title?: string;
 	label?: string;
@@ -85,9 +86,9 @@ export function controlButtonMarkup(options: ControlButtonOptions): string {
 	const attributes = markupAttributes({
 		...options.attributes,
 		type: options.type ?? 'button',
-		class: classNames('ui-control', options.className),
+		class: classNames('ui-control', options.className, options.tone && options.tone !== 'neutral' ? options.tone : ''),
 		title: options.title,
-		'aria-label': options.label,
+		...(options.label === undefined ? {} : { 'aria-label': options.label }),
 	});
 	return `<button ${attributes}>${options.content}</button>`;
 }

@@ -141,6 +141,8 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		menu.style.bottom = 'auto';
 	};
 	const close = () => {
+		window.clearTimeout(typeaheadTimer);
+		typeahead = '';
 		if (focusFrame) cancelAnimationFrame(focusFrame);
 		focusFrame = 0;
 		if (!open) return;
@@ -315,7 +317,11 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		}
 	});
 	menu.addEventListener('keydown', (event) => {
-		if (event.key === 'Escape') {
+		if (event.key === 'Tab') {
+			// Resume native tab order from the select, even when the menu is portalled.
+			close();
+			(options.hideTrigger ? options.getAnchor?.() : button)?.focus();
+		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			close();
 			button.focus();
@@ -340,7 +346,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			event.preventDefault();
 			event.stopPropagation();
 			focusOption(1);
-		} else if (event.key !== 'Escape') event.stopPropagation();
+		} else if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
 	});
 	// Keep wheel scrolling on the option list instead of the settings panel behind it.
 	menu.addEventListener(

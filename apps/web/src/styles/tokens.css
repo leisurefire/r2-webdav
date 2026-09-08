@@ -15,6 +15,17 @@
 	--accent-soft: color-mix(in srgb, var(--accent) 9%, var(--sidebar-bg));
 	--danger: #c93636;
 	--danger-soft: rgb(235 87 87 / 0.1);
+	--on-accent: #ffffff;
+	--warning: #d09d34;
+	--warning-text: #906d2c;
+	--success-soft: color-mix(in srgb, var(--success) 10%, var(--panel-bg));
+	--secondary-soft: color-mix(in srgb, var(--module-secondary) 10%, var(--panel-bg));
+	--secondary-text: #6e5eca;
+	--popover-shadow: 0 12px 32px rgb(0 0 0 / 0.13);
+	--floating-shadow: 0 8px 20px rgb(0 0 0 / 0.08);
+	--sheet-shadow: 0 -18px 48px rgb(0 0 0 / 0.22);
+	--side-panel-shadow: -12px 0 32px rgb(0 0 0 / 0.24);
+	--backdrop-bg: rgb(0 0 0 / 0.32);
 	--success: #2f9e69;
 	--calendar-accent: #cf4145;
 	--calendar-accent-hover: #b9363a;
@@ -54,8 +65,8 @@
 	--workspace-readable-min-width: 680px;
 	--page-gutter-x: 24px;
 	--page-gutter-y: 12px;
-	--toolbar-gap: 6px;
-	--toolbar-spacing: 10px;
+	--toolbar-gap: 8px;
+	--toolbar-spacing: 12px;
 	--sidebar-width: 252px;
 	--sidebar-collapsed-width: 56px;
 	--safe-area-top: env(safe-area-inset-top, 0px);
@@ -72,6 +83,18 @@
 	--motion-emphasis: 320ms cubic-bezier(0.22, 1, 0.36, 1);
 	--motion-spinner: 760ms linear;
 	--motion-pulse: 1200ms ease-in-out;
+	/* AI provider brand colors */
+	--ai-provider-dark: #111111;
+	--ai-provider-anthropic: #d97757;
+	--ai-provider-google: #4285f4;
+	--ai-provider-deepseek: #2563eb;
+	--ai-provider-mistral: #f54e00;
+	--ai-provider-qwen: #615ced;
+	--ai-provider-cohere: #39594d;
+	--ai-provider-perplexity: #20808d;
+	--ai-provider-zhipu: #0f62fe;
+	--ai-provider-minimax: #e11d48;
+	--ai-provider-baichuan: #ff6a00;
 }
 
 .app-shell[data-page='files'] {
@@ -131,6 +154,9 @@
 		--quiet: #92928d;
 		--accent-text: #6aabeb;
 		--danger: #ff7b72;
+		--warning-text: #e5b76b;
+		--secondary-text: #b5a9ff;
+		--popover-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 		--danger-soft: rgb(235 87 87 / 0.12);
 		--calendar-accent-text: #ff7676;
 		--line: #30302f;
@@ -148,5 +174,17 @@
 		--login-intro-bg: #151515;
 		--overlay-shadow: 0 18px 48px rgb(0 0 0 / 0.44), 0 2px 8px rgb(0 0 0 / 0.28);
 		--control-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
+		/* AI provider colors adjusted for dark mode contrast */
+		--ai-provider-dark: #e8e8e8;
+		--ai-provider-anthropic: #e8a584;
+		--ai-provider-google: #6ba0f7;
+		--ai-provider-deepseek: #5a8cfa;
+		--ai-provider-mistral: #ff7a3d;
+		--ai-provider-qwen: #8f89f7;
+		--ai-provider-cohere: #68a18e;
+		--ai-provider-perplexity: #4db3c0;
+		--ai-provider-zhipu: #5a9aff;
+		--ai-provider-minimax: #ff6b8a;
+		--ai-provider-baichuan: #ff8c3d;
 	}
 }

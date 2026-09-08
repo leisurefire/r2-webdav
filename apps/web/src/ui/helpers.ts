@@ -65,25 +65,28 @@ export function openFolderDialog(
 		].join('');
 		const dialog = createModalDialog('small', 'folder-dialog');
 		dialog.setAttribute('aria-labelledby', 'folder-dialog-title');
+		dialog.setAttribute('aria-describedby', 'folder-dialog-description');
 		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="folder-dialog-title">${html(title)}</h2>${formFieldMarkup(
 			{
 				label: locale === 'zh' ? '目标目录' : 'Destination',
 				controlId: 'dialog-folder',
 				control: selectMarkup({ className: 'input', options, attributes: { id: 'dialog-folder' } }),
 			},
-		)}${dialogActionsMarkup([
-			buttonMarkup({
-				label: locale === 'zh' ? '取消' : 'Cancel',
-				type: 'submit',
-				attributes: { value: 'cancel' },
-			}),
-			buttonMarkup({
-				label: locale === 'zh' ? '移动' : 'Move',
-				tone: 'primary',
-				type: 'submit',
-				attributes: { value: 'confirm' },
-			}),
-		])}</form>`;
+		)}<p id="folder-dialog-description" class="muted">${locale === 'zh' ? '选择目标目录后确认移动。' : 'Choose a destination, then confirm the move.'}</p>${dialogActionsMarkup(
+			[
+				buttonMarkup({
+					label: locale === 'zh' ? '取消' : 'Cancel',
+					type: 'submit',
+					attributes: { value: 'cancel' },
+				}),
+				buttonMarkup({
+					label: locale === 'zh' ? '移动' : 'Move',
+					tone: 'primary',
+					type: 'submit',
+					attributes: { value: 'confirm' },
+				}),
+			],
+		)}</form>`;
 		const select = dialog.querySelector<HTMLSelectElement>('#dialog-folder');
 		if (!select) throw new Error('Folder dialog is missing its destination control');
 		showModalDialog(dialog, {

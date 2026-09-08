@@ -12,6 +12,22 @@ class MockVisualViewport extends EventTarget {
 }
 
 describe('enhanceSelect viewport placement', () => {
+	it.each([false, true])('leaves a portalled dropdown through native Tab order (searchable: %s)', (searchable) => {
+		document.body.innerHTML =
+			'<button id="before">Before</button><select><option>One</option><option>Two</option></select><button id="after">After</button>';
+		const handle = enhanceSelect(document.querySelector('select')!, { searchable });
+		handle.open();
+		const target = document.querySelector<HTMLElement>(
+			searchable ? '.custom-select-search-input' : '.custom-select-option',
+		)!;
+		target.focus();
+		const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+		target.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(false);
+		expect(document.querySelector('.custom-select-trigger')?.getAttribute('aria-expanded')).toBe('false');
+		expect(document.activeElement).toBe(document.querySelector('.custom-select-trigger'));
+		handle.destroy();
+	});
 	afterEach(() => {
 		document.body.innerHTML = '';
 		document.documentElement.removeAttribute('style');
