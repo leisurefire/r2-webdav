@@ -1,4 +1,5 @@
 import { CALDAV_ROOT, FILE_ROOT } from '../env';
+import { validFilePathSegment } from '@r2-webdav/shared-types';
 import { cancelBody } from './http';
 
 const encoder = new TextEncoder();
@@ -85,14 +86,7 @@ export function normalizePath(value: string | null): string | null {
 	const path = value.replace(/^\/+|\/+$/g, '');
 	const segments = path === '' ? [] : path.split('/');
 	if (
-		segments.some(
-			(segment) =>
-				segment === '' ||
-				segment === '.' ||
-				segment === '..' ||
-				segment.length > 255 ||
-				encoder.encode(segment).byteLength > 255,
-		) ||
+		segments.some((segment) => !validFilePathSegment(segment)) ||
 		encoder.encode(path === '' ? FILE_ROOT : `${FILE_ROOT}/${path}`).byteLength > MAX_FILE_KEY_BYTES
 	)
 		return null;

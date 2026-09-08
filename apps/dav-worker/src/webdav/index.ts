@@ -1,4 +1,4 @@
-import { readTextBody } from '@r2-webdav/shared-types';
+import { readTextBody, validFilePathSegment } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
 import { FILE_ROOT } from '../env';
 import { cancelBody, failedReadIsNotModified, objectContentRange } from '../shared/http';
@@ -63,7 +63,6 @@ async function* listAll(bucket: R2Bucket, prefix: string, isRecursive: boolean =
 			prefix: prefix,
 			delimiter: isRecursive ? undefined : '/',
 			cursor: cursor,
-			// @ts-ignore https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#r2listoptions
 			include: ['httpMetadata', 'customMetadata'],
 		});
 
@@ -340,19 +339,7 @@ function hasValidResourcePath(pathname: string): boolean {
 	for (const segment of segments) {
 		try {
 			const decoded = decodeURIComponent(segment);
-			if (
-				!(
-					decoded.length > 0 &&
-					decoded.length <= 255 &&
-					encoder.encode(decoded).byteLength <= 255 &&
-					decoded !== '.' &&
-					decoded !== '..' &&
-					!decoded.includes('/') &&
-					!decoded.includes('\\') &&
-					!/[\u0000-\u001F\u007F-\u009F]/.test(decoded)
-				)
-			)
-				return false;
+			if (!validFilePathSegment(decoded)) return false;
 			decodedSegments.push(decoded);
 		} catch {
 			return false;
@@ -1655,19 +1642,25 @@ async function cleanupLockNullResource(bucket: R2Bucket, created: R2Object): Pro
 	}
 }
 
-async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response> {
-	let resource_path = make_resource_path(request);
-	if (resource_path === STORAGE_ROOT) {
-		return new Response('The WebDAV root collection cannot be locked', { status: 403 });
-	}
-	let depthHeader = request.headers.get('Depth');
-	let { timeout, expiresAt } = parseTimeout(request.headers.get('Timeout'));
+type ParsedLockRequest = {
+	isRefresh: boolean;
+	requestedScope: LockDetails['scope'];
+	owner: string | undefined;
+	timeout: LockDetails['timeout'];
+	expiresAt: number;
+	depthHeader: string | null;
+};
+
+async function parseLockRequest(request: Request): Promise<Response | ParsedLockRequest> {
+	const depthHeader = request.headers.get('Depth');
+	const { timeout, expiresAt } = parseTimeout(request.headers.get('Timeout'));
 	const bodyResult = await readTextBody(request, MAX_LOCK_BODY_BYTES);
-	if (!bodyResult.ok)
+	if (!bodyResult.ok) {
 		return new Response(bodyResult.tooLarge ? 'Payload Too Large' : 'Bad Request', {
 			status: bodyResult.tooLarge ? 413 : 400,
 		});
-	let body = bodyResult.value.trim();
+	}
+	const body = bodyResult.value.trim();
 	if (
 		body !== '' &&
 		depthHeader !== null &&
@@ -1675,47 +1668,71 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 	) {
 		return new Response('Bad Request', { status: 400 });
 	}
-	// Per WebDAV, an empty LOCK request body indicates a lock refresh operation.
-	const lockInfo = body === '' ? null : parseLockInfo(body);
-	if (body !== '' && lockInfo === null) return new Response('Invalid LOCK body', { status: 400 });
-	let requestedScope: LockDetails['scope'] = lockInfo?.scope ?? 'exclusive';
-	let requestLockTokens = getRequestLockTokens(request);
-	let owner = lockInfo?.owner;
-	if (body !== '') {
-		const lockResponse = await assertNewLockPermission(request, bucket, resource_path, requestedScope);
-		if (lockResponse !== null) return lockResponse;
-	} else if (!request.headers.has('If') || requestLockTokens.length !== 1) {
+
+	const isRefresh = body === '';
+	const lockInfo = isRefresh ? null : parseLockInfo(body);
+	if (!isRefresh && lockInfo === null) {
+		return new Response('Invalid LOCK body', { status: 400 });
+	}
+
+	const requestedScope: LockDetails['scope'] = lockInfo?.scope ?? 'exclusive';
+	const requestLockTokens = getRequestLockTokens(request);
+	const owner = lockInfo?.owner;
+
+	if (isRefresh && (!request.headers.has('If') || requestLockTokens.length !== 1)) {
 		return new Response('A single lock token is required to refresh a lock', { status: 400 });
 	}
 
-	let refreshTarget = body === '' ? await findMatchingLock(request, bucket, resource_path) : null;
-	if (body === '' && (refreshTarget === null || hasAlwaysFalseIfCondition(request))) {
-		return new Response('Precondition Failed', { status: 412 });
-	}
-	let resource = refreshTarget?.resource ?? (await bucket.head(resource_path));
+	return { isRefresh, requestedScope, owner, timeout, expiresAt, depthHeader };
+}
+
+type EnsuredResource = {
+	resource: R2Object;
+	createdLockNullResource: boolean;
+	currentLocks: LockDetails[];
+};
+
+async function ensureLockableResource(
+	bucket: R2Bucket,
+	resourcePath: string,
+	request: Request,
+	refreshTarget: { resource: R2Object; lockDetails: LockDetails } | null,
+): Promise<Response | EnsuredResource> {
+	let resource = refreshTarget?.resource ?? (await bucket.head(resourcePath));
 	let createdLockNullResource = false;
-	let currentLocks = getLockDetails(resource?.customMetadata);
-	let existingLock = refreshTarget?.lockDetails;
+
 	if (resource === null) {
-		if (!(await hasCollectionResource(bucket, getParentPath(resource_path)))) {
+		if (!(await hasCollectionResource(bucket, getParentPath(resourcePath)))) {
 			return new Response('Conflict', { status: 409 });
 		}
 		if (new URL(request.url).pathname.endsWith('/')) {
 			return new Response('Conflict', { status: 409 });
 		}
 
-		const created = await bucket.put(resource_path, new Uint8Array(), {
+		const created = await bucket.put(resourcePath, new Uint8Array(), {
 			onlyIf: new Headers({ 'If-None-Match': '*' }),
 			customMetadata: { [LOCK_NULL_METADATA_KEY]: '1' },
 		});
-		resource = created ?? (await bucket.head(resource_path));
+		resource = created ?? (await bucket.head(resourcePath));
 		createdLockNullResource = created !== null;
-		currentLocks = getLockDetails(resource?.customMetadata);
 	}
 
 	if (resource === null) {
 		return new Response('Not Found', { status: 404 });
 	}
+
+	const currentLocks = getLockDetails(resource.customMetadata);
+	return { resource, createdLockNullResource, currentLocks };
+}
+
+async function validateLockCompatibility(
+	bucket: R2Bucket,
+	resource: R2Object,
+	currentLocks: LockDetails[],
+	requestedScope: LockDetails['scope'],
+	existingLock: LockDetails | undefined,
+	depth: (typeof VALID_LOCK_DEPTHS)[number],
+): Promise<Response | null> {
 	if (existingLock === undefined) {
 		if (requestedScope === 'exclusive' && currentLocks.length > 0) {
 			return new Response('Locked', { status: 423 });
@@ -1727,16 +1744,7 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 			return new Response('Insufficient Storage', { status: 507 });
 		}
 	}
-	let depth: (typeof VALID_LOCK_DEPTHS)[number];
-	if (existingLock !== undefined && body === '') {
-		// RFC 4918 requires a refresh to ignore Depth and retain the lock scope.
-		depth = existingLock.depth;
-	} else {
-		depth = determineLockDepth(
-			resource.customMetadata?.resourcetype,
-			depthHeader as (typeof VALID_LOCK_DEPTHS)[number] | null,
-		);
-	}
+
 	if (
 		existingLock === undefined &&
 		depth === 'infinity' &&
@@ -1767,7 +1775,55 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 		}
 	}
 
-	let lockDetails: LockDetails = {
+	return null;
+}
+
+async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response> {
+	const resource_path = make_resource_path(request);
+	if (resource_path === STORAGE_ROOT) {
+		return new Response('The WebDAV root collection cannot be locked', { status: 403 });
+	}
+
+	const parsedRequest = await parseLockRequest(request);
+	if (parsedRequest instanceof Response) return parsedRequest;
+
+	const { isRefresh, requestedScope, owner, timeout, expiresAt, depthHeader } = parsedRequest;
+
+	if (!isRefresh) {
+		const lockResponse = await assertNewLockPermission(request, bucket, resource_path, requestedScope);
+		if (lockResponse !== null) return lockResponse;
+	}
+
+	const refreshTarget = isRefresh ? await findMatchingLock(request, bucket, resource_path) : null;
+	if (isRefresh && (refreshTarget === null || hasAlwaysFalseIfCondition(request))) {
+		return new Response('Precondition Failed', { status: 412 });
+	}
+
+	const resourceResult = await ensureLockableResource(bucket, resource_path, request, refreshTarget);
+	if (resourceResult instanceof Response) return resourceResult;
+
+	const { resource, createdLockNullResource, currentLocks } = resourceResult;
+	const existingLock = refreshTarget?.lockDetails;
+
+	const depth: (typeof VALID_LOCK_DEPTHS)[number] =
+		existingLock !== undefined && isRefresh
+			? existingLock.depth
+			: determineLockDepth(
+					resource.customMetadata?.resourcetype,
+					depthHeader as (typeof VALID_LOCK_DEPTHS)[number] | null,
+				);
+
+	const validationError = await validateLockCompatibility(
+		bucket,
+		resource,
+		currentLocks,
+		requestedScope,
+		existingLock,
+		depth,
+	);
+	if (validationError) return validationError;
+
+	const lockDetails: LockDetails = {
 		token: existingLock?.token ?? crypto.randomUUID(),
 		owner: owner ?? existingLock?.owner,
 		scope: existingLock?.scope ?? requestedScope,
@@ -1776,17 +1832,19 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 		expiresAt,
 		root: getResourceHref(resource.key, resource.customMetadata?.resourcetype === '<collection />'),
 	};
-	let updatedLocks =
+
+	const updatedLocks =
 		existingLock === undefined
 			? [...currentLocks, lockDetails]
 			: currentLocks.map((currentLock) => (currentLock.token === existingLock.token ? lockDetails : currentLock));
-	let updatedMetadata = withLockMetadata(resource.customMetadata, updatedLocks);
+
+	const updatedMetadata = withLockMetadata(resource.customMetadata, updatedLocks);
 	if (getCustomMetadataSize(updatedMetadata) > MAX_CUSTOM_METADATA_BYTES) {
 		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
 		return new Response('Insufficient Storage', { status: 507 });
 	}
 
-	let source = await bucket.get(resource.key, { onlyIf: { etagMatches: resource.etag } });
+	const source = await bucket.get(resource.key, { onlyIf: { etagMatches: resource.etag } });
 	if (source === null) {
 		if (createdLockNullResource) await cleanupLockNullResource(bucket, resource);
 		return new Response('Not Found', { status: 404 });
@@ -1811,7 +1869,7 @@ async function handle_lock(request: Request, bucket: R2Bucket): Promise<Response
 			status: createdLockNullResource ? 201 : 200,
 			headers: {
 				'Content-Type': 'application/xml; charset=utf-8',
-				...(body !== '' ? { 'Lock-Token': `<urn:uuid:${lockDetails.token}>` } : {}),
+				...(!isRefresh ? { 'Lock-Token': `<urn:uuid:${lockDetails.token}>` } : {}),
 				...(createdLockNullResource
 					? {
 							Location: getResourceHref(resource.key, resource.customMetadata?.resourcetype === '<collection />'),

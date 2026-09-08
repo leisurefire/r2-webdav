@@ -230,6 +230,65 @@ export function parseIcs(source: string, calendarId: string): CalendarEvent {
 	return result;
 }
 
+const SAFE_EVENT_RESOURCE_NAME = /^[A-Za-z0-9._@-]{1,204}\.ics$/;
+
+type CalendarObject = { key: string; size: number; customMetadata?: Readonly<Record<string, string>> };
+
+export interface FilterCalendarObjectsOptions<T extends CalendarObject> {
+	/** All objects under the calendar prefix */
+	objects: readonly T[];
+	/** Calendar key prefix (e.g., "caldav/calendars/default/") */
+	prefix: string;
+	/** Start of time range (milliseconds since epoch) */
+	fromTime: number;
+	/** End of time range (milliseconds since epoch) */
+	toTime: number;
+	/** Maximum size in bytes for a single event */
+	maxEventBytes: number;
+	/** Maximum total size in bytes for all filtered events */
+	maxTotalBytes: number;
+	/** Maximum number of filtered objects to return */
+	maxObjects: number;
+}
+
+export interface FilterCalendarObjectsResult<T> {
+	ok: true;
+	objects: T[];
+}
+
+export interface FilterCalendarObjectsError {
+	ok: false;
+	reason: 'TOO_MANY' | 'TOO_LARGE';
+}
+
+/**
+ * Filter calendar objects by resource name, size, and time range overlap.
+ * Returns filtered objects or an error reason.
+ */
+export function filterCalendarObjects<T extends CalendarObject>(
+	options: FilterCalendarObjectsOptions<T>,
+): FilterCalendarObjectsResult<T> | FilterCalendarObjectsError {
+	const { objects, prefix, fromTime, toTime, maxEventBytes, maxTotalBytes, maxObjects } = options;
+
+	const matching = objects.filter((object) => {
+		if (!object.key.startsWith(prefix)) return false;
+		const resourceName = object.key.slice(prefix.length);
+		if (!SAFE_EVENT_RESOURCE_NAME.test(resourceName)) return false;
+		if (object.size > maxEventBytes) return false;
+		return calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false;
+	});
+
+	if (matching.length > maxObjects) {
+		return { ok: false, reason: 'TOO_MANY' };
+	}
+
+	if (matching.reduce((total, object) => total + object.size, 0) > maxTotalBytes) {
+		return { ok: false, reason: 'TOO_LARGE' };
+	}
+
+	return { ok: true, objects: matching };
+}
+
 function lunarOccurrenceDates(event: CalendarEvent): string[] {
 	if (event.calendarSystem !== 'lunar' || !event.lunarDate) return [];
 	const values: string[] = [];

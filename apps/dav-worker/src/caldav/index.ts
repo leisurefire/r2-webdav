@@ -10,7 +10,7 @@ import {
 	writeCalendarMeta,
 } from '../shared/storage';
 import { cancelBody, escapeXml, failedReadIsNotModified } from '../shared/http';
-import { calendarEventMetadata, calendarEventMetadataOverlaps, parseIcs } from '../shared/ical';
+import { calendarEventMetadata, calendarEventMetadataOverlaps, filterCalendarObjects, parseIcs } from '../shared/ical';
 import { MutationLeaseLostError, withMutationLease } from '../shared/lease';
 
 const DAV_METHODS = ['OPTIONS', 'PROPFIND', 'REPORT', 'MKCALENDAR', 'GET', 'HEAD', 'PUT', 'DELETE'];
@@ -256,7 +256,8 @@ async function handlePropfind(
 				calendarCount += calendars.length;
 				if (calendarCount > MAX_CALENDAR_LIST_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
 				const parts = await mapConcurrent(calendars, R2_READ_CONCURRENCY, async (object) => {
-					const id = object.key.split('/').at(-1)!;
+					const id = object.key.split('/').at(-1);
+					if (!id) throw new Error('Invalid calendar key format');
 					const meta = await readCalendarMeta(env.bucket, id);
 					return propResponse(calendarHref(id), renderCalendarProperties(id, object, meta));
 				});
@@ -334,14 +335,17 @@ async function handleReport(
 		const prefix = `${calendarKey(target.calendarId)}/`;
 		const objects = await listAll(env.bucket, prefix, MAX_CALENDAR_OBJECTS + 1);
 		if (objects.length > MAX_CALENDAR_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
-		const matching = objects.filter((object) => {
-			if (!/^[A-Za-z0-9._@-]{1,204}\.ics$/.test(object.key.slice(prefix.length)) || object.size > MAX_XML_BODY_BYTES)
-				return false;
-			return calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false;
+		const filterResult = filterCalendarObjects({
+			objects,
+			prefix,
+			fromTime,
+			toTime,
+			maxEventBytes: MAX_XML_BODY_BYTES,
+			maxTotalBytes: MAX_REPORT_INPUT_BYTES,
+			maxObjects: MAX_REPORT_READ_OBJECTS,
 		});
-		if (matching.reduce((total, object) => total + object.size, 0) > MAX_REPORT_INPUT_BYTES)
-			return new Response('Insufficient Storage', { status: 507 });
-		candidates = matching;
+		if (!filterResult.ok) return new Response('Insufficient Storage', { status: 507 });
+		candidates = filterResult.objects;
 	}
 	if (candidates.length > MAX_REPORT_READ_OBJECTS) return new Response('Insufficient Storage', { status: 507 });
 	// Process only one concurrency window at a time so the response limit is

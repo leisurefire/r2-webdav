@@ -1,3 +1,18 @@
+export const FILE_STORAGE_ROOT = 'fs/default';
+const fileNameEncoder = new TextEncoder();
+
+/** Validate one decoded R2 file-path component; URL decoding belongs to the protocol adapter. */
+export function validFilePathSegment(value: string): boolean {
+	return (
+		value.length > 0 &&
+		value.length <= 255 &&
+		value !== '.' &&
+		value !== '..' &&
+		!/[\/\\\u0000-\u001f\u007f-\u009f]/.test(value) &&
+		fileNameEncoder.encode(value).byteLength <= 255
+	);
+}
+
 export type ApiErrorCode =
 	| 'BAD_REQUEST'
 	| 'PAYLOAD_TOO_LARGE'

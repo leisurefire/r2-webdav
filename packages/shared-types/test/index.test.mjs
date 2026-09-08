@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	cookieMutationAllowed,
+	validFilePathSegment,
 	getRequestToken,
 	requestOriginAllowed,
 	isSessionToken,
@@ -11,6 +12,15 @@ import {
 	readJsonBody,
 	readTextBody,
 } from '../src/index.ts';
+
+it('uses the same decoded file-name byte and traversal limits for DAV and the UI', () => {
+	for (const value of ['', '.', '..', 'a/b', 'a\\b', 'a\u0000b', 'a\u0080b', 'a'.repeat(256), '文'.repeat(86)]) {
+		assert.equal(validFilePathSegment(value), false, JSON.stringify(value));
+	}
+	for (const value of ['a'.repeat(255), '文'.repeat(85), 'report %.txt', 'file with spaces']) {
+		assert.equal(validFilePathSegment(value), true, value);
+	}
+});
 
 describe('shared authentication boundary', () => {
 	const token = `123e4567-e89b-42d3-a456-426614174000.${'a'.repeat(43)}`;

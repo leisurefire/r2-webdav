@@ -59,6 +59,20 @@ async function login(): Promise<string> {
 	return payload.data.token;
 }
 
+it('applies restrictive security headers to errors and preflights without enabling inline scripts', async () => {
+	for (const path of ['/api/v1/missing', '/dav/missing', '/caldav/', '/missing']) {
+		for (const method of ['GET', 'OPTIONS']) {
+			const response = await SELF.fetch(`https://dav.example.com${path}`, { method });
+			expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+			expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
+			expect(response.headers.get('Content-Security-Policy')).not.toContain('unsafe-inline');
+			expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
+		}
+	}
+	const local = await SELF.fetch('http://localhost/api/v1/missing');
+	expect(local.headers.has('Strict-Transport-Security')).toBe(false);
+});
+
 async function pagesNotes(token: string, path = '', init: RequestInit = {}): Promise<Response> {
 	const id = path.split('?')[0].replace(/^\//, '');
 	return handleNotes({

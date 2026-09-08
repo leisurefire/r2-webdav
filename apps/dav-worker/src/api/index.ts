@@ -24,11 +24,11 @@ import {
 	verifyCredentials,
 } from '../auth';
 import { DatabaseSetupError } from '../shared/database';
-import { handleWebDav } from '../webdav';
+import { davMutation, pathUrl } from './fileMutations';
 import {
 	calendarEventMetadata,
-	calendarEventMetadataOverlaps,
 	createIcs,
+	filterCalendarObjects,
 	hasValidCalendarDate,
 	isComplexCalendarEvent,
 	parseIcs,
@@ -36,7 +36,6 @@ import {
 import { withMutationLease } from '../shared/lease';
 import {
 	cancelBody,
-	errorFromStatus,
 	failedReadIsNotModified,
 	jsonData,
 	jsonError,
@@ -90,47 +89,6 @@ async function readObjectBody(
 			: jsonError('BAD_REQUEST', 'Request body must be valid JSON', 400);
 	}
 	return isRecord(result.value) ? result.value : jsonError('BAD_REQUEST', 'Request body must be a JSON object', 400);
-}
-
-function pathUrl(path: string): string {
-	return `https://dav.internal/${path.split('/').map(encodeURIComponent).join('/')}`;
-}
-
-async function davMutation(
-	request: Request,
-	env: Env,
-	method: string,
-	path: string,
-	headers?: HeadersInit,
-): Promise<Response> {
-	const davHeaders = new Headers(headers);
-	for (const name of [
-		'If-Match',
-		'If-None-Match',
-		'If-Unmodified-Since',
-		'If',
-		'Lock-Token',
-		'Content-Type',
-		'Content-Length',
-	]) {
-		if (name === 'Content-Length' && method !== 'PUT') continue;
-		const value = request.headers.get(name);
-		if (value !== null && !davHeaders.has(name)) davHeaders.set(name, value);
-	}
-	const response = await handleWebDav(
-		new Request(pathUrl(path), {
-			method,
-			headers: davHeaders,
-			body: method === 'PUT' ? request.body : undefined,
-		}),
-		env.bucket,
-		env.NOTES_DB,
-	);
-	if (!response.ok) return errorFromStatus(response.status, (await response.text()) || 'File operation failed');
-	return jsonData(
-		{ status: response.status, etag: response.headers.get('ETag') ?? undefined },
-		{ status: response.status === 204 ? 200 : response.status },
-	);
 }
 
 async function listFiles(url: URL, env: Env): Promise<Response> {
@@ -278,15 +236,93 @@ async function listCalendars(env: Env): Promise<Response> {
 	return jsonData(calendars);
 }
 
+function eventOverlapsTimeRange(event: CalendarEvent, fromTime: number, toTime: number): boolean {
+	const start = Date.parse(event.start);
+	const end = Date.parse(event.end);
+	return (end === start ? start >= fromTime : end > fromTime) && start < toTime;
+}
+
+function convertLunarToSolarDate(year: number, event: CalendarEvent): Date | null {
+	if (!event.lunarDate) return null;
+	const months = event.lunarDate.leap ? [-event.lunarDate.month, event.lunarDate.month] : [event.lunarDate.month];
+	for (const month of months) {
+		for (let day = event.lunarDate.day; day >= Math.max(1, event.lunarDate.day - 1); day -= 1) {
+			try {
+				const solar = Lunar.fromYmd(year, month, day).getSolar();
+				return new Date(Date.UTC(solar.getYear(), solar.getMonth() - 1, solar.getDay()));
+			} catch {
+				// A lunar month can have 29 days, and a selected leap month is absent in most years.
+			}
+		}
+	}
+	return null;
+}
+
+function expandRecurringInstances(event: CalendarEvent, fromTime: number, toTime: number): CalendarEvent[] {
+	if (event.recurrence !== 'yearly' || !Number.isFinite(fromTime) || !Number.isFinite(toTime)) {
+		return [event];
+	}
+
+	const originalStart = new Date(event.start);
+	const duration = Math.max(1, Date.parse(event.end) - originalStart.getTime());
+	const startYear = new Date(fromTime).getUTCFullYear() - 1;
+	const endYear = new Date(toTime).getUTCFullYear() + 1;
+	const instances: CalendarEvent[] = [];
+
+	for (let year = Math.max(startYear, originalStart.getUTCFullYear()); year <= endYear; year += 1) {
+		let occurrenceStart: Date;
+
+		if (event.calendarSystem === 'lunar' && event.lunarDate) {
+			const converted = convertLunarToSolarDate(year, event);
+			if (!converted) continue;
+			occurrenceStart = new Date(
+				Date.UTC(
+					converted.getUTCFullYear(),
+					converted.getUTCMonth(),
+					converted.getUTCDate(),
+					originalStart.getUTCHours(),
+					originalStart.getUTCMinutes(),
+					originalStart.getUTCSeconds(),
+				),
+			);
+		} else {
+			occurrenceStart = new Date(originalStart);
+			occurrenceStart.setUTCFullYear(year);
+			// RRULE skips invalid dates, including February 29 in non-leap years.
+			if (occurrenceStart.getUTCMonth() !== originalStart.getUTCMonth()) continue;
+		}
+
+		const instance = {
+			...event,
+			start: occurrenceStart.toISOString(),
+			end: new Date(occurrenceStart.getTime() + duration).toISOString(),
+			seriesStart: event.start,
+		};
+
+		if (eventOverlapsTimeRange(instance, fromTime, toTime)) {
+			instances.push(instance);
+		}
+	}
+
+	return instances;
+}
+
 async function listEvents(url: URL, env: Env, calendarId: string): Promise<Response> {
-	if ((await env.bucket.head(calendarKey(calendarId))) === null)
+	// Validate calendar exists
+	if ((await env.bucket.head(calendarKey(calendarId))) === null) {
 		return jsonError('NOT_FOUND', 'Calendar not found', 404);
+	}
+
+	// Parse and validate date range parameters
 	const from = url.searchParams.get('from');
 	const to = url.searchParams.get('to');
-	if ((from === null) !== (to === null)) return jsonError('BAD_REQUEST', 'Both from and to dates are required');
-	const events: CalendarEvent[] = [];
+	if ((from === null) !== (to === null)) {
+		return jsonError('BAD_REQUEST', 'Both from and to dates are required');
+	}
+
 	const fromTime = from ? Date.parse(from) : Number.NEGATIVE_INFINITY;
 	const toTime = to ? Date.parse(to) : Number.POSITIVE_INFINITY;
+
 	if (
 		from !== null &&
 		(!Number.isFinite(fromTime) ||
@@ -298,85 +334,40 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 	) {
 		return jsonError('BAD_REQUEST', 'Calendar range must be valid and no longer than five years');
 	}
-	const overlaps = (event: CalendarEvent) => {
-		const start = Date.parse(event.start);
-		const end = Date.parse(event.end);
-		return (end === start ? start >= fromTime : end > fromTime) && start < toTime;
-	};
-	const lunarSolarDate = (year: number, event: CalendarEvent): Date | null => {
-		if (!event.lunarDate) return null;
-		const months = event.lunarDate.leap ? [-event.lunarDate.month, event.lunarDate.month] : [event.lunarDate.month];
-		for (const month of months) {
-			for (let day = event.lunarDate.day; day >= Math.max(1, event.lunarDate.day - 1); day -= 1) {
-				try {
-					const solar = Lunar.fromYmd(year, month, day).getSolar();
-					return new Date(Date.UTC(solar.getYear(), solar.getMonth() - 1, solar.getDay()));
-				} catch {
-					// A lunar month can have 29 days, and a selected leap month is absent in most years.
-				}
-			}
-		}
-		return null;
-	};
-	const recurringInstances = (event: CalendarEvent): CalendarEvent[] => {
-		if (event.recurrence !== 'yearly' || !Number.isFinite(fromTime) || !Number.isFinite(toTime)) return [event];
-		const originalStart = new Date(event.start);
-		const duration = Math.max(1, Date.parse(event.end) - originalStart.getTime());
-		const startYear = new Date(fromTime).getUTCFullYear() - 1;
-		const endYear = new Date(toTime).getUTCFullYear() + 1;
-		const instances: CalendarEvent[] = [];
-		for (let year = Math.max(startYear, originalStart.getUTCFullYear()); year <= endYear; year += 1) {
-			let occurrenceStart: Date;
-			if (event.calendarSystem === 'lunar' && event.lunarDate) {
-				const converted = lunarSolarDate(year, event);
-				if (!converted) continue;
-				occurrenceStart = new Date(
-					Date.UTC(
-						converted.getUTCFullYear(),
-						converted.getUTCMonth(),
-						converted.getUTCDate(),
-						originalStart.getUTCHours(),
-						originalStart.getUTCMinutes(),
-						originalStart.getUTCSeconds(),
-					),
-				);
-			} else {
-				occurrenceStart = new Date(originalStart);
-				occurrenceStart.setUTCFullYear(year);
-				// RRULE skips invalid dates, including February 29 in non-leap years.
-				if (occurrenceStart.getUTCMonth() !== originalStart.getUTCMonth()) continue;
-			}
-			const instance = {
-				...event,
-				start: occurrenceStart.toISOString(),
-				end: new Date(occurrenceStart.getTime() + duration).toISOString(),
-				seriesStart: event.start,
-			};
-			if (overlaps(instance)) instances.push(instance);
-		}
-		return instances;
-	};
-	const objects = await listAll(env.bucket, `${calendarKey(calendarId)}/`, MAX_CALENDAR_OBJECTS + 1);
+
+	// Fetch and filter calendar objects
+	const eventPrefix = `${calendarKey(calendarId)}/`;
+	const objects = await listAll(env.bucket, eventPrefix, MAX_CALENDAR_OBJECTS + 1);
 	if (objects.length > MAX_CALENDAR_OBJECTS) {
 		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar contains too many events', 413);
 	}
-	const eventPrefix = `${calendarKey(calendarId)}/`;
-	const eventObjects = objects.filter((object) => {
-		const resourceName = object.key.slice(eventPrefix.length);
-		return (
-			validEventResourceName(resourceName) &&
-			object.size <= MAX_ICS_BYTES &&
-			calendarEventMetadataOverlaps(object.customMetadata, fromTime, toTime) !== false
-		);
+
+	const filterResult = filterCalendarObjects({
+		objects,
+		prefix: eventPrefix,
+		fromTime,
+		toTime,
+		maxEventBytes: MAX_ICS_BYTES,
+		maxTotalBytes: MAX_CALENDAR_INPUT_BYTES,
+		maxObjects: MAX_CALENDAR_READ_OBJECTS,
 	});
-	if (eventObjects.length > MAX_CALENDAR_READ_OBJECTS) {
-		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar contains too many matching events', 413);
+
+	if (!filterResult.ok) {
+		return jsonError(
+			'PAYLOAD_TOO_LARGE',
+			filterResult.reason === 'TOO_MANY'
+				? 'Calendar contains too many matching events'
+				: 'Calendar event data is too large to list',
+			413,
+		);
 	}
-	if (eventObjects.reduce((total, object) => total + object.size, 0) > MAX_CALENDAR_INPUT_BYTES) {
-		return jsonError('PAYLOAD_TOO_LARGE', 'Calendar event data is too large to list', 413);
-	}
+
+	// Process events in batches
+	const eventObjects = filterResult.objects;
+	const events: CalendarEvent[] = [];
 	let responseBytes = 2;
 	let actualInputBytes = 0;
+
 	for (let offset = 0; offset < eventObjects.length; offset += R2_READ_CONCURRENCY) {
 		const fetched = await mapConcurrent(
 			eventObjects.slice(offset, offset + R2_READ_CONCURRENCY),
@@ -389,11 +380,13 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 				}
 			},
 		);
+
 		const currentBodies = fetched.flatMap(({ body }) => (body === null ? [] : [body]));
 		if (fetched.some(({ failed }) => failed)) {
 			await Promise.all(currentBodies.map((body) => cancelBody(body.body)));
 			return jsonError('INTERNAL_ERROR', 'Calendar storage is unavailable', 503);
 		}
+
 		const currentBytes = currentBodies.reduce((total, body) => total + body.size, 0);
 		if (
 			currentBodies.some((body) => body.size > MAX_ICS_BYTES) ||
@@ -403,9 +396,11 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 			return jsonError('PAYLOAD_TOO_LARGE', 'Calendar event data is too large to list', 413);
 		}
 		actualInputBytes += currentBytes;
+
 		for (let index = 0; index < fetched.length; index += 1) {
 			const body = fetched[index].body;
 			if (body === null) continue;
+
 			let source: string;
 			try {
 				source = await body.text();
@@ -418,6 +413,7 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 				);
 				return jsonError('INTERNAL_ERROR', 'Calendar storage is unavailable', 503);
 			}
+
 			let parsed: CalendarEvent[];
 			try {
 				const event = parseIcs(source, calendarId);
@@ -427,11 +423,18 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 				}
 				event.etag = body.httpEtag;
 				event.resourceName = eventObjects[offset + index].key.slice(eventPrefix.length);
-				parsed = event.recurrence === 'yearly' ? recurringInstances(event) : overlaps(event) ? [event] : [];
+
+				// Expand recurring events or filter single events
+				if (event.recurrence === 'yearly') {
+					parsed = expandRecurringInstances(event, fromTime, toTime);
+				} else {
+					parsed = eventOverlapsTimeRange(event, fromTime, toTime) ? [event] : [];
+				}
 			} catch {
 				// Malformed third-party resources remain accessible through CalDAV but are omitted from JSON views.
 				parsed = [];
 			}
+
 			for (const event of parsed) {
 				responseBytes += encoder.encode(JSON.stringify(event)).byteLength + (events.length ? 1 : 0);
 				if (responseBytes > MAX_CALENDAR_JSON_BYTES) {
@@ -446,6 +449,7 @@ async function listEvents(url: URL, env: Env, calendarId: string): Promise<Respo
 			}
 		}
 	}
+
 	events.sort((a, b) => a.start.localeCompare(b.start));
 	return jsonData(events);
 }
