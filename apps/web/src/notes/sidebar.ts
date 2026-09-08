@@ -28,6 +28,7 @@ import {
 } from '../ui/helpers';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { onDisconnect } from '../ui/lifecycle';
+import { bindPagination, LIST_PAGE_SIZE, listPage, paginationMarkup } from '../ui/pagination';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { trackNoteNetworkOp } from './commits';
 import {
@@ -44,10 +45,12 @@ import {
 	draggingNoteFolderId,
 	noteContentLoaded,
 	noteExpandedFolders,
+	noteSidebarPages,
 	noteFolders,
 	noteScopesLoaded,
 	noteScopesLoading,
 	notesData,
+	notesSessionVersion,
 	notesLoadingMore,
 	noteSort,
 	noteSortValues,
@@ -104,6 +107,7 @@ interface ActiveNoteSearch {
 }
 
 let activeNoteSearch: ActiveNoteSearch | null = null;
+let pagedSelection: string | undefined;
 
 function searchableNotes(data: NotePage): Note[] {
 	const byId = new Map<string, Note>();
@@ -184,13 +188,20 @@ function bindNoteSearchSurface(
 	selectNote: (noteId: string) => void,
 ): void {
 	const input = surface.querySelector<HTMLInputElement>('[data-notes-search]');
+	let searchTimer = 0;
+	const flushSearch = () => {
+		window.clearTimeout(searchTimer);
+		searchTimer = 0;
+		if (surface.isConnected) syncNoteSearchUi(data);
+	};
 	input?.addEventListener('input', () => {
 		noteSearchQuery = input.value;
-		syncNoteSearchUi(data);
+		window.clearTimeout(searchTimer);
+		searchTimer = window.setTimeout(flushSearch, 150);
 	});
 	surface.querySelector('[data-notes-search-clear]')?.addEventListener('click', () => {
 		noteSearchQuery = '';
-		syncNoteSearchUi(data);
+		flushSearch();
 		input?.focus();
 	});
 	surface.querySelector('[data-notes-search-close]')?.addEventListener('click', () => close(true));
@@ -209,9 +220,11 @@ function bindNoteSearchSurface(
 			return;
 		}
 		if (event.target === input && event.key === 'ArrowDown') {
+			if (searchTimer) flushSearch();
 			event.preventDefault();
 			surface.querySelector<HTMLButtonElement>('[data-notes-search-result]')?.focus();
 		} else if (event.target === input && event.key === 'Enter') {
+			if (searchTimer) flushSearch();
 			const first = surface.querySelector<HTMLButtonElement>('[data-notes-search-result]');
 			if (first) {
 				event.preventDefault();
@@ -229,7 +242,13 @@ function bindNoteSearchSurface(
 			else results[(index + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length]?.focus();
 		}
 	});
-	requestAnimationFrame(() => input?.focus({ preventScroll: true }));
+	const focusFrame = requestAnimationFrame(() => {
+		if (surface.isConnected) input?.focus({ preventScroll: true });
+	});
+	onDisconnect(surface, () => {
+		window.clearTimeout(searchTimer);
+		cancelAnimationFrame(focusFrame);
+	});
 }
 
 function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
@@ -410,7 +429,10 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 		<div class="note-card-title"><span class="note-card-leading" aria-hidden="true"><i data-lucide="${note.pinned ? 'pin' : 'file'}"></i></span><span class="note-card-label">${html(note.title)}</span></div>
 	`,
 			className: 'note-card-open',
-			attributes: { 'data-note': note.id },
+			attributes: {
+				'data-note': note.id,
+				'aria-label': note.title || (locale === 'zh' ? '无标题便签' : 'Untitled note'),
+			},
 		},
 	)}
 	${actionMenuMarkup({ label: locale === 'zh' ? '更多操作' : 'More actions', items, className: 'note-card-actions' })}
@@ -422,6 +444,22 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 		`<i class="tree-caret-icon" data-lucide="${expanded ? 'chevron-down' : 'chevron-right'}" aria-hidden="true"></i>`;
 	const notesByFolder = groupNotesByFolder(data.items, noteFolders);
 	const notesFor = (folderId: string | null) => notesByFolder.get(folderId) ?? [];
+	const selectedFolder = selected?.folderId && notesByFolder.has(selected.folderId) ? selected.folderId : null;
+	const selectionKey = selected
+		? `${notesSessionVersion}:${selected.archived}:${selectedFolder}:${selected.id}:${noteSort}:${selected.pinned}`
+		: undefined;
+	if (selected && selectionKey !== pagedSelection) {
+		const scope = selected.archived ? 'archive' : (selectedFolder ?? 'root');
+		const items = selected.archived ? (archivedNotesData?.items ?? []) : notesFor(selectedFolder);
+		const index = items.findIndex((note) => note.id === selected.id);
+		if (index >= 0) noteSidebarPages.set(scope, Math.floor(index / LIST_PAGE_SIZE));
+	}
+	pagedSelection = selectionKey;
+	const pageFor = (scope: string, items: Note[]) => listPage(items.length, noteSidebarPages.get(scope));
+	const visibleNotes = (scope: string, items: Note[]) => {
+		const page = pageFor(scope, items);
+		return items.slice(page.start, page.end);
+	};
 	type NoteTreeNode = {
 		kind: 'folder' | 'note' | 'archive';
 		key: string;
@@ -443,7 +481,7 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 			children: [],
 			note,
 		}));
-	const rootNotes = notesFor(null);
+	const rootNotes = visibleNotes('root', notesFor(null));
 	// Pinned root notes stay above folders; unpinned root notes stay below folders.
 	const pinnedRootNotes = rootNotes.filter((note) => note.pinned);
 	const unpinnedRootNotes = rootNotes.filter((note) => !note.pinned);
@@ -458,7 +496,9 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 			expanded,
 			loading: expanded && noteScopesLoading.has(scope),
 			active: selectedNoteFolderId === node.folder.id,
-			children: [...node.children.map(folderNode), ...noteNodes(folderNotes)],
+			children: expanded
+				? [...node.children.map(folderNode), ...noteNodes(visibleNotes(node.folder.id, folderNotes))]
+				: [],
 		};
 	};
 	const folderTree = buildNoteFolderTree(noteFolders).map(folderNode);
@@ -470,7 +510,7 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 			expanded: archiveExpanded,
 			loading: false,
 			active: false,
-			children: archiveExpanded ? noteNodes(archivedNotesData?.items ?? []) : [],
+			children: archiveExpanded ? noteNodes(visibleNotes('archive', archivedNotesData?.items ?? [])) : [],
 		},
 	];
 	const renderFolderish = (nodes: NoteTreeNode[]) =>
@@ -516,6 +556,12 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 					: '';
 				const drop = node.kind === 'archive' ? 'archive' : node.key;
 				const draggable = folder ? ` draggable="true" data-note-folder-id="${html(node.key)}"` : '';
+				children += node.expanded
+					? paginationMarkup(
+							node.key,
+							pageFor(node.key, folder ? notesFor(node.key) : (archivedNotesData?.items ?? [])),
+						)
+					: '';
 				const row = controlButtonMarkup({
 					content: `${icon}<span>${html(node.name)}</span>`,
 					className: 'collection-tree-row',
@@ -542,7 +588,7 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 		label: locale === 'zh' ? '便签目录' : 'Note folders',
 		labelLeading: rootLoading ? treeLeadingMarkup('folder', false, true) : '',
 		tools,
-		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${archiveMarkup}`,
+		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${paginationMarkup('root', pageFor('root', notesFor(null)))}${archiveMarkup}`,
 		treeAttributes: { 'data-notes-tree': true },
 		footer: notesLoadingMore ? `<div class="notes-load-status" aria-live="polite">${loadingMarkup(true)}</div>` : '',
 	});
@@ -874,6 +920,10 @@ export function bindNotesNavigation(content: HTMLElement): void {
 }
 
 export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?: Note): void {
+	bindPagination(content, (scope, index) => {
+		noteSidebarPages.set(scope, index);
+		replaceNotesSidebar(data, selected?.id);
+	});
 	const noteFor = (noteId: string | undefined) =>
 		data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
 	const openNote = (noteId: string | undefined) => {

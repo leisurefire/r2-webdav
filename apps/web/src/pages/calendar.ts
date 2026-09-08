@@ -19,6 +19,7 @@ import {
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { setControlPressed, setSyncStatus } from '../ui/controls';
 import { onDisconnect } from '../ui/lifecycle';
+import { bindPagination, listPage, paginationMarkup } from '../ui/pagination';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { MAX_CALENDAR_SUMMARIES, normalizeCalendarEvents, normalizeCalendarSummaries } from '../calendarValidation';
@@ -47,6 +48,7 @@ export async function eventDialog(
 }
 
 type CalendarView = 'month' | 'week' | 'day' | 'agenda';
+let agendaPage = { start: 0, index: 0 };
 const storedView = tryGetLocalStorage('r2_calendar_view');
 let calendarView: CalendarView =
 	storedView === 'week' || storedView === 'day' || storedView === 'agenda' ? storedView : 'month';
@@ -94,6 +96,7 @@ const DEFAULT_ACTIVE_CALENDAR_SOURCES = 10;
 const MAX_CALENDAR_RANGES = 1_000;
 let calendarOwnerRoot: HTMLElement | null = null;
 registerSessionDataReset(() => {
+	agendaPage = { start: 0, index: 0 };
 	calendarRequest += 1;
 	calendarSummaryRequest = null;
 	calendarSummariesValidated = false;
@@ -616,15 +619,24 @@ function dayMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent
 }
 
 function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[]): string {
-	const groups = new Map<string, CalendarEvent[]>();
+	if (agendaPage.start !== start.getTime()) agendaPage = { start: start.getTime(), index: 0 };
+	const occurrences: { date: Date; event: CalendarEvent | null }[] = [];
 	for (let offset = 0; offset < 31; offset += 1) {
 		const date = addDays(start, offset);
-		const key = localDateKey(date);
-		const dayEvents = events.filter((event) => eventOccursOnDay(event, date));
-		if (dayEvents.length) groups.set(key, dayEvents);
+		const matches = events.filter((event) => eventOccursOnDay(event, date));
+		if (matches.length) occurrences.push(...matches.map((event) => ({ date, event })));
+		else if (showChinaHolidays && chinaCalendarDay(date)) occurrences.push({ date, event: null });
 	}
-	const days = Array.from({ length: 31 }, (_, offset) => addDays(start, offset)).filter(
-		(date) => groups.has(localDateKey(date)) || (showChinaHolidays && chinaCalendarDay(date)),
+	const page = listPage(occurrences.length, agendaPage.index);
+	agendaPage.index = page.index;
+	const groups = new Map<string, CalendarEvent[]>();
+	for (const { date, event } of occurrences.slice(page.start, page.end)) {
+		const key = localDateKey(date);
+		if (!groups.has(key)) groups.set(key, []);
+		if (event) groups.get(key)!.push(event);
+	}
+	const days = Array.from({ length: 31 }, (_, offset) => addDays(start, offset)).filter((date) =>
+		groups.has(localDateKey(date)),
 	);
 	if (days.length === 0)
 		return `<div class="calendar agenda-view"><div class="calendar-empty"><i data-lucide="calendar-check-2"></i><h3>${locale === 'zh' ? '接下来很从容' : 'Your schedule is clear'}</h3><p>${locale === 'zh' ? '未来 31 天没有日程。' : 'No events in the next 31 days.'}</p>${buttonMarkup({ label: locale === 'zh' ? '添加日程' : 'Add event', tone: 'primary', attributes: { 'data-day-create': localDateKey(start) } })}</div></div>`;
@@ -646,7 +658,7 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEv
 					'',
 				)}${controlButtonMarkup({ content: `${iconMarkup('plus')}${locale === 'zh' ? '添加' : 'Add'}`, className: 'agenda-add', attributes: { 'data-day-create': key } })}</div></section>`;
 		})
-		.join('')}</div></div>`;
+		.join('')}</div>${paginationMarkup('agenda', page)}</div>`;
 }
 
 async function openAndRefresh(calendar: CalendarSummary, existing?: CalendarEvent, defaultDate?: Date): Promise<void> {
@@ -672,12 +684,13 @@ function bindSurface(calendar: CalendarSummary): void {
 			void openAndRefresh(calendar, undefined, new Date(`${button.dataset.dayCreate}T09:00:00`));
 		}),
 	);
-	surface.querySelectorAll<HTMLElement>('[data-day]').forEach((cell) =>
+	const cells = [...surface.querySelectorAll<HTMLElement>('[data-day]')];
+	cells.forEach((cell) =>
 		cell.addEventListener('click', (event) => {
 			if ((event.target as HTMLElement).closest('button')) return;
 			calendarCursor = new Date(`${cell.dataset.day}T00:00:00`);
 			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
-			surface.querySelectorAll<HTMLElement>('[data-day]').forEach((day) => {
+			cells.forEach((day) => {
 				const selected = day === cell;
 				day.classList.toggle('selected', selected);
 				day.tabIndex = selected ? 0 : -1;
@@ -685,9 +698,8 @@ function bindSurface(calendar: CalendarSummary): void {
 			});
 		}),
 	);
-	surface.querySelectorAll<HTMLElement>('[data-day]').forEach((cell) =>
+	cells.forEach((cell) =>
 		cell.addEventListener('keydown', (event) => {
-			const cells = [...surface.querySelectorAll<HTMLElement>('[data-day]')];
 			const cellIndex = cells.indexOf(cell);
 			const current = new Date(`${cell.dataset.day}T00:00:00`);
 			const navigationTarget = calendarGridNavigationDate(current, event.key, Math.max(0, cellIndex % 7));
@@ -718,7 +730,7 @@ function bindSurface(calendar: CalendarSummary): void {
 			if (event.key === 'Enter') void openAndRefresh(calendar, undefined, new Date(`${cell.dataset.day}T09:00:00`));
 		}),
 	);
-	surface.querySelectorAll<HTMLElement>('[data-day]').forEach((cell) =>
+	cells.forEach((cell) =>
 		cell.addEventListener('dblclick', (event) => {
 			if ((event.target as HTMLElement).closest('button')) return;
 			void openAndRefresh(calendar, undefined, new Date(`${cell.dataset.day}T09:00:00`));
@@ -812,6 +824,11 @@ export function paintCalendarGrid(calendar: CalendarSummary, gridStart: Date): v
 		);
 	}
 	bindSurface(calendar);
+	bindPagination(surface, (_key, index) => {
+		agendaPage.index = index;
+		paintCalendarGrid(calendar, gridStart);
+		surface.scrollTo?.(0, 0);
+	});
 	if (scrollPosition) {
 		const nextScroll = surface.querySelector<HTMLElement>('#week-scroll');
 		if (nextScroll) {

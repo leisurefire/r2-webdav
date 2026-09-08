@@ -1,4 +1,12 @@
-import { isRecord, isUuid, mapConcurrent, type FileEntry, type FileListing } from '@r2-webdav/shared-types';
+import {
+	FILE_STORAGE_ROOT,
+	isRecord,
+	isUuid,
+	mapConcurrent,
+	validFilePathSegment,
+	type FileEntry,
+	type FileListing,
+} from '@r2-webdav/shared-types';
 import '../styles/files.css';
 import { api, ApiError } from '../api/client';
 import {
@@ -38,6 +46,7 @@ import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
+import { bindPagination, listPage, paginationMarkup } from '../ui/pagination';
 import {
 	fileSortValues,
 	fileViewPreferences,
@@ -76,7 +85,9 @@ export interface FileUploadProgress {
 }
 let activeUpload: FileUploadProgress | null = null;
 let fileSessionGeneration = 0;
+let filePage = { path: '', index: 0 };
 registerSessionDataReset(() => {
+	filePage = { path: '', index: 0 };
 	fileSessionGeneration += 1;
 	filesRenderRequest += 1;
 	directoryLoadCleanup?.();
@@ -257,32 +268,16 @@ function canonicalFilePath(path: string, allowRoot: boolean): boolean {
 		path !== path.trim() ||
 		path.startsWith('/') ||
 		path.endsWith('/') ||
-		filePathEncoder.encode(path ? `files/${path}` : 'files').byteLength > 1024
+		filePathEncoder.encode(path ? `${FILE_STORAGE_ROOT}/${path}` : FILE_STORAGE_ROOT).byteLength > 1024
 	)
 		return false;
 	if (!path) return true;
 	const parts = path.split('/');
-	return parts.every(
-		(part) =>
-			part.length > 0 &&
-			part.length <= 255 &&
-			filePathEncoder.encode(part).byteLength <= 255 &&
-			part !== '.' &&
-			part !== '..' &&
-			!/[\\\u0000-\u001f\u007f-\u009f]/.test(part),
-	);
+	return parts.every(validFilePathSegment);
 }
 
 export function validFileName(name: string): boolean {
-	return (
-		name.length > 0 &&
-		name !== '.' &&
-		name !== '..' &&
-		name.length <= 255 &&
-		!name.includes('/') &&
-		!/[\\\u0000-\u001f\u007f-\u009f]/.test(name) &&
-		filePathEncoder.encode(name).byteLength <= 255
-	);
+	return validFilePathSegment(name);
 }
 
 export function pdfPreviewMarkup(objectUrl: string, name: string): string {
@@ -668,12 +663,15 @@ function paintUploadStatus(): void {
 	if (status) status.innerHTML = uploadStatusMarkup();
 }
 
-export function paintFiles(listing: FileListing): void {
+export function paintFiles(listing: FileListing, preferences = fileViewPreferences()): void {
 	const sessionGeneration = fileSessionGeneration;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content || pageFromPath() !== 'files' || listing.path !== currentPath) return;
-	const preferences = fileViewPreferences();
+	if (filePage.path !== listing.path) filePage = { path: listing.path, index: 0 };
+	const page = listPage(listing.entries.length, filePage.index);
+	filePage.index = page.index;
 	const rows = sortedFileEntries(listing.entries, preferences.sort)
+		.slice(page.start, page.end)
 		.map((entry) => {
 			const items = [
 				entry.type === 'file'
@@ -715,6 +713,12 @@ export function paintFiles(listing: FileListing): void {
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
+	content.querySelector('.file-browser-body')?.insertAdjacentHTML('beforeend', paginationMarkup('files', page));
+	bindPagination(content, (_key, index) => {
+		filePage.index = index;
+		paintFiles(listing, preferences);
+		content.querySelector('.file-browser-body')?.scrollTo?.(0, 0);
+	});
 	content.querySelectorAll<HTMLButtonElement>('[data-file-view]').forEach((button) => {
 		button.addEventListener('click', () => {
 			preferences.view = button.dataset.fileView as FileView;
@@ -733,6 +737,13 @@ export function paintFiles(listing: FileListing): void {
 			if (!fileSortValues.includes(sort)) return;
 			preferences.sort = sort;
 			saveFileViewPreferences(preferences);
+			if (page.pages > 1) {
+				filePage.index = 0;
+				closeActionMenus();
+				paintFiles(listing, preferences);
+				content.querySelector<HTMLButtonElement>('.file-sort-menu [data-menu-toggle]')?.focus();
+				return;
+			}
 			const cards = new Map(
 				[...content.querySelectorAll<HTMLElement>('[data-open]')].map((item) => [
 					item.dataset.open,

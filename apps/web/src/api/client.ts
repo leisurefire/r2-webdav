@@ -1,3 +1,5 @@
+import { extractSseFrames, parseAiSseFrame } from './sse';
+export { extractSseFrames, sseFrameData } from './sse';
 import type {
 	ApiResponse,
 	BookmarkHub,
@@ -562,31 +564,6 @@ export async function readBoundedResponseBlob(
 export const MAX_AI_STREAM_BUFFER_CHARACTERS = 256 * 1024;
 export const MAX_AI_STREAM_OUTPUT_CHARACTERS = 2 * 1024 * 1024;
 
-export function extractSseFrames(buffer: string, flush = false): { frames: string[]; remainder: string } {
-	const frames: string[] = [];
-	const separator = /\r\n\r\n|\n\n|\r\r/g;
-	let start = 0;
-	for (let match = separator.exec(buffer); match; match = separator.exec(buffer)) {
-		frames.push(buffer.slice(start, match.index));
-		start = match.index + match[0].length;
-	}
-	let remainder = buffer.slice(start);
-	if (flush && remainder.trim()) {
-		frames.push(remainder);
-		remainder = '';
-	}
-	return { frames, remainder };
-}
-
-export function sseFrameData(frame: string): string | null {
-	const data: string[] = [];
-	for (const line of frame.split(/\r\n|\r|\n/)) {
-		if (line === 'data') data.push('');
-		else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
-	}
-	return data.length ? data.join('\n') : null;
-}
-
 function localResult<T>(operation: () => T | PromiseLike<T>): Promise<T> {
 	return Promise.resolve().then(operation);
 }
@@ -1141,18 +1118,10 @@ export const api = {
 					)
 						throw new ApiError('AI stream response frame is too large', 502);
 					for (const event of extracted.frames) {
-						const value = sseFrameData(event)?.trim();
-						if (!value) continue;
-						if (value === '[DONE]') return;
-						let payload: unknown;
-						try {
-							payload = JSON.parse(value);
-						} catch {
-							continue; // Ignore keep-alive or malformed provider frames.
-						}
-						const choice = isRecord(payload) && Array.isArray(payload.choices) ? payload.choices[0] : null;
-						const token = isRecord(choice) && isRecord(choice.delta) ? choice.delta.content : null;
-						if (typeof token !== 'string' || !token) continue;
+						const frame = parseAiSseFrame(event);
+						if (frame.kind === 'done') return;
+						if (frame.kind !== 'token') continue;
+						const { token } = frame;
 						outputCharacters += token.length;
 						if (outputCharacters > MAX_AI_STREAM_OUTPUT_CHARACTERS)
 							throw new ApiError('AI stream response is too large', 502);

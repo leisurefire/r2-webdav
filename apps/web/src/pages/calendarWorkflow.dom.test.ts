@@ -4,7 +4,14 @@ import type { CalendarEvent } from '@r2-webdav/shared-types';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
 import { eventDialog } from './calendarEventDialog';
-import { calendarCache, calendarCursor, eventCacheKey, mergeLoadedRange, renderCalendar } from './calendar';
+import {
+	calendarCache,
+	calendarCursor,
+	eventCacheKey,
+	invalidateCalendarCache,
+	mergeLoadedRange,
+	renderCalendar,
+} from './calendar';
 
 const calendar = { id: 'default', displayName: 'Calendar', color: '#0f6fec', ctag: '1' };
 
@@ -28,11 +35,46 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	invalidateCalendarCache();
 	document.body.replaceChildren();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
 	Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
+
+it('pages a dense agenda without dropping repeated daily occurrences', async () => {
+	history.replaceState({}, '', '/calendar');
+	document.body.innerHTML = '<div id="page-content"></div>';
+	calendarCursor.setFullYear(2027, 8, 1);
+	calendarCache.calendars = [calendar];
+	calendarCache.events.clear();
+	vi.spyOn(api, 'calendars').mockResolvedValue([calendar]);
+	const events = Array.from(
+		{ length: 205 },
+		(_, index): CalendarEvent => ({
+			uid: `dense-${index}`,
+			title: `Dense ${index}`,
+			calendarId: calendar.id,
+			start: new Date(2027, 8, 1, 9).toISOString(),
+			end: new Date(2027, 8, 1, 10).toISOString(),
+			allDay: false,
+		}),
+	);
+	vi.spyOn(api, 'events').mockResolvedValue(events);
+	// Use an existing view host so the test can mount the shell with its normal controls.
+	document.querySelector('#page-content')!.innerHTML = '<main id="calendar-view"></main>';
+	await renderCalendar(true);
+	document.querySelector<HTMLButtonElement>('[data-calendar-view="agenda"]')!.click();
+	await vi.waitFor(() => expect(document.querySelectorAll('.agenda-event')).toHaveLength(100));
+	const seen = new Set<string>();
+	for (let page = 0; page < 3; page += 1) {
+		document.querySelectorAll<HTMLElement>('.agenda-event').forEach((entry) => seen.add(entry.dataset.event!));
+		if (page < 2)
+			document.querySelector<HTMLButtonElement>(`[data-page-key="agenda"][data-page-index="${page + 1}"]`)!.click();
+	}
+	expect(seen.size).toBe(205);
+	expect(document.querySelectorAll('.agenda-event')).toHaveLength(5);
 });
 
 it('preserves yearly recurrence when editing an ordinary recurring event', async () => {

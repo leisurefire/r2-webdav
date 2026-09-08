@@ -57,11 +57,13 @@ describe('adaptive note search', () => {
 		document.querySelector<HTMLElement>('[data-notes-search-close]')?.click();
 		document.body.replaceChildren();
 		vi.unstubAllGlobals();
+		vi.useRealTimers();
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
 	});
 
 	it('opens an anchored dropdown and filters results on desktop', () => {
+		vi.useFakeTimers();
 		installViewport(false);
 		const trigger = renderSidebar();
 
@@ -73,9 +75,30 @@ describe('adaptive note search', () => {
 		const input = dropdown!.querySelector<HTMLInputElement>('[data-notes-search]')!;
 		input.value = 'alpha';
 		input.dispatchEvent(new Event('input', { bubbles: true }));
+		expect(dropdown!.querySelectorAll('[data-notes-search-result]')).toHaveLength(0);
+		vi.advanceTimersByTime(150);
 		expect(dropdown!.querySelectorAll('[data-notes-search-result]')).toHaveLength(1);
 		expect(dropdown!.textContent).toContain('Alpha plan');
 		expect(dropdown!.textContent).not.toContain('Beta list');
+	});
+
+	it('flushes the latest query before Enter and cancels work when search is removed', async () => {
+		vi.useFakeTimers();
+		installViewport(false);
+		const trigger = renderSidebar();
+		trigger.click();
+		const input = document.querySelector<HTMLInputElement>('[data-notes-search]')!;
+		input.value = 'beta';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+		expect(document.activeElement?.textContent).toContain('Beta list');
+		input.value = 'alpha';
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+		document.querySelector<HTMLElement>('[data-notes-search-close]')!.click();
+		await Promise.resolve();
+		vi.advanceTimersByTime(200);
+		expect(document.querySelector('[data-notes-search-result]')).toBeNull();
+		expect(document.activeElement).toBe(trigger);
 	});
 
 	it('opens a modal popup on mobile', () => {

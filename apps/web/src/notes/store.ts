@@ -61,6 +61,7 @@ export function setSelectedNoteFolderId(next: string | null | undefined): void {
 }
 /** Obsidian-style folder expand state; folders start collapsed and only open on user click. */
 export const noteExpandedFolders = new Set<string>();
+export const noteSidebarPages = new Map<string, number>();
 /** Folder scopes whose note index pages are fully loaded ('root' | folder id | 'archive'). */
 export const noteScopesLoaded = new Set<string>();
 /** Folder scopes currently fetching note indexes. */
@@ -103,6 +104,7 @@ export function resetNotesStore(): void {
 	noteFoldersLoaded = false;
 	selectedNoteFolderId = undefined;
 	noteExpandedFolders.clear();
+	noteSidebarPages.clear();
 	noteScopesLoaded.clear();
 	noteScopesLoading.clear();
 	noteScopeRequests.clear();

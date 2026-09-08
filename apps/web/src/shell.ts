@@ -206,11 +206,19 @@ function showNextToast(): void {
 	node.setAttribute('role', 'status');
 	node.setAttribute('aria-live', 'polite');
 	document.body.append(node);
-	window.setTimeout(() => {
+	let finished = false;
+	let unregisterDisconnect = () => {};
+	const finish = () => {
+		if (finished) return;
+		finished = true;
+		window.clearTimeout(timer);
+		unregisterDisconnect();
 		node.remove();
 		toastVisible = false;
 		showNextToast();
-	}, 3200);
+	};
+	const timer = window.setTimeout(finish, 3200);
+	unregisterDisconnect = onDisconnect(node, finish);
 }
 
 export function toast(message: string): void {
@@ -294,26 +302,34 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		</aside>
 		<main class="workspace" id="main-content" tabindex="-1" aria-labelledby="page-heading"><h1 class="visually-hidden" id="page-heading">${pageLabel}</h1><div class="content" id="page-content">${content}</div></main>
 	</div>`;
+	const cachedElements = {
+		settingsOpen: document.querySelector('[data-settings-open]'),
+		shortcutsOpen: document.querySelector('[data-shortcuts-open]'),
+		aboutOpen: document.querySelector('[data-about-open]'),
+		accountPopover: document.querySelector<HTMLElement>('#account-popover'),
+		brandAccountToggle: document.querySelector<HTMLButtonElement>('#brand-menu-toggle'),
+		mobileAccountToggle: document.querySelector<HTMLButtonElement>('#mobile-account-toggle'),
+		accountWrap: document.querySelector<HTMLElement>('.brand-menu-wrap'),
+		accountLogout: document.querySelector('#account-logout'),
+		sidebarToggle: document.querySelector<HTMLButtonElement>('#sidebar-toggle'),
+		appShell: document.querySelector<HTMLElement>('.app-shell'),
+	};
+
 	document
 		.querySelectorAll<HTMLElement>('[data-route]')
 		.forEach((item) => item.addEventListener('click', () => navigate(item.dataset.route!)));
-	document.querySelector('[data-settings-open]')?.addEventListener('click', () => {
+	cachedElements.settingsOpen?.addEventListener('click', () => {
 		document.dispatchEvent(new CustomEvent('truespace:open-settings'));
 	});
-	document.querySelector('[data-shortcuts-open]')?.addEventListener('click', () => {
+	cachedElements.shortcutsOpen?.addEventListener('click', () => {
 		document.dispatchEvent(new CustomEvent('truespace:open-shortcuts'));
 	});
-	document.querySelector('[data-about-open]')?.addEventListener('click', () => {
+	cachedElements.aboutOpen?.addEventListener('click', () => {
 		location.assign('/about/');
 	});
-	const accountPopover = document.querySelector<HTMLElement>('#account-popover');
-	const brandAccountToggle = document.querySelector<HTMLButtonElement>('#brand-menu-toggle');
-	const mobileAccountToggle = document.querySelector<HTMLButtonElement>('#mobile-account-toggle');
+	const { accountPopover, brandAccountToggle, mobileAccountToggle, accountWrap } = cachedElements;
 	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY);
-	const accountToggles = [
-		...document.querySelectorAll<HTMLButtonElement>('#brand-menu-toggle, #mobile-account-toggle'),
-	];
-	const accountWrap = document.querySelector<HTMLElement>('.brand-menu-wrap');
+	const accountToggles = [brandAccountToggle, mobileAccountToggle].filter((item) => item !== null);
 	const accountItems = () =>
 		[...(accountPopover?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].filter(
 			(item) => !item.disabled,
@@ -340,9 +356,9 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	};
 	syncBrandAccountToggle();
 	mobileViewport.addEventListener?.('change', closeAccountMenuForViewport);
-	const shellRoot = document.querySelector<HTMLElement>('.app-shell');
-	if (shellRoot)
-		onDisconnect(shellRoot, () => {
+	const { appShell, accountLogout, sidebarToggle } = cachedElements;
+	if (appShell)
+		onDisconnect(appShell, () => {
 			closeAccountMenu();
 			mobileViewport.removeEventListener?.('change', closeAccountMenuForViewport);
 		});
@@ -387,12 +403,11 @@ export function shell(page: Page, content = loadingMarkup()): void {
 					: (Math.max(0, current) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
 		items[index].focus();
 	});
-	document.querySelector('#account-logout')?.addEventListener('click', () => void confirmLogout());
-	document.querySelector('#sidebar-toggle')?.addEventListener('click', () => {
+	accountLogout?.addEventListener('click', () => void confirmLogout());
+	sidebarToggle?.addEventListener('click', () => {
 		sidebarCollapsed = !sidebarCollapsed;
 		trySetLocalStorage('r2_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
-		document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
-		const toggle = document.querySelector<HTMLButtonElement>('#sidebar-toggle');
+		appShell?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
 		const label = sidebarCollapsed
 			? locale === 'zh'
 				? '展开侧栏'
@@ -400,10 +415,10 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			: locale === 'zh'
 				? '折叠侧栏'
 				: 'Collapse sidebar';
-		if (toggle) {
-			toggle.title = label;
-			toggle.setAttribute('aria-label', label);
-			toggle.innerHTML = iconMarkup(sidebarCollapsed ? 'panel-left-open' : 'panel-left-close');
+		if (sidebarToggle) {
+			sidebarToggle.title = label;
+			sidebarToggle.setAttribute('aria-label', label);
+			sidebarToggle.innerHTML = iconMarkup(sidebarCollapsed ? 'panel-left-open' : 'panel-left-close');
 			refreshIcons();
 		}
 	});

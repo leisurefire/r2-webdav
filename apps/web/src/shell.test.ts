@@ -7,6 +7,22 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.resetModules();
 	document.body.replaceChildren();
+	vi.useRealTimers();
+});
+
+it('cancels a detached toast timer and advances its queue only once', async () => {
+	vi.useFakeTimers();
+	const { toast } = await import('./shell');
+	toast('First');
+	vi.advanceTimersByTime(1000);
+	toast('Second');
+	document.querySelector('.toast')!.remove();
+	await Promise.resolve();
+	expect(document.querySelector('.toast')?.textContent).toBe('Second');
+	vi.advanceTimersByTime(2200);
+	expect(document.querySelector('.toast')?.textContent).toBe('Second');
+	vi.advanceTimersByTime(1000);
+	expect(document.querySelector('.toast')).toBeNull();
 });
 
 it('removes account-menu document listeners when the shell is replaced', async () => {
