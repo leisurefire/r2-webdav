@@ -39,6 +39,48 @@ export function isSessionToken(value: unknown): value is string {
 	);
 }
 
+/** An explicit Bearer credential takes precedence, including when it is malformed. */
+export function getRequestToken(request: Request): string | null {
+	const authorization = request.headers.get('Authorization');
+	if (authorization?.startsWith('Bearer ')) {
+		const token = authorization.slice(7);
+		return isSessionToken(token) ? token : null;
+	}
+	const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
+	if (!cookie) return null;
+	try {
+		const token = decodeURIComponent(cookie[1]);
+		return isSessionToken(token) ? token : null;
+	} catch {
+		return null;
+	}
+}
+
+export function requestOriginAllowed(request: Request, allowedOrigins?: ReadonlySet<string>): boolean {
+	const origin = request.headers.get('Origin');
+	if (!origin || origin === 'null') return false;
+	// Exact serialized origins also reject userinfo, paths, suffixes and multiple values.
+	try {
+		if (new URL(origin).origin !== origin) return false;
+		return origin === new URL(request.url).origin || (allowedOrigins?.has(origin) ?? false);
+	} catch {
+		return false;
+	}
+}
+
+/** The same cookie boundary applies to JSON, WebDAV, CalDAV and Pages mutations. */
+export function cookieMutationAllowed(request: Request, allowedOrigins?: ReadonlySet<string>): boolean {
+	if (['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT'].includes(request.method)) return true;
+	if (request.headers.get('Authorization')?.startsWith('Bearer ')) return true;
+	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
+	return requestOriginAllowed(request, allowedOrigins);
+}
+
+export async function sessionTokenHash(token: string): Promise<string> {
+	const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+	return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

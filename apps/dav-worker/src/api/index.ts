@@ -14,7 +14,6 @@ import type { Env } from '../env';
 import {
 	createSession,
 	clearLoginFailures,
-	DatabaseSetupError,
 	loginRetryAfter,
 	listSessions,
 	revokeRequestSession,
@@ -24,6 +23,7 @@ import {
 	type SessionContext,
 	verifyCredentials,
 } from '../auth';
+import { DatabaseSetupError } from '../shared/database';
 import { handleWebDav } from '../webdav';
 import {
 	calendarEventMetadata,

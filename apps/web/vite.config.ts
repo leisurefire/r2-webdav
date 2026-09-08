@@ -5,7 +5,9 @@ export default defineConfig({
 		proxy: {
 			'/api/v1': {
 				target: 'http://localhost:8787',
-				changeOrigin: true,
+				// Preserve the browser-facing Host so Worker origin checks also
+				// protect same-origin requests routed through the local proxy.
+				changeOrigin: false,
 			},
 		},
 	},

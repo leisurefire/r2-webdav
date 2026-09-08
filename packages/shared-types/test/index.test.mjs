@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	cookieMutationAllowed,
+	getRequestToken,
+	requestOriginAllowed,
 	isSessionToken,
 	isUuid,
 	mapConcurrent,
@@ -8,6 +11,65 @@ import {
 	readJsonBody,
 	readTextBody,
 } from '../src/index.ts';
+
+describe('shared authentication boundary', () => {
+	const token = `123e4567-e89b-42d3-a456-426614174000.${'a'.repeat(43)}`;
+	const request = (method, headers) => new Request('https://dav.example.test/resource', { method, headers });
+	it('never falls back to cookies after an explicit malformed Bearer credential', () => {
+		assert.equal(getRequestToken(request('GET', { Cookie: `r2_session=${token}` })), token);
+		assert.equal(
+			getRequestToken(request('GET', { Cookie: `r2_session=${token}`, Authorization: 'Bearer invalid' })),
+			null,
+		);
+		assert.equal(getRequestToken(request('GET', { Cookie: 'r2_session=%E0%A4%A' })), null);
+	});
+	it('requires an exact trusted origin for cookie writes across JSON and DAV methods', () => {
+		const allowed = new Set(['https://app.example.test']);
+		for (const method of [
+			'POST',
+			'PUT',
+			'PATCH',
+			'DELETE',
+			'MKCOL',
+			'MKCALENDAR',
+			'COPY',
+			'MOVE',
+			'LOCK',
+			'UNLOCK',
+			'PROPPATCH',
+		]) {
+			for (const Origin of [
+				undefined,
+				'null',
+				'https://evil.example.test',
+				'https://app.example.test.evil.test',
+				'https://app.example.test/path',
+			]) {
+				assert.equal(
+					cookieMutationAllowed(
+						request(method, { Cookie: `r2_session=${token}`, ...(Origin ? { Origin } : {}) }),
+						allowed,
+					),
+					false,
+				);
+			}
+			for (const Origin of ['https://dav.example.test', 'https://app.example.test']) {
+				assert.equal(cookieMutationAllowed(request(method, { Cookie: `r2_session=${token}`, Origin }), allowed), true);
+			}
+		}
+	});
+	it('preserves native DAV, read-only discovery and explicit Bearer access', () => {
+		assert.equal(cookieMutationAllowed(request('PUT', { Authorization: 'Basic credentials' })), true);
+		assert.equal(
+			cookieMutationAllowed(request('PUT', { Cookie: `r2_session=${token}`, Authorization: `Bearer ${token}` })),
+			true,
+		);
+		for (const method of ['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT']) {
+			assert.equal(cookieMutationAllowed(request(method, { Cookie: `r2_session=${token}` })), true);
+		}
+		assert.equal(requestOriginAllowed(request('POST', { Origin: 'https://user@dav.example.test' })), false);
+	});
+});
 
 function bodySource(chunks, headers = new Headers(), hooks = {}) {
 	const body = new ReadableStream({

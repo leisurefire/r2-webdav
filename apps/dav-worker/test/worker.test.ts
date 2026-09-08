@@ -279,6 +279,70 @@ describe('authentication and file API', () => {
 		);
 	});
 
+	it('rejects cross-origin login before creating a session', async () => {
+		const cases: Array<Record<string, string>> = [
+			{ Origin: 'https://evil.example' },
+			{ Origin: 'null' },
+			{ 'Sec-Fetch-Site': 'cross-site' },
+		];
+		for (const headers of cases) {
+			const response = await worker.fetch(
+				new Request('https://dav.example.com/api/v1/auth/login', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', ...headers },
+					body: JSON.stringify({ username: env.USERNAME, password: env.PASSWORD }),
+				}),
+				env,
+			);
+			expect(response.status).toBe(403);
+			expect(response.headers.get('Set-Cookie')).toBeNull();
+		}
+	});
+
+	it('protects DAV cookie writes while allowing trusted origins and native Basic clients', async () => {
+		const session = await createSession(new Request('https://dav.example.com'), env);
+		const cookie = `r2_session=${session.token}`;
+		await env.bucket.put('fs/default/csrf.txt', 'original');
+		for (const method of ['PUT', 'DELETE', 'MOVE', 'PROPPATCH']) {
+			const response = await worker.fetch(
+				new Request('https://dav.example.com/csrf.txt', {
+					method,
+					headers: { Cookie: cookie, Origin: 'https://evil.example', Destination: 'https://dav.example.com/moved.txt' },
+				}),
+				env,
+			);
+			expect(response.status).toBe(403);
+		}
+		const calendar = await worker.fetch(
+			new Request('https://dav.example.com/caldav/default/calendars/default/event.ics', {
+				method: 'PUT',
+				headers: { Cookie: cookie, Origin: 'https://evil.example' },
+				body: 'invalid calendar',
+			}),
+			env,
+		);
+		expect(calendar.status).toBe(403);
+		expect(await (await env.bucket.get('fs/default/csrf.txt'))!.text()).toBe('original');
+		const trusted = await worker.fetch(
+			new Request('https://dav.example.com/trusted.txt', {
+				method: 'PUT',
+				headers: { Cookie: cookie, Origin: 'https://app.example.test' },
+				body: 'trusted',
+			}),
+			{ ...env, CORS_ORIGIN: 'https://app.example.test' },
+		);
+		expect(trusted.status).toBe(201);
+		const native = await worker.fetch(
+			new Request('https://dav.example.com/native.txt', {
+				method: 'PUT',
+				headers: { Authorization: basic },
+				body: 'native',
+			}),
+			env,
+		);
+		expect(native.status).toBe(201);
+	});
+
 	it('canonicalizes safe CORS origins and ignores unsafe deployment values', async () => {
 		const customEnv: Env = {
 			bucket: env.bucket,

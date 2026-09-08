@@ -1,3 +1,4 @@
+import { cookieMutationAllowed, requestOriginAllowed } from '@r2-webdav/shared-types';
 import type { Env } from './env';
 import { handleApi } from './api';
 import { authorizeDav, authorizeSession, sessionCookie, type SessionContext } from './auth';
@@ -71,9 +72,8 @@ function requestOrigin(request: Request): string | null {
 
 function applyCors(request: Request, response: Response, env: Env): Response {
 	const headers = new Headers(response.headers);
-	const rawOrigin = request.headers.get('Origin');
 	const origin = requestOrigin(request);
-	if (rawOrigin) headers.append('Vary', 'Origin');
+	headers.append('Vary', 'Origin');
 	if (origin && configuredCorsOrigins(env).has(origin)) {
 		headers.set('Access-Control-Allow-Origin', origin);
 		headers.set('Access-Control-Allow-Credentials', 'true');
@@ -94,19 +94,6 @@ function applyCors(request: Request, response: Response, env: Env): Response {
 	headers.set('X-Frame-Options', 'DENY');
 	headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 	return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-}
-
-function isCookieMutationAllowed(request: Request, env: Env): boolean {
-	if (
-		['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
-		request.headers.get('Authorization')?.startsWith('Bearer ')
-	)
-		return true;
-	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
-	const origin = requestOrigin(request);
-	if (!origin) return false;
-	const allowed = new Set([new URL(request.url).origin, ...configuredCorsOrigins(env)]);
-	return allowed.has(origin);
 }
 
 function unauthorized(api: boolean, retryAfter = 0): Response {
@@ -156,11 +143,20 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 		return applyCors(request, await handleWebDav(request, env.bucket, env.NOTES_DB), env);
 	}
 
+	const origins = configuredCorsOrigins(env);
+	const invalidLoginOrigin =
+		isLogin &&
+		request.method === 'POST' &&
+		(request.headers.has('Origin') ? !requestOriginAllowed(request, origins) : request.headers.has('Sec-Fetch-Site'));
+	if (invalidLoginOrigin || !cookieMutationAllowed(request, origins)) {
+		await cancelBody(request.body);
+		const response = isApi
+			? jsonError('FORBIDDEN', 'Request origin is not allowed', 403)
+			: new Response('Request origin is not allowed', { status: 403 });
+		return applyCors(request, response, env);
+	}
+
 	if (isApi) {
-		if (!isCookieMutationAllowed(request, env)) {
-			await cancelBody(request.body);
-			return applyCors(request, jsonError('FORBIDDEN', 'Request origin is not allowed', 403), env);
-		}
 		let session: SessionContext | null = null;
 		if (!isLogin && !isHealth) {
 			try {
