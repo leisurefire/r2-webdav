@@ -90,13 +90,17 @@ if (storedNoteOutbox && storedNoteOutbox !== '[]' && restoredNoteOutbox.length =
 }
 
 let outboxPersistTimer = 0;
+let outboxMaxWaitTimer = 0;
 export function persistNoteOutbox(immediate = false): void {
 	if (outboxPersistTimer) {
 		window.clearTimeout(outboxPersistTimer);
 		outboxPersistTimer = 0;
 	}
 	const write = () => {
+		window.clearTimeout(outboxPersistTimer);
+		window.clearTimeout(outboxMaxWaitTimer);
 		outboxPersistTimer = 0;
+		outboxMaxWaitTimer = 0;
 		if (noteOutbox.size) {
 			const values = newestMutationsWithinBudget(noteOutbox.values());
 			if (values.length < noteOutbox.size)
@@ -131,10 +135,16 @@ export function persistNoteOutbox(immediate = false): void {
 	};
 	if (immediate) write();
 	// Debounce the hot path (typing); transitions that add/remove entries flush immediately.
-	else outboxPersistTimer = window.setTimeout(write, 1_000);
+	else {
+		outboxPersistTimer = window.setTimeout(write, 1_000);
+		// Continuous typing must also reach disk when network saves are failing.
+		if (!outboxMaxWaitTimer) outboxMaxWaitTimer = window.setTimeout(write, 5_000);
+	}
 }
 
 export function discardNoteOutbox(): void {
+	window.clearTimeout(outboxMaxWaitTimer);
+	outboxMaxWaitTimer = 0;
 	if (outboxPersistTimer) {
 		window.clearTimeout(outboxPersistTimer);
 		outboxPersistTimer = 0;

@@ -879,9 +879,12 @@ dialog::backdrop {
 }
 
 .sync-status.syncing .status-dot,
-.note-save-status[data-state='pending'],
 .note-save-status[data-state='syncing'] {
 	background: var(--accent);
+}
+
+.note-save-status[data-state='pending'] {
+	background: var(--quiet);
 }
 
 .sync-status[data-state='success'] .status-dot {

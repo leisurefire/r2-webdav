@@ -720,11 +720,12 @@ export function bindNoteEditor(
 			event.altKey ||
 			event.shiftKey ||
 			(!event.ctrlKey && !event.metaKey) ||
-			event.key.toLocaleLowerCase() !== 'f'
+			!['f', 's'].includes(event.key.toLocaleLowerCase())
 		)
 			return;
 		event.preventDefault();
-		requestContentSearch();
+		if (event.key.toLocaleLowerCase() === 's') void flushNoteCommit(selected.id);
+		else requestContentSearch();
 	});
 	const pendingState = noteCommitStates.get(selected.id);
 	if (pendingState) paintNoteSaveStatus(selected.id, pendingState.status);
@@ -742,6 +743,7 @@ export function bindNoteEditor(
 		resizeTitle();
 		heading.classList.remove('is-editing');
 		fitTitleDisplay();
+		void flushNoteCommit(selected.id);
 	});
 	titleDisplay.addEventListener('click', openTitleEditor);
 	title.addEventListener('keydown', (event) => {
@@ -824,6 +826,7 @@ export function bindNoteEditor(
 				}
 				let destroyAi: (() => void) | undefined;
 				onDisconnect(source, () => {
+					void flushNoteCommit(selected.id);
 					destroyAi?.();
 					outlineController?.destroy();
 					titleResizeObserver.disconnect();

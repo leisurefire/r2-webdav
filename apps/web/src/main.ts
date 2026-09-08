@@ -8,14 +8,10 @@ import { hasSession, listenForSessionLifecycle } from './api/client';
 import { pageFromPath, registerBeforeLogout, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
 import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
-import {
-	flushAllNoteCommits,
-	hasUnsyncedNoteChanges,
-	prepareNotesForSessionEnd,
-	resumeNotesForSession,
-} from './notes/commits';
+import { flushAllNoteCommits, prepareNotesForSessionEnd, resumeNotesForSession } from './notes/commits';
 import { clearAccountLocalData } from './utils/storage';
 import { installSessionEndHandling } from './sessionLifecycle';
+import { installNoteSaveLifecycle } from './notes/lifecycle';
 import {
 	flushMobileNote,
 	mobileNoteDialogOpen,
@@ -122,15 +118,5 @@ window.addEventListener('popstate', () => {
 	}
 	void render();
 });
-document.addEventListener('visibilitychange', () => {
-	if (document.visibilityState === 'hidden') void flushAllNoteCommits();
-});
-window.addEventListener('pagehide', () => void flushAllNoteCommits());
-window.addEventListener('beforeunload', (event) => {
-	if (!hasUnsyncedNoteChanges()) return;
-	// Nudge the browser to confirm leaving while creates/edits/deletes are still syncing.
-	void flushAllNoteCommits();
-	event.preventDefault();
-	event.returnValue = '';
-});
+installNoteSaveLifecycle();
 void render();

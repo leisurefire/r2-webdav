@@ -65,15 +65,18 @@ export function restoreNoteOutbox(data: NotePage): void {
 	for (const mutation of noteOutbox.values()) {
 		const note = notesById.get(mutation.id);
 		if (!note) continue;
-		Object.assign(note, mutation.changes, { updatedAt: mutation.updatedAt });
 		const state = noteCommitState(data, note, mutation.expectedUpdatedAt);
 		const alreadyQueued = Boolean(state.pending || state.inflight || state.active);
-		state.pending = { ...(state.pending ?? {}), ...mutation.changes };
+		Object.assign(note, mutation.changes, state.inflight ?? {}, state.pending ?? {}, { updatedAt: mutation.updatedAt });
+		// The outbox includes the in-flight patch for recovery. Re-queueing it
+		// during an index refresh would send the same edit a second time.
+		if (alreadyQueued) continue;
+		state.pending = { ...mutation.changes };
 		state.attempts = mutation.attempts;
-		state.status = 'pending';
 		state.blocked = !Number.isFinite(mutation.nextAttemptAt);
 		state.conflicted = state.blocked;
-		if (!alreadyQueued && !state.blocked) scheduleNoteCommit(state, Math.max(0, mutation.nextAttemptAt - Date.now()));
+		state.status = state.blocked ? 'failed' : 'pending';
+		if (!state.blocked) scheduleNoteCommit(state, Math.max(0, mutation.nextAttemptAt - Date.now()));
 	}
 }
 
@@ -183,7 +186,8 @@ export function hasUnsyncedNoteChanges(): boolean {
 
 export function scheduleNoteCommit(state: NoteCommitState, delay = NOTE_AUTOSAVE_IDLE_DELAY): void {
 	window.clearTimeout(state.idleTimer);
-	if (noteSessionEnding || state.paused || !state.pending) return;
+	state.idleTimer = 0;
+	if (noteSessionEnding || state.paused || state.blocked || !state.pending) return;
 	state.idleTimer = window.setTimeout(() => void savePendingNote(state), delay);
 	if (!state.intervalTimer && delay === NOTE_AUTOSAVE_IDLE_DELAY) {
 		state.intervalTimer = window.setTimeout(() => {
@@ -198,7 +202,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 	window.clearTimeout(state.intervalTimer);
 	state.idleTimer = 0;
 	state.intervalTimer = 0;
-	if (noteSessionEnding) return false;
+	if (noteSessionEnding || state.paused || noteCommitStates.get(state.note.id) !== state) return false;
 	if (state.active) return state.active;
 	if (state.blocked) return false;
 	if (!state.pending) return true;
@@ -211,7 +215,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 		stored.changes = { ...changes };
 		stored.attempts = state.attempts;
 		stored.nextAttemptAt = Date.now();
-		persistNoteOutbox();
+		persistNoteOutbox(true);
 	}
 	state.status = 'syncing';
 	paintNoteSaveStatus(state.note.id, state.status);
@@ -232,12 +236,14 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			sortNotes(state.data.items);
 			persistNotePages(true);
 			state.failureReported = false;
+			state.attempts = 0;
 			if (state.pending) {
 				const pending = noteOutbox.get(state.note.id);
 				if (pending) {
 					pending.changes = { ...state.pending };
 					pending.expectedUpdatedAt = state.expectedUpdatedAt;
 					pending.updatedAt = state.note.updatedAt;
+					pending.attempts = 0;
 					pending.nextAttemptAt = Date.now() + NOTE_AUTOSAVE_IDLE_DELAY;
 				}
 			} else {
@@ -349,6 +355,8 @@ export async function pauseNoteCommitForDelete(note: Note): Promise<PausedNoteCo
 	state.paused = true;
 	window.clearTimeout(state.idleTimer);
 	window.clearTimeout(state.intervalTimer);
+	state.idleTimer = 0;
+	state.intervalTimer = 0;
 	while (state.active) await state.active;
 	return { expectedUpdatedAt: state.expectedUpdatedAt, state };
 }
@@ -373,11 +381,15 @@ export function resumePausedNoteCommit(handle: PausedNoteCommit): void {
 export async function flushNoteCommit(noteId: string): Promise<void> {
 	const state = noteCommitStates.get(noteId);
 	if (!state) return;
+	persistNoteOutbox(true);
 	window.clearTimeout(state.idleTimer);
 	window.clearTimeout(state.intervalTimer);
+	state.idleTimer = 0;
+	state.intervalTimer = 0;
 	while (state.active || state.pending) {
+		if (noteSessionEnding || state.paused || noteCommitStates.get(noteId) !== state) break;
 		if (state.active) {
-			await state.active;
+			if (!(await state.active)) break;
 			continue;
 		}
 		if (state.blocked) break;
@@ -387,6 +399,10 @@ export async function flushNoteCommit(noteId: string): Promise<void> {
 
 export async function flushAllNoteCommits(): Promise<void> {
 	if (noteSessionEnding) return;
+	// Unload/background handlers cannot wait for asynchronous network requests.
+	// Persist the full recovery snapshot before yielding, including blocked edits.
+	persistNoteOutbox(true);
+	persistNotePages(true);
 	await mapConcurrent([...noteCommitStates.keys()], 4, async (noteId) => {
 		if (!noteSessionEnding) await flushNoteCommit(noteId);
 	});

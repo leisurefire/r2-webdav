@@ -8,7 +8,7 @@
 }
 
 .note-save-status[data-state='pending'] {
-	background: var(--accent);
+	background: var(--quiet);
 }
 
 .note-save-status[data-state='syncing'] {
