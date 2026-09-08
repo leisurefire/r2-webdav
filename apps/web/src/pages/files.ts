@@ -3,6 +3,7 @@ import '../styles/files.css';
 import { api, ApiError } from '../api/client';
 import {
 	confirmAction,
+	closeActionMenus,
 	errorMessage,
 	html,
 	loadingMarkup,
@@ -37,6 +38,15 @@ import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
+import {
+	fileSortValues,
+	fileViewPreferences,
+	fileViewToolsMarkup,
+	saveFileViewPreferences,
+	sortedFileEntries,
+	type FileSort,
+	type FileView,
+} from './fileView';
 
 export { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 
@@ -662,7 +672,8 @@ export function paintFiles(listing: FileListing): void {
 	const sessionGeneration = fileSessionGeneration;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content || pageFromPath() !== 'files' || listing.path !== currentPath) return;
-	const rows = listing.entries
+	const preferences = fileViewPreferences();
+	const rows = sortedFileEntries(listing.entries, preferences.sort)
 		.map((entry) => {
 			const items = [
 				entry.type === 'file'
@@ -685,7 +696,7 @@ export function paintFiles(listing: FileListing): void {
 				}),
 			].join('');
 			return `<article class="file-card">
-				${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small>${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'} · ${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</small></span>`, className: 'file-card-open', attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
+				${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 				${actionMenuMarkup({
 					label: locale === 'zh' ? '更多操作' : 'More actions',
 					items,
@@ -697,12 +708,58 @@ export function paintFiles(listing: FileListing): void {
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
 	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
 			${mobileTools}
+			${fileViewToolsMarkup(preferences.view, preferences.sort)}
 			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
-		<div class="file-browser-body">${rows ? `<div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
+		<div class="file-browser-body" data-file-view-mode="${preferences.view}">${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${locale === 'zh' ? '文件名' : 'Name'}</span><span>${locale === 'zh' ? '大小' : 'Size'}</span><span>${locale === 'zh' ? '修改时间' : 'Modified'}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
+	content.querySelectorAll<HTMLButtonElement>('[data-file-view]').forEach((button) => {
+		button.addEventListener('click', () => {
+			preferences.view = button.dataset.fileView as FileView;
+			saveFileViewPreferences(preferences);
+			content.querySelector<HTMLElement>('.file-browser-body')!.dataset.fileViewMode = preferences.view;
+			content.querySelectorAll<HTMLElement>('[data-file-view]').forEach((item) => {
+				const active = item.dataset.fileView === preferences.view;
+				item.classList.toggle('active', active);
+				item.setAttribute('aria-pressed', String(active));
+			});
+		});
+	});
+	content.querySelectorAll<HTMLButtonElement>('[data-file-sort]').forEach((button) => {
+		button.addEventListener('click', () => {
+			const sort = button.dataset.fileSort as FileSort;
+			if (!fileSortValues.includes(sort)) return;
+			preferences.sort = sort;
+			saveFileViewPreferences(preferences);
+			const cards = new Map(
+				[...content.querySelectorAll<HTMLElement>('[data-open]')].map((item) => [
+					item.dataset.open,
+					item.closest<HTMLElement>('.file-card')!,
+				]),
+			);
+			const grid = content.querySelector('.file-grid');
+			for (const entry of sortedFileEntries(listing.entries, sort)) {
+				const card = cards.get(entry.path);
+				if (card) grid?.append(card);
+			}
+			closeActionMenus();
+			const tools = content.querySelector<HTMLElement>('.file-view-tools')!;
+			tools.querySelectorAll<HTMLElement>('[data-file-sort]').forEach((item) => {
+				const active = item.dataset.fileSort === sort;
+				item.classList.toggle('selected', active);
+				item.setAttribute('aria-checked', String(active));
+				item.querySelector('svg')?.remove();
+				if (active) item.insertAdjacentHTML('beforeend', '<i data-lucide="check" aria-hidden="true"></i>');
+			});
+			const trigger = tools.querySelector<HTMLButtonElement>('[data-menu-toggle]')!;
+			trigger.title = `${locale === 'zh' ? '排序方式' : 'Sort files'} · ${button.textContent?.trim()}`;
+			trigger.setAttribute('aria-label', trigger.title);
+			refreshIcons();
+			trigger.focus();
+		});
+	});
 	if (fileTreeExpansionPending !== null && context) {
 		const pendingPath = fileTreeExpansionPending;
 		const host = [...context.querySelectorAll<HTMLElement>('[data-file-tree-path]')]

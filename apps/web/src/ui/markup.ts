@@ -184,7 +184,7 @@ export function menuItemMarkup(options: MenuItemOptions): string {
 			options.trailingIcon ? iconMarkup(options.trailingIcon, options.trailingIconClassName) : ''
 		}`,
 		className: options.className,
-		attributes: { ...options.attributes, role: 'menuitem' },
+		attributes: { role: 'menuitem', ...options.attributes },
 	});
 }
 

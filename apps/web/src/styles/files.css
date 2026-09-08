@@ -1,4 +1,178 @@
 /* File workspace additions live here; shared controls remain in components.css. */
+.file-layout > .toolbar {
+	flex-wrap: wrap;
+	gap: 6px;
+	padding-block: 6px;
+}
+
+.file-layout .breadcrumbs {
+	flex: 1 1 140px;
+	min-width: 0;
+}
+
+.file-view-tools,
+.file-view-toggle {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+}
+
+.file-view-toggle {
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: var(--control-radius);
+}
+
+.file-view-toggle .active {
+	background: var(--hover-bg);
+	color: var(--ink);
+}
+
+.file-browser-body .file-card-actions {
+	position: relative;
+	top: auto;
+	right: auto;
+	align-self: flex-start;
+	flex: none;
+	margin: 6px 6px 0 0;
+}
+
+.file-browser-body .file-card-open {
+	padding: 12px;
+}
+
+.file-card-meta {
+	display: grid;
+	gap: 4px;
+}
+
+.file-card-size,
+.file-card-date {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+.file-list-heading {
+	display: none;
+}
+
+[data-file-view-mode='grid'] > .file-grid {
+	grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+}
+
+[data-file-view-mode='grid'] .file-card-open {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+[data-file-view-mode='grid'] .file-card-copy {
+	width: 100%;
+}
+
+[data-file-view-mode='grid'] .file-card-icon {
+	width: 48px;
+	height: 48px;
+}
+
+[data-file-view-mode='grid'] .file-card-icon svg {
+	width: 28px;
+	height: 28px;
+}
+
+[data-file-view-mode='list'] {
+	--file-size-column: 80px;
+	--file-date-column: 160px;
+}
+
+[data-file-view-mode='list'] > .file-grid {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 2px;
+}
+
+[data-file-view-mode='list'] .file-list-heading {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--file-size-column) var(--file-date-column);
+	gap: 12px;
+	padding: 8px 70px 8px 68px;
+	background: var(--panel-bg);
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+[data-file-view-mode='list'] .file-card {
+	min-height: 54px;
+	box-shadow: none;
+	background: transparent;
+}
+
+[data-file-view-mode='list'] .file-card:hover {
+	transform: none;
+	background: var(--hover-bg);
+}
+
+[data-file-view-mode='list'] .file-card-open {
+	display: grid;
+	grid-template-columns: 32px minmax(0, 1fr) var(--file-size-column) var(--file-date-column);
+	gap: 12px;
+	padding-block: 8px;
+}
+
+[data-file-view-mode='list'] .file-card-icon {
+	width: 32px;
+	height: 32px;
+}
+
+[data-file-view-mode='list'] .file-card-copy,
+[data-file-view-mode='list'] .file-card-meta {
+	display: contents;
+}
+
+[data-file-view-mode='list'] .file-card-actions {
+	align-self: center;
+	margin-top: 0;
+}
+
+@media (max-width: 1000px) {
+	[data-file-view-mode='list'] {
+		--file-size-column: 64px;
+		--file-date-column: 128px;
+	}
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	[data-file-view-mode='list'] .file-list-heading {
+		display: none;
+	}
+
+	[data-file-view-mode='list'] .file-card-open {
+		grid-template-columns: 32px minmax(0, 1fr);
+		gap: 4px 10px;
+	}
+
+	[data-file-view-mode='list'] .file-card-icon {
+		grid-row: 1 / 3;
+	}
+
+	[data-file-view-mode='list'] .file-card-meta {
+		grid-column: 2;
+		display: flex;
+		gap: 8px;
+	}
+
+	[data-file-view-mode='list'] .file-card-size {
+		flex: none;
+	}
+}
+
 .file-upload-progress {
 	display: grid;
 	gap: 7px;
