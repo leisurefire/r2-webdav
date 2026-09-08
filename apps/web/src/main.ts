@@ -7,20 +7,12 @@ import './styles/commands.css';
 import { hasSession, listenForSessionLifecycle } from './api/client';
 import { pageFromPath, registerBeforeLogout, registerRender } from './shell';
 import { installCommandSystem } from './ui/commands';
-import { installViewportSync, MOBILE_VIEWPORT_QUERY } from './ui/viewport';
+import { installViewportSync } from './ui/viewport';
 import { flushAllNoteCommits, prepareNotesForSessionEnd, resumeNotesForSession } from './notes/commits';
 import { clearAccountLocalData } from './utils/storage';
 import { installSessionEndHandling } from './sessionLifecycle';
 import { installNoteSaveLifecycle } from './notes/lifecycle';
-import {
-	flushMobileNote,
-	mobileNoteDialogOpen,
-	mobileNoteId,
-	notesData,
-	setFlushMobileNote,
-	setMobileNoteDialogOpen,
-	setMobileNoteId,
-} from './notes/store';
+import { installNoteNavigation } from './notes/navigation';
 
 const pageRenderers = {
 	files: async () => (await import('./pages/files')).renderFiles,
@@ -79,44 +71,6 @@ installSessionEndHandling({
 	redirect: () => location.replace('/login'),
 });
 
-const mobileNoteViewport = matchMedia(MOBILE_VIEWPORT_QUERY);
-let mobileNoteViewportExitPending = false;
-
-// A modal dialog stays in the browser's top layer even after desktop CSS hides it.
-// Leave the mobile history entry when the viewport grows so popstate can close it
-// and restore the interactive desktop editor.
-mobileNoteViewport.addEventListener('change', (event) => {
-	if (event.matches || !mobileNoteDialogOpen || mobileNoteViewportExitPending) return;
-	mobileNoteViewportExitPending = true;
-	history.back();
-});
-
-window.addEventListener('popstate', () => {
-	const bottomSheet = document.querySelector<HTMLElement>('.bottom-sheet');
-	if (bottomSheet) {
-		bottomSheet.dispatchEvent(new CustomEvent('r2:close-bottom-sheet'));
-		if (!mobileNoteViewport.matches && mobileNoteDialogOpen) history.back();
-		return;
-	}
-	if (mobileNoteDialogOpen) {
-		mobileNoteViewportExitPending = false;
-		setMobileNoteDialogOpen(false);
-		const dialog = document.querySelector<HTMLDialogElement>('#note-dialog[open]');
-		const flush = flushMobileNote;
-		const selectedId = mobileNoteId;
-		setFlushMobileNote(null);
-		setMobileNoteId(undefined);
-		void (async () => {
-			await flush?.();
-			dialog?.close();
-			if (pageFromPath() === 'notes' && notesData) {
-				const { paintNotes } = await import('./notes/page');
-				paintNotes(notesData, selectedId);
-			}
-		})();
-		return;
-	}
-	void render();
-});
+installNoteNavigation(render);
 installNoteSaveLifecycle();
 void render();

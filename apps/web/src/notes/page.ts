@@ -51,6 +51,7 @@ import {
 	archivedNotesData,
 	archiveExpanded,
 	mobileNoteDialogOpen,
+	mobileNoteId,
 	noteContentLoaded,
 	noteContentLoading,
 	noteFolders,
@@ -211,7 +212,9 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 	const selectedData = archivedSelected ? archivedNotesData! : data;
 	const folderSidebar = notesFolderSidebarMarkup(data, selected);
 	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY).matches;
-	const showMobileEditor = Boolean(selected && openMobile && mobileViewport);
+	const showMobileEditor = Boolean(
+		selected && mobileViewport && (openMobile || (mobileNoteDialogOpen && mobileNoteId === selected.id)),
+	);
 	const context = sidebarContext();
 	if (context) context.innerHTML = folderSidebar;
 	content.innerHTML = `<div class="notes-layout">
@@ -244,7 +247,7 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 	if (dialog) {
 		bindNoteEditor(dialog, selectedData, selected, true);
 		if (showMobileEditor) {
-			history.pushState({ noteDialog: selected.id }, '', location.href);
+			if (!mobileNoteDialogOpen) history.pushState({ noteDialog: selected.id }, '', location.href);
 			setMobileNoteDialogOpen(true);
 			dialog.showModal();
 			dialog.addEventListener('cancel', (event) => {
