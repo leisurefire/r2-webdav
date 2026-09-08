@@ -5,3 +5,5 @@ apps/site/apps/site/docs
 development.md
 node_modules
 .wrangler
+# Machine-local tool permissions are not project source.
+.claude/settings.local.json
