@@ -8,6 +8,7 @@ import {
 	discardNoteCommit,
 	flushAllNoteCommits,
 	flushNoteCommit,
+	hasUnsyncedNoteChanges,
 	NOTE_AUTOSAVE_IDLE_DELAY,
 	NOTE_AUTOSAVE_INTERVAL,
 	noteCommitState,
@@ -198,6 +199,88 @@ describe('autosave triggers', () => {
 });
 
 describe('note commit state lifetime', () => {
+	it('does not warn when an initialized commit state contains no edits', () => {
+		const { note, page } = fixture();
+		noteCommitState(page, note);
+		const dispose = installNoteSaveLifecycle();
+		try {
+			const unload = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(unload);
+			expect(unload.defaultPrevented).toBe(false);
+			expect(hasUnsyncedNoteChanges()).toBe(false);
+		} finally {
+			dispose();
+		}
+	});
+
+	it('drops edits reverted before autosave but retains other changed fields', async () => {
+		vi.useFakeTimers();
+		const { note, page } = fixture();
+		const update = vi.spyOn(api, 'updateNote').mockResolvedValue(note);
+		queueNoteCommit(page, note, { content: 'draft', title: 'Changed title' }, note.updatedAt, note);
+		queueNoteCommit(page, note, { content: note.content });
+		expect(noteCommitStates.get(note.id)?.pending).toEqual({ title: 'Changed title' });
+		expect(hasUnsyncedNoteChanges()).toBe(true);
+		queueNoteCommit(page, note, { title: note.title });
+		expect(hasUnsyncedNoteChanges()).toBe(false);
+		expect(noteCommitStates.has(note.id)).toBe(false);
+		expect(noteOutbox.has(note.id)).toBe(false);
+		await vi.advanceTimersByTimeAsync(NOTE_AUTOSAVE_INTERVAL);
+		expect(update).not.toHaveBeenCalled();
+	});
+
+	it('keeps an undo during an in-flight save protected until the original content is saved again', async () => {
+		const { note, page } = fixture();
+		const original = { ...note };
+		let finish!: (note: Note) => void;
+		const saved = { ...note, content: 'draft', updatedAt: '2026-08-21T00:00:00.000Z' };
+		const update = vi
+			.spyOn(api, 'updateNote')
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					finish = resolve;
+				}),
+			)
+			.mockResolvedValueOnce({ ...saved, content: original.content });
+		queueNoteCommit(page, note, { content: 'draft' }, original.updatedAt, original);
+		const saving = savePendingNote(noteCommitStates.get(note.id)!);
+		queueNoteCommit(page, note, { content: original.content });
+		expect(noteCommitStates.get(note.id)?.pending).toEqual({ content: original.content });
+		const dispose = installNoteSaveLifecycle();
+		try {
+			const unload = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(unload);
+			expect(unload.defaultPrevented).toBe(true);
+			expect(JSON.parse(localStorage.getItem(NOTE_OUTBOX_KEY)!)[0].changes).toEqual({ content: original.content });
+			finish(saved);
+			await saving;
+			await flushAllNoteCommits();
+			expect(update).toHaveBeenNthCalledWith(2, note.id, { content: original.content }, saved.updatedAt);
+			const settled = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(settled);
+			expect(settled.defaultPrevented).toBe(false);
+			expect(hasUnsyncedNoteChanges()).toBe(false);
+		} finally {
+			dispose();
+		}
+	});
+
+	it('does not drop a restored draft or a reversion after a save response was lost', async () => {
+		const { note, page } = fixture();
+		vi.spyOn(api, 'updateNote').mockRejectedValue(new Error('response lost'));
+		queueNoteCommit(page, note, { content: 'draft' }, note.updatedAt, note);
+		await savePendingNote(noteCommitStates.get(note.id)!);
+		queueNoteCommit(page, note, { content: note.content });
+		expect(hasUnsyncedNoteChanges()).toBe(true);
+		expect(noteOutbox.get(note.id)?.changes).toEqual({ content: note.content });
+		const restored = { ...noteOutbox.get(note.id)!, nextAttemptAt: Number.POSITIVE_INFINITY };
+		discardNoteCommit(note.id);
+		noteOutbox.set(note.id, restored);
+		restoreNoteOutbox(page);
+		expect(hasUnsyncedNoteChanges()).toBe(true);
+		expect(noteCommitStates.get(note.id)?.pending).toEqual({ content: note.content });
+	});
+
 	it('invalidates old drafts and rows when login starts without an earlier logout', () => {
 		const { note, page } = fixture();
 		setNotesData(page);

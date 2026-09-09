@@ -348,15 +348,8 @@ export async function ensureFolderNotesLoaded(folderId: string | null, force = f
 			if (!noteCollectionWithinBudget([...retainedNotes(), ...items]))
 				throw new ApiError('Loaded notes exceed the browser safety limit', 413, 'PAYLOAD_TOO_LARGE');
 			if (!notesData) setNotesData(emptyNotePage());
-			const known = knownNoteFolderIds();
-			// Heal orphans first so they participate in the root scope instead of vanishing.
-			for (const note of notesData!.items) {
-				if (note.folderId && !known.has(note.folderId)) {
-					// Queue through the normal commit path so the heal is tracked, retried,
-					// and protected from stale snapshots like any other local mutation.
-					optimisticallyUpdateNote(notesData!, note, { folderId: null });
-				}
-			}
+			// The folder tree already presents orphans at the root. Reading an index
+			// must not turn that display fallback into an unsaved local mutation.
 			// Apply the remote snapshot plus every local mutation that happened while it was in flight.
 			invalidateRetainedNoteBudget();
 			const protectedFields = protectedNoteFieldsSince(syncSnapshot);
@@ -556,6 +549,10 @@ export function updateNoteFolderCounts(previous: Note, updated: Note): void {
 }
 
 export function optimisticallyUpdateNote(data: NotePage, note: Note, changes: NoteChanges): boolean {
+	changes = Object.fromEntries(
+		Object.entries(changes).filter(([field, value]) => value !== note[field as keyof NoteChanges]),
+	);
+	if (!Object.keys(changes).length) return false;
 	const previous = { ...note };
 	if (!noteMutationRequestFits({ ...changes, expectedUpdatedAt: previous.updatedAt })) {
 		toast('This edit exceeds the 2 MiB note request limit. Reduce the note before saving additional changes.');
@@ -589,7 +586,7 @@ export function optimisticallyUpdateNote(data: NotePage, note: Note, changes: No
 		}
 	}
 	sortNotes(data.items);
-	queueNoteCommit(data, note, changes, previous.updatedAt);
+	queueNoteCommit(data, note, changes, previous.updatedAt, previous);
 	if (previous.folderId !== note.folderId) {
 		// A single moved note must not mark an unloaded destination scope as complete.
 		const target = noteScopeKey(note.folderId ?? null, false);

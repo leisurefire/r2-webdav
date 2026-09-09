@@ -779,7 +779,9 @@ export function bindNoteEditor(
 					livePreview: viewPreferences.editingMode === 'live',
 					showLineNumbers: viewPreferences.lineNumbers,
 					onChange: (value, immediate) => {
-						draftContent = value.replaceAll('\r', '');
+						const nextContent = value.replaceAll('\r', '');
+						if (nextContent === draftContent) return;
+						draftContent = nextContent;
 						syncAiEmptyPrompt?.();
 						optimisticallyUpdateNote(data, selected, { content: draftContent });
 						reorderVisibleNoteCards(data);

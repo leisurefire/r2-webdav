@@ -3,13 +3,22 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import { discardNoteCommit, noteCommitStates, queueNoteCommit, savePendingNote } from './commits';
+import {
+	discardNoteCommit,
+	hasUnsyncedNoteChanges,
+	noteCommitStates,
+	queueNoteCommit,
+	savePendingNote,
+} from './commits';
+import { installNoteSaveLifecycle } from './lifecycle';
+import { groupNotesByFolder } from './folderTree';
 import {
 	emptyNotePage,
 	ensureFolderNotesLoaded,
 	ensureNoteContent,
 	fetchNoteForNavigation,
 	loadArchivedNotes,
+	optimisticallyUpdateNote,
 	resetNoteScopes,
 } from './scope';
 import {
@@ -58,6 +67,66 @@ afterEach(() => {
 	noteContentLoaded.clear();
 	resetNoteScopes();
 	localStorage?.clear();
+});
+
+it('keeps cached orphan notes visible without treating a read-only refresh as an edit', async () => {
+	const orphan = { ...note(), folderId: '00000000-0000-4000-8000-000000000099' };
+	const original = { ...orphan };
+	setNotesData(page([orphan]));
+	noteContentLoaded.add(orphan.id);
+	vi.spyOn(api, 'notes').mockResolvedValue(page([]));
+	const update = vi.spyOn(api, 'updateNote').mockResolvedValue(orphan);
+	const dispose = installNoteSaveLifecycle();
+	try {
+		await ensureFolderNotesLoaded(null, true);
+		const unload = new Event('beforeunload', { cancelable: true });
+		window.dispatchEvent(unload);
+		expect(unload.defaultPrevented).toBe(false);
+		expect(hasUnsyncedNoteChanges()).toBe(false);
+		expect(update).not.toHaveBeenCalled();
+		expect(orphan).toEqual(original);
+		expect(groupNotesByFolder(notesData!.items, []).get(null)).toEqual([orphan]);
+	} finally {
+		dispose();
+	}
+});
+
+it('ignores unchanged editor values without touching timestamps or requesting an unload confirmation', () => {
+	const loaded = note();
+	const original = { ...loaded };
+	const data = page([loaded]);
+	setNotesData(data);
+	const dispose = installNoteSaveLifecycle();
+	try {
+		optimisticallyUpdateNote(data, loaded, { title: loaded.title, content: loaded.content });
+		const unload = new Event('beforeunload', { cancelable: true });
+		window.dispatchEvent(unload);
+		expect(unload.defaultPrevented).toBe(false);
+		expect(loaded).toEqual(original);
+		expect(noteCommitStates.size).toBe(0);
+	} finally {
+		dispose();
+	}
+});
+
+it('clears the unload warning and restores the saved timestamp when editor changes are undone', () => {
+	const loaded = note();
+	const original = { ...loaded };
+	const data = page([loaded]);
+	setNotesData(data);
+	const dispose = installNoteSaveLifecycle();
+	try {
+		optimisticallyUpdateNote(data, loaded, { content: 'temporary edit' });
+		expect(hasUnsyncedNoteChanges()).toBe(true);
+		optimisticallyUpdateNote(data, loaded, { content: original.content });
+		const unload = new Event('beforeunload', { cancelable: true });
+		window.dispatchEvent(unload);
+		expect(unload.defaultPrevented).toBe(false);
+		expect(loaded).toEqual(original);
+		expect(noteCommitStates.size).toBe(0);
+	} finally {
+		dispose();
+	}
 });
 
 it('preserves the hydrated body and object when the archive metadata is refreshed', async () => {

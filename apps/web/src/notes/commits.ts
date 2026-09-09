@@ -14,6 +14,7 @@ export interface NoteCommitState {
 	data: NotePage;
 	pending: NoteChanges | null;
 	inflight: NoteChanges | null;
+	confirmed: NoteChanges | null;
 	active: Promise<boolean> | null;
 	idleTimer: number;
 	intervalTimer: number;
@@ -32,7 +33,12 @@ export const NOTE_AUTOSAVE_RETRY_DELAY = 10_000;
 export const noteCommitStates = new Map<string, NoteCommitState>();
 let noteSessionEnding = false;
 
-export function noteCommitState(data: NotePage, note: Note, expectedUpdatedAt = note.updatedAt): NoteCommitState {
+export function noteCommitState(
+	data: NotePage,
+	note: Note,
+	expectedUpdatedAt = note.updatedAt,
+	confirmed: NoteChanges | null = null,
+): NoteCommitState {
 	let state = noteCommitStates.get(note.id);
 	if (state) {
 		state.note = note;
@@ -44,10 +50,11 @@ export function noteCommitState(data: NotePage, note: Note, expectedUpdatedAt = 
 		data,
 		pending: null,
 		inflight: null,
+		confirmed,
 		active: null,
 		idleTimer: 0,
 		intervalTimer: 0,
-		status: 'pending',
+		status: 'synced',
 		failureReported: false,
 		attempts: 0,
 		blocked: false,
@@ -57,6 +64,16 @@ export function noteCommitState(data: NotePage, note: Note, expectedUpdatedAt = 
 	};
 	noteCommitStates.set(note.id, state);
 	return state;
+}
+
+function editableNoteValues(note: Note): NoteChanges {
+	return {
+		title: note.title,
+		content: note.content,
+		pinned: note.pinned,
+		archived: note.archived,
+		folderId: note.folderId ?? null,
+	};
 }
 
 export function restoreNoteOutbox(data: NotePage): void {
@@ -226,6 +243,7 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			if (!isCurrentState()) return false;
 			const localUpdatedAt = state.note.updatedAt;
 			state.expectedUpdatedAt = updated.updatedAt;
+			state.confirmed = editableNoteValues(updated);
 			Object.assign(state.note, updated);
 			if (state.pending) {
 				Object.assign(state.note, state.pending);
@@ -264,6 +282,9 @@ export async function savePendingNote(state: NoteCommitState): Promise<boolean> 
 			return true;
 		} catch (error) {
 			if (!isCurrentState()) return false;
+			// A failed response may still have committed remotely. Keep subsequent
+			// reversions queued until the server has acknowledged their values.
+			state.confirmed = null;
 			state.pending = { ...changes, ...(state.pending ?? {}) };
 			// A 4xx (other than 408/429) is a permanent rejection: keep the edits dirty
 			// for a manual retry instead of looping requests that can never succeed.
@@ -313,12 +334,43 @@ export function queueNoteCommit(
 	note: Note,
 	changes: NoteChanges,
 	expectedUpdatedAt = note.updatedAt,
+	previous?: Note,
 ): void {
-	if (noteSessionEnding) return;
+	if (noteSessionEnding || !Object.keys(changes).length) return;
 	recordNoteMutation(note.id, changes);
-	const state = noteCommitState(data, note, expectedUpdatedAt);
+	const state = noteCommitState(data, note, expectedUpdatedAt, previous ? editableNoteValues(previous) : null);
 	if (!state.conflicted) state.blocked = false;
-	const pending = { ...(state.pending ?? {}), ...changes };
+	// Compare against the values the current request will save, or the last
+	// confirmed document. Recovery drafts have no known baseline until saved.
+	const target = { ...(state.confirmed ?? {}), ...(state.inflight ?? {}) };
+	const pending: NoteChanges = Object.fromEntries(
+		Object.entries({ ...(state.pending ?? {}), ...changes }).filter(
+			([field, value]) => !Object.hasOwn(target, field) || value !== target[field as keyof NoteChanges],
+		),
+	);
+	if (!Object.keys(pending).length) {
+		state.pending = null;
+		window.clearTimeout(state.idleTimer);
+		window.clearTimeout(state.intervalTimer);
+		state.idleTimer = 0;
+		state.intervalTimer = 0;
+		if (state.inflight) {
+			const stored = noteOutbox.get(note.id);
+			if (stored) stored.changes = { ...state.inflight };
+			state.status = 'syncing';
+		} else {
+			note.updatedAt = state.expectedUpdatedAt;
+			sortNotes(data.items);
+			noteOutbox.delete(note.id);
+			noteCommitStates.delete(note.id);
+			confirmedMutationNotes.add(note.id);
+			pruneConfirmedMutationEpochs();
+			state.status = 'synced';
+		}
+		persistNoteOutbox(true);
+		paintNoteSaveStatus(note.id, state.status);
+		return;
+	}
 	const outboxChanges = { ...(state.inflight ?? {}), ...pending };
 	if (!noteMutationRequestFits({ ...outboxChanges, expectedUpdatedAt: state.expectedUpdatedAt })) {
 		state.blocked = true;
