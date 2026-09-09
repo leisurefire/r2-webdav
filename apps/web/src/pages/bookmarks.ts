@@ -9,7 +9,6 @@ import {
 	errorBannerMarkup,
 	expandTreeBranch,
 	iconToolbarMarkup,
-	inputMarkup,
 	optionMarkup,
 	renderTreeNodes,
 	showTreePathHighlight,
@@ -18,6 +17,7 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
+import { bindCollectionSearch, collectionSearchMarkup } from '../ui/collectionSearch';
 import { enhanceSelect } from '../ui/dropdown';
 import { bookmarkHub, bookmarkLoadError, pullBookmarks } from '../bookmarks/store';
 import { buildBookmarkFolderTree, type BookmarkCard, type BookmarkFolder } from '../bookmarks/model';
@@ -167,8 +167,7 @@ export function paintBookmarkView(): void {
 	const folderTree = bookmarkFolderTreeMarkup(root, selectedFolderKey);
 	const refreshLabel = locale === 'zh' ? '刷新书签' : 'Refresh bookmarks';
 	content.innerHTML = `<div class="links-layout">
-		<div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder' } })}</div></div>
-		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar">${bookmarkPathMarkup(folder)}<label class="bookmark-search"><span class="visually-hidden">${locale === 'zh' ? '搜索书签' : 'Search bookmarks'}</span>${inputMarkup({ type: 'search', className: 'input', value: bookmarkSearchQuery, attributes: { 'data-links-search': true, 'data-command-id': 'links.search', placeholder: locale === 'zh' ? '搜索书签…' : 'Search bookmarks…' } })}</label></div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
+		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar collection-topbar"><div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder' } })}</div></div>${bookmarkPathMarkup(folder)}${collectionSearchMarkup('links', locale === 'zh' ? '搜索书签' : 'Search bookmarks', bookmarkSearchQuery)}</div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
 	</div>`;
 	const context = sidebarContext();
 	if (context)
@@ -186,9 +185,8 @@ export function paintBookmarkView(): void {
 	refreshIcons();
 	const folderSelect = content.querySelector<HTMLSelectElement>('.bookmark-folder-select');
 	if (folderSelect) enhanceSelect(folderSelect, { className: 'bookmark-folder-custom-select' });
-	const search = content.querySelector<HTMLInputElement>('[data-links-search]');
-	search?.addEventListener('input', () => {
-		bookmarkSearchQuery = search.value;
+	bindCollectionSearch(content, (query) => {
+		bookmarkSearchQuery = query;
 		applyBookmarkSearch(content);
 	});
 	applyBookmarkSearch(content);

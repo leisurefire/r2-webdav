@@ -1,7 +1,6 @@
 /* File workspace additions live here; shared controls remain in components.css. */
 .file-layout > .toolbar {
-	flex-wrap: wrap;
-	gap: 6px;
+	gap: 8px;
 	padding-block: 6px;
 }
 

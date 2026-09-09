@@ -47,6 +47,7 @@ import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '.
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
 import { bindPagination, listPage, paginationMarkup } from '../ui/pagination';
+import { bindCollectionSearch, collectionSearchMarkup } from '../ui/collectionSearch';
 import {
 	fileSortValues,
 	fileViewPreferences,
@@ -86,7 +87,9 @@ export interface FileUploadProgress {
 let activeUpload: FileUploadProgress | null = null;
 let fileSessionGeneration = 0;
 let filePage = { path: '', index: 0 };
+let fileSearchQuery = '';
 registerSessionDataReset(() => {
+	fileSearchQuery = '';
 	filePage = { path: '', index: 0 };
 	fileSessionGeneration += 1;
 	filesRenderRequest += 1;
@@ -667,57 +670,163 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	const sessionGeneration = fileSessionGeneration;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content || pageFromPath() !== 'files' || listing.path !== currentPath) return;
-	if (filePage.path !== listing.path) filePage = { path: listing.path, index: 0 };
-	const page = listPage(listing.entries.length, filePage.index);
-	filePage.index = page.index;
-	const rows = sortedFileEntries(listing.entries, preferences.sort)
-		.slice(page.start, page.end)
-		.map((entry) => {
-			const items = [
-				entry.type === 'file'
-					? menuItemMarkup({
-							icon: 'download',
-							label: locale === 'zh' ? '下载' : 'Download',
-							attributes: { 'data-download': entry.path },
-						})
-					: '',
-				menuItemMarkup({
-					icon: 'pencil',
-					label: locale === 'zh' ? '重命名' : 'Rename',
-					attributes: { 'data-rename': entry.path },
-				}),
-				menuItemMarkup({
-					icon: 'trash-2',
-					label: t('delete'),
-					className: 'danger',
-					attributes: { 'data-delete': entry.path },
-				}),
-			].join('');
-			return `<article class="file-card">
-				${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
-				${actionMenuMarkup({
-					label: locale === 'zh' ? '更多操作' : 'More actions',
-					items,
-					className: 'file-card-actions',
-				})}
-			</article>`;
-		})
-		.join('');
+	if (filePage.path !== listing.path) {
+		filePage = { path: listing.path, index: 0 };
+		fileSearchQuery = '';
+	}
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
-	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
+	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
 			${mobileTools}
 			${fileViewToolsMarkup(preferences.view, preferences.sort)}
+			${collectionSearchMarkup('files', locale === 'zh' ? '搜索当前文件夹' : 'Search current folder', fileSearchQuery)}
 			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
-		<div class="file-browser-body" data-file-view-mode="${preferences.view}">${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${locale === 'zh' ? '文件名' : 'Name'}</span><span>${locale === 'zh' ? '大小' : 'Size'}</span><span>${locale === 'zh' ? '修改时间' : 'Modified'}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: 'folder-open', className: 'empty-state--fill file-empty' })}</div></div>`;
+		<div class="file-browser-body" data-file-view-mode="${preferences.view}"></div></div>`;
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
-	content.querySelector('.file-browser-body')?.insertAdjacentHTML('beforeend', paginationMarkup('files', page));
-	bindPagination(content, (_key, index) => {
-		filePage.index = index;
-		paintFiles(listing, preferences);
-		content.querySelector('.file-browser-body')?.scrollTo?.(0, 0);
+	const browser = content.querySelector<HTMLElement>('.file-browser-body')!;
+	function paintResults(): void {
+		const query = fileSearchQuery.trim().toLocaleLowerCase();
+		const entries = listing.entries.filter((entry) => !query || entry.name.toLocaleLowerCase().includes(query));
+		const page = listPage(entries.length, filePage.index);
+		filePage.index = page.index;
+		const rows = sortedFileEntries(entries, preferences.sort)
+			.slice(page.start, page.end)
+			.map((entry) => {
+				const items = [
+					entry.type === 'file'
+						? menuItemMarkup({
+								icon: 'download',
+								label: locale === 'zh' ? '下载' : 'Download',
+								attributes: { 'data-download': entry.path },
+							})
+						: '',
+					menuItemMarkup({
+						icon: 'pencil',
+						label: locale === 'zh' ? '重命名' : 'Rename',
+						attributes: { 'data-rename': entry.path },
+					}),
+					menuItemMarkup({
+						icon: 'trash-2',
+						label: t('delete'),
+						className: 'danger',
+						attributes: { 'data-delete': entry.path },
+					}),
+				].join('');
+				return `<article class="file-card">
+					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
+					${actionMenuMarkup({
+						label: locale === 'zh' ? '更多操作' : 'More actions',
+						items,
+						className: 'file-card-actions',
+					})}
+				</article>`;
+			})
+			.join('');
+		browser.innerHTML = `${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${locale === 'zh' ? '文件名' : 'Name'}</span><span>${locale === 'zh' ? '大小' : 'Size'}</span><span>${locale === 'zh' ? '修改时间' : 'Modified'}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(query ? (locale === 'zh' ? '没有匹配的文件' : 'No matching files') : locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: query ? 'search' : 'folder-open', className: 'empty-state--fill file-empty' })}${paginationMarkup('files', page)}`;
+		refreshIcons();
+		bindPagination(browser, (_key, index) => {
+			filePage.index = index;
+			paintResults();
+			browser.scrollTo?.(0, 0);
+		});
+		browser.querySelectorAll<HTMLElement>('[data-open]').forEach((item) =>
+			item.addEventListener('click', async () => {
+				if (item.dataset.type === 'directory') {
+					openFileDirectory(item.dataset.open!);
+				} else {
+					const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
+					if (entry) await openFilePreview(entry);
+				}
+			}),
+		);
+		browser
+			.querySelectorAll<HTMLElement>('[data-download]')
+			.forEach((item) =>
+				item.addEventListener('click', () =>
+					api.download(item.dataset.download!).catch((error) => toast(errorMessage(error))),
+				),
+			);
+		browser.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
+			item.addEventListener('click', async () => {
+				if (item.dataset.busy === 'true') return;
+				item.dataset.busy = 'true';
+				const source = item.dataset.rename!;
+				try {
+					const name = await openTextDialog(
+						locale === 'zh' ? '重命名' : 'Rename',
+						locale === 'zh' ? '名称' : 'Name',
+						source.split('/').at(-1),
+					);
+					if (!name || sessionGeneration !== fileSessionGeneration) return;
+					if (!validFileName(name)) {
+						toast(locale === 'zh' ? '文件名无效或超过 255 字节' : 'The file name is invalid or exceeds 255 bytes');
+						return;
+					}
+					const parent = source.split('/').slice(0, -1).join('/');
+					const destination = parent ? `${parent}/${name}` : name;
+					const sourceEntry = listing.entries.find((entry) => entry.path === source);
+					if (!sourceEntry) return;
+					const destinationEntry = listing.entries.find((entry) => entry.path === destination);
+					let overwrite = false;
+					if (destinationEntry && destinationEntry.path !== source) {
+						overwrite = await confirmAction(
+							locale === 'zh' ? '覆盖现有项目？' : 'Replace existing item?',
+							locale === 'zh'
+								? `${destinationEntry.name} 将被重命名项目覆盖。`
+								: `${destinationEntry.name} will be replaced by the renamed item.`,
+							locale === 'zh' ? '覆盖' : 'Replace',
+						);
+						if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
+					}
+					await api.move(source, destination, sourceEntry.etag, overwrite);
+					await api.clearFilePreview(source);
+					toast(locale === 'zh' ? '已重命名' : 'Renamed');
+					await renderFiles(true);
+				} catch (error) {
+					toast(errorMessage(error));
+				} finally {
+					delete item.dataset.busy;
+				}
+			}),
+		);
+		browser.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
+			item.addEventListener('click', async () => {
+				if (item.dataset.busy === 'true') return;
+				item.dataset.busy = 'true';
+				const path = item.dataset.delete!;
+				try {
+					if (
+						!(await confirmAction(
+							locale === 'zh' ? '删除此项目？' : 'Delete item?',
+							locale === 'zh'
+								? `${path.split('/').at(-1)} 将被永久删除。`
+								: `${path.split('/').at(-1)} will be permanently deleted.`,
+							t('delete'),
+						))
+					)
+						return;
+					const entry = listing.entries.find((candidate) => candidate.path === path);
+					if (sessionGeneration !== fileSessionGeneration) return;
+					await api.deleteFile(path, entry?.etag);
+					await api.clearFilePreview(path);
+					toast(locale === 'zh' ? '已删除' : 'Deleted');
+					await renderFiles(true);
+				} catch (error) {
+					toast(errorMessage(error));
+				} finally {
+					delete item.dataset.busy;
+				}
+			}),
+		);
+	}
+	paintResults();
+	bindCollectionSearch(content, (query) => {
+		fileSearchQuery = query;
+		filePage.index = 0;
+		paintResults();
+		browser.scrollTo?.(0, 0);
 	});
 	content.querySelectorAll<HTMLButtonElement>('[data-file-view]').forEach((button) => {
 		button.addEventListener('click', () => {
@@ -737,24 +846,9 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			if (!fileSortValues.includes(sort)) return;
 			preferences.sort = sort;
 			saveFileViewPreferences(preferences);
-			if (page.pages > 1) {
-				filePage.index = 0;
-				closeActionMenus();
-				paintFiles(listing, preferences);
-				content.querySelector<HTMLButtonElement>('.file-sort-menu [data-menu-toggle]')?.focus();
-				return;
-			}
-			const cards = new Map(
-				[...content.querySelectorAll<HTMLElement>('[data-open]')].map((item) => [
-					item.dataset.open,
-					item.closest<HTMLElement>('.file-card')!,
-				]),
-			);
-			const grid = content.querySelector('.file-grid');
-			for (const entry of sortedFileEntries(listing.entries, sort)) {
-				const card = cards.get(entry.path);
-				if (card) grid?.append(card);
-			}
+			filePage.index = 0;
+			paintResults();
+			browser.scrollTo?.(0, 0);
 			closeActionMenus();
 			const tools = content.querySelector<HTMLElement>('.file-view-tools')!;
 			tools.querySelectorAll<HTMLElement>('[data-file-sort]').forEach((item) => {
@@ -814,95 +908,6 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 				fileTreeExpansionPending = path;
 			}
 			openFileDirectory(path, false);
-		}),
-	);
-	content.querySelectorAll<HTMLElement>('[data-open]').forEach((item) =>
-		item.addEventListener('click', async () => {
-			if (item.dataset.type === 'directory') {
-				openFileDirectory(item.dataset.open!);
-			} else {
-				const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
-				if (entry) await openFilePreview(entry);
-			}
-		}),
-	);
-	content
-		.querySelectorAll<HTMLElement>('[data-download]')
-		.forEach((item) =>
-			item.addEventListener('click', () =>
-				api.download(item.dataset.download!).catch((error) => toast(errorMessage(error))),
-			),
-		);
-	content.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
-		item.addEventListener('click', async () => {
-			if (item.dataset.busy === 'true') return;
-			item.dataset.busy = 'true';
-			const source = item.dataset.rename!;
-			try {
-				const name = await openTextDialog(
-					locale === 'zh' ? '重命名' : 'Rename',
-					locale === 'zh' ? '名称' : 'Name',
-					source.split('/').at(-1),
-				);
-				if (!name || sessionGeneration !== fileSessionGeneration) return;
-				if (!validFileName(name)) {
-					toast(locale === 'zh' ? '文件名无效或超过 255 字节' : 'The file name is invalid or exceeds 255 bytes');
-					return;
-				}
-				const parent = source.split('/').slice(0, -1).join('/');
-				const destination = parent ? `${parent}/${name}` : name;
-				const sourceEntry = listing.entries.find((entry) => entry.path === source);
-				if (!sourceEntry) return;
-				const destinationEntry = listing.entries.find((entry) => entry.path === destination);
-				let overwrite = false;
-				if (destinationEntry && destinationEntry.path !== source) {
-					overwrite = await confirmAction(
-						locale === 'zh' ? '覆盖现有项目？' : 'Replace existing item?',
-						locale === 'zh'
-							? `${destinationEntry.name} 将被重命名项目覆盖。`
-							: `${destinationEntry.name} will be replaced by the renamed item.`,
-						locale === 'zh' ? '覆盖' : 'Replace',
-					);
-					if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
-				}
-				await api.move(source, destination, sourceEntry.etag, overwrite);
-				await api.clearFilePreview(source);
-				toast(locale === 'zh' ? '已重命名' : 'Renamed');
-				await renderFiles(true);
-			} catch (error) {
-				toast(errorMessage(error));
-			} finally {
-				delete item.dataset.busy;
-			}
-		}),
-	);
-	content.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
-		item.addEventListener('click', async () => {
-			if (item.dataset.busy === 'true') return;
-			item.dataset.busy = 'true';
-			const path = item.dataset.delete!;
-			try {
-				if (
-					!(await confirmAction(
-						locale === 'zh' ? '删除此项目？' : 'Delete item?',
-						locale === 'zh'
-							? `${path.split('/').at(-1)} 将被永久删除。`
-							: `${path.split('/').at(-1)} will be permanently deleted.`,
-						t('delete'),
-					))
-				)
-					return;
-				const entry = listing.entries.find((candidate) => candidate.path === path);
-				if (sessionGeneration !== fileSessionGeneration) return;
-				await api.deleteFile(path, entry?.etag);
-				await api.clearFilePreview(path);
-				toast(locale === 'zh' ? '已删除' : 'Deleted');
-				await renderFiles(true);
-			} catch (error) {
-				toast(errorMessage(error));
-			} finally {
-				delete item.dataset.busy;
-			}
 		}),
 	);
 	const roots = [content, context].filter((node): node is HTMLElement => Boolean(node));
@@ -1079,6 +1084,9 @@ function clickFileControl(selector: string): void {
 	document.querySelector<HTMLElement>(selector)?.click();
 }
 
+document.addEventListener('truespace:command:files-search', () => {
+	document.querySelector<HTMLInputElement>('[data-files-search]')?.focus();
+});
 document.addEventListener('truespace:command:files-upload', () => clickFileControl('[data-files-upload]'));
 document.addEventListener('truespace:command:files-new-folder', () => clickFileControl('[data-files-mkdir]'));
 document.addEventListener('truespace:command:files-refresh', () => clickFileControl('[data-files-refresh]'));

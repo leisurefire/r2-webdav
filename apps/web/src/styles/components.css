@@ -458,6 +458,47 @@ input[type='search']::-webkit-search-cancel-button {
 	opacity: 0.55;
 }
 
+.collection-topbar {
+	min-height: var(--workspace-top-row-height);
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 6px max(12px, var(--safe-area-right)) 6px max(12px, var(--safe-area-left));
+}
+
+.collection-search {
+	position: relative;
+	width: min(260px, 36vw);
+	min-width: 0;
+	flex: none;
+	margin-left: auto;
+}
+
+.collection-search > svg {
+	position: absolute;
+	top: 50%;
+	left: 10px;
+	width: 16px;
+	height: 16px;
+	transform: translateY(-50%);
+	color: var(--quiet);
+	pointer-events: none;
+}
+
+.collection-search > input {
+	width: 100%;
+	padding-left: 33px;
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.collection-topbar > .collection-search {
+		width: 100%;
+		flex-basis: 100%;
+		order: -1;
+	}
+}
+
 input[type='checkbox'] {
 	width: 16px;
 	height: 16px;

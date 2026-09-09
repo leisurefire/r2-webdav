@@ -125,6 +125,14 @@ const commands: AppCommand[] = [
 		run: () => emit('files-refresh'),
 	},
 	{
+		id: 'files.search',
+		scope: 'files',
+		label: { zh: '搜索当前文件夹', en: 'Search current folder' },
+		group: { zh: '文件', en: 'Files' },
+		shortcuts: ['/'],
+		run: () => emit('files-search'),
+	},
+	{
 		id: 'files.parent',
 		scope: 'files',
 		label: { zh: '返回上级目录', en: 'Go to parent folder' },
