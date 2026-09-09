@@ -79,7 +79,7 @@ export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
 			icon: value === 'grid' ? 'layout-grid' : 'list',
 			label:
 				value === 'grid' ? (locale === 'zh' ? '图标视图' : 'Icon view') : locale === 'zh' ? '列表视图' : 'List view',
-			className: view === value ? 'active' : undefined,
+			className: view === value ? 'row-action active' : 'row-action',
 			attributes: { 'data-file-view': value, 'aria-pressed': view === value },
 		}),
 	);
