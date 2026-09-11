@@ -85,10 +85,15 @@ it('retains normal credential submission and does not redirect a disconnected lo
 	document.querySelector<HTMLInputElement>('#password')!.value = 'secret';
 	document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
 	expect(login).toHaveBeenCalledWith('owner', 'secret');
+	expect(button('#login-submit').querySelector('svg.control-spinner')).not.toBeNull();
+	expect(button('#login-submit').querySelector('[data-lucide="chevron-right"]')).toBeNull();
+	const submit = button('#login-submit');
 	const form = document.querySelector('form')!;
 	document.querySelector('#app')!.replaceChildren();
 	complete();
 	await vi.waitFor(() => expect(form.hasAttribute('aria-busy')).toBe(false));
+	expect(submit.querySelector('.control-spinner')).toBeNull();
+	expect(submit.querySelector('[data-lucide="chevron-right"]')).not.toBeNull();
 	expect(view.render).not.toHaveBeenCalled();
 	expect(location.pathname).toBe('/login');
 });

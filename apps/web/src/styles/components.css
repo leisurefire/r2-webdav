@@ -333,7 +333,8 @@ body {
 	stroke-width: 1.8;
 }
 
-:where(.button, .row-action).is-syncing svg {
+.control-spinner {
+	flex-shrink: 0;
 	animation: control-spin var(--motion-spinner) infinite;
 }
 
@@ -1017,6 +1018,7 @@ dialog::backdrop {
 	}
 
 	.ui-modal[open],
+	.control-spinner,
 	.action-menu.open .action-menu-popover,
 	.account-popover:not([hidden]),
 	.toast {
