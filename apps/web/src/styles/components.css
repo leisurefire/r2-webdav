@@ -462,7 +462,7 @@ input[type='search']::-webkit-search-cancel-button {
 	min-height: var(--workspace-top-row-height);
 	display: flex;
 	align-items: center;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	gap: 8px;
 	padding: 6px max(12px, var(--safe-area-right)) 6px max(12px, var(--safe-area-left));
 }
@@ -492,6 +492,10 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.collection-topbar {
+		flex-wrap: wrap;
+	}
+
 	.collection-topbar > .collection-search {
 		width: 100%;
 		flex-basis: 100%;

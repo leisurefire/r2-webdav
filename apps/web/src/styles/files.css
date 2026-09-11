@@ -5,7 +5,7 @@
 }
 
 .file-layout .breadcrumbs {
-	flex: 1 1 140px;
+	flex: 1 1 0;
 	min-width: 0;
 }
 
@@ -17,6 +17,10 @@
 	flex: none;
 }
 
+.file-view-toggle > button {
+	appearance: none;
+}
+
 .file-view-toggle {
 	padding: 2px;
 	border: 1px solid var(--line);
@@ -26,6 +30,12 @@
 .file-view-toggle .active {
 	background: var(--hover-bg);
 	color: var(--ink);
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.file-layout .breadcrumbs {
+		flex-basis: 140px;
+	}
 }
 
 .file-browser-body .file-card-actions {
