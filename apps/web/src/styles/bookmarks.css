@@ -55,6 +55,11 @@
 	color: var(--quiet);
 }
 
+/* Keep lazy-loaded note toolbar styles from exposing this mobile-only control. */
+.bookmark-topbar .notes-inner-toolbar.mobile-only-tools {
+	display: none;
+}
+
 .bookmark-folder-select-wrap {
 	display: none;
 	min-width: 0;
@@ -133,6 +138,7 @@
 }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
 	.bookmark-topbar .notes-inner-toolbar.mobile-only-tools {
+		display: flex;
 		min-height: var(--control-height);
 		padding: 0;
 	}
