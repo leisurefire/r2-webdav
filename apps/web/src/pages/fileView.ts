@@ -1,6 +1,7 @@
+import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
 import type { FileEntry } from '@r2-webdav/shared-types';
 import { locale } from '../i18n';
-import { actionMenuMarkup, iconButtonMarkup, menuItemMarkup } from '../ui/markup';
+import { actionMenuMarkup, menuItemMarkup } from '../ui/markup';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 export const fileSortValues = [
@@ -12,7 +13,7 @@ export const fileSortValues = [
 	'size-asc',
 ] as const;
 export type FileSort = (typeof fileSortValues)[number];
-export type FileView = 'grid' | 'list';
+export type FileView = CollectionView;
 
 export function fileViewPreferences(): { view: FileView; sort: FileSort } {
 	const sort = tryGetLocalStorage('r2_file_sort') as FileSort;
@@ -74,15 +75,6 @@ export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
 					'size-desc': 'Size: largest',
 					'size-asc': 'Size: smallest',
 				};
-	const views = (['grid', 'list'] as const).map((value) =>
-		iconButtonMarkup({
-			icon: value === 'grid' ? 'layout-grid' : 'list',
-			label:
-				value === 'grid' ? (locale === 'zh' ? '图标视图' : 'Icon view') : locale === 'zh' ? '列表视图' : 'List view',
-			className: view === value ? 'row-action active' : 'row-action',
-			attributes: { 'data-file-view': value, 'aria-pressed': view === value },
-		}),
-	);
 	const sortMenu = actionMenuMarkup({
 		icon: 'sort-asc',
 		label: `${locale === 'zh' ? '排序方式' : 'Sort files'} · ${labels[sort]}`,
@@ -98,5 +90,5 @@ export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
 			)
 			.join(''),
 	});
-	return `<div class="file-view-tools"><div class="file-view-toggle" role="group" aria-label="${locale === 'zh' ? '文件视图' : 'File view'}">${views.join('')}</div>${sortMenu}</div>`;
+	return `<div class="file-view-tools">${collectionViewToggleMarkup(view, 'file', locale === 'zh' ? '文件视图' : 'File view')}${sortMenu}</div>`;
 }

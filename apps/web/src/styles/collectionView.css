@@ -1,0 +1,174 @@
+.file-view-tools,
+.collection-view-toggle {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+}
+
+.collection-view-toggle > button {
+	appearance: none;
+}
+
+.collection-view-toggle {
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: var(--control-radius);
+}
+
+.collection-view-toggle .active {
+	background: var(--hover-bg);
+	color: var(--ink);
+}
+
+.collection-view-toggle .row-action {
+	width: var(--compact-icon-control-size);
+	height: var(--compact-icon-control-size);
+	min-width: var(--compact-icon-control-size);
+	min-height: var(--compact-icon-control-size);
+	padding: 0;
+}
+
+.file-browser-body .file-card-actions {
+	position: relative;
+	top: auto;
+	right: auto;
+	align-self: flex-start;
+	flex: none;
+	margin: 6px 6px 0 0;
+}
+
+.file-browser-body .file-card-open {
+	padding: 12px;
+}
+
+.file-card-meta {
+	display: grid;
+	gap: 4px;
+}
+
+.file-card-size,
+.file-card-date {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+.file-list-heading {
+	display: none;
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) > .file-grid {
+	grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-open {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-copy {
+	width: 100%;
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-icon {
+	width: 48px;
+	height: 48px;
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-icon svg {
+	width: 28px;
+	height: 28px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) {
+	--file-size-column: 80px;
+	--file-date-column: 160px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) > .file-grid {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 2px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-list-heading {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--file-size-column) var(--file-date-column);
+	gap: 12px;
+	padding: 8px 70px 8px 68px;
+	background: var(--panel-bg);
+	color: var(--quiet);
+	font-size: 11px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card {
+	min-height: 54px;
+	box-shadow: none;
+	background: transparent;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card:hover {
+	transform: none;
+	background: var(--hover-bg);
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-open {
+	display: grid;
+	grid-template-columns: 32px minmax(0, 1fr) var(--file-size-column) var(--file-date-column);
+	gap: 12px;
+	padding-block: 8px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-icon {
+	width: 32px;
+	height: 32px;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-copy,
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-meta {
+	display: contents;
+}
+
+:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-actions {
+	align-self: center;
+	margin-top: 0;
+}
+
+@media (max-width: 1000px) {
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) {
+		--file-size-column: 64px;
+		--file-date-column: 128px;
+	}
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-list-heading {
+		display: none;
+	}
+
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-open {
+		grid-template-columns: 32px minmax(0, 1fr);
+		gap: 4px 10px;
+	}
+
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-icon {
+		grid-row: 1 / 3;
+	}
+
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-meta {
+		grid-column: 2;
+		display: flex;
+		gap: 8px;
+	}
+
+	:is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) .file-card-size {
+		flex: none;
+	}
+}
