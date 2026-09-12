@@ -1,3 +1,5 @@
+import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
+import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import '../styles/bookmarks.css';
 import { html, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
@@ -25,6 +27,7 @@ import { registerSessionDataReset } from '../sessionLifecycle';
 
 let selectedBookmarkFolderKey = '';
 let bookmarkSearchQuery = '';
+let bookmarkView: CollectionView = tryGetLocalStorage('r2_bookmark_view') === 'list' ? 'list' : 'grid';
 export const bookmarkExpandedFolders = new Set<string>();
 let bookmarkTreeHighlightPending: string | undefined;
 let cachedBookmarkHub: BookmarkHub | null | undefined;
@@ -36,6 +39,7 @@ registerSessionDataReset(() => {
 	linksRenderRequest += 1;
 	selectedBookmarkFolderKey = '';
 	bookmarkSearchQuery = '';
+	bookmarkView = tryGetLocalStorage('r2_bookmark_view') === 'list' ? 'list' : 'grid';
 	bookmarkExpandedFolders.clear();
 	bookmarkTreeHighlightPending = undefined;
 	cachedBookmarkHub = undefined;
@@ -57,8 +61,10 @@ export function bookmarkFolderTree(): BookmarkFolder {
 
 export function bookmarkCardMarkup(card: BookmarkCard): string {
 	const searchable = `${card.title} ${card.url} ${card.domain} ${card.path.join(' ')}`.toLocaleLowerCase();
-	return `<a class="bookmark-card" data-bookmark-search-value="${html(searchable)}" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
-		<div class="bookmark-card-body">${card.title ? `<h3>${html(card.title)}</h3>` : ''}<div class="bookmark-link"><span class="bookmark-favicon"><span>${html(card.domain.slice(0, 1).toUpperCase())}</span></span><p>${html(card.url)}</p></div><div class="bookmark-card-meta"><small>${html(card.path.filter(Boolean).join(' / '))}</small><time>${card.dateModified ? new Date(card.dateModified).toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en') : ''}</time></div></div>
+	const path = card.path.filter(Boolean).join(' / ');
+	const date = card.dateModified ? new Date(card.dateModified) : null;
+	return `<a class="file-card bookmark-card" data-bookmark-search-value="${html(searchable)}" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
+		<span class="file-card-open"><span class="file-card-icon" aria-hidden="true"><i data-lucide="bookmark"></i></span><span class="file-card-copy"><span class="bookmark-card-name"><strong>${html(card.title || card.domain || card.url)}</strong><span class="bookmark-url">${html(card.url)}</span></span><span class="file-card-meta"><span class="file-card-size" title="${html(path)}">${html(path)}</span><time class="file-card-date"${date ? ` datetime="${date.toISOString()}"` : ''}>${date ? date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en') : ''}</time></span></span></span>
 	</a>`;
 }
 
@@ -144,6 +150,7 @@ function applyBookmarkSearch(content: HTMLElement): void {
 	});
 	const empty = content.querySelector<HTMLElement>('[data-bookmark-search-empty]');
 	if (empty) empty.hidden = visible > 0;
+	content.querySelector('.bookmarks-grid')?.classList.toggle('empty', visible === 0);
 }
 
 export function paintBookmarkView(): void {
@@ -167,7 +174,7 @@ export function paintBookmarkView(): void {
 	const folderTree = bookmarkFolderTreeMarkup(root, selectedFolderKey);
 	const refreshLabel = locale === 'zh' ? '刷新书签' : 'Refresh bookmarks';
 	content.innerHTML = `<div class="links-layout">
-		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar collection-topbar"><div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder' } })}</div></div>${bookmarkPathMarkup(folder)}${collectionSearchMarkup('links', locale === 'zh' ? '搜索书签' : 'Search bookmarks', bookmarkSearchQuery)}</div><div class="bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div>
+		<div class="bookmarks-main">${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="bookmark-topbar collection-topbar"><div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': locale === 'zh' ? '选择书签目录' : 'Choose bookmark folder' } })}</div></div>${bookmarkPathMarkup(folder)}${collectionSearchMarkup('links', locale === 'zh' ? '搜索书签' : 'Search bookmarks', bookmarkSearchQuery)}${collectionViewToggleMarkup(bookmarkView, 'bookmark', locale === 'zh' ? '书签视图' : 'Bookmark view')}</div><div class="file-browser-body bookmark-browser-body" data-bookmark-view-mode="${bookmarkView}"><div class="file-grid bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? (locale === 'zh' ? '没有匹配的书签' : 'No matching bookmarks') : locale === 'zh' ? '暂无保存书签' : 'No saved bookmarks', { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div></div>
 	</div>`;
 	const context = sidebarContext();
 	if (context)
@@ -190,6 +197,18 @@ export function paintBookmarkView(): void {
 		applyBookmarkSearch(content);
 	});
 	applyBookmarkSearch(content);
+	content.querySelectorAll<HTMLButtonElement>('[data-bookmark-view]').forEach((button) => {
+		button.addEventListener('click', () => {
+			bookmarkView = button.dataset.bookmarkView === 'list' ? 'list' : 'grid';
+			trySetLocalStorage('r2_bookmark_view', bookmarkView);
+			content.querySelector<HTMLElement>('[data-bookmark-view-mode]')!.dataset.bookmarkViewMode = bookmarkView;
+			content.querySelectorAll<HTMLButtonElement>('[data-bookmark-view]').forEach((toggle) => {
+				const active = toggle.dataset.bookmarkView === bookmarkView;
+				toggle.classList.toggle('active', active);
+				toggle.setAttribute('aria-pressed', String(active));
+			});
+		});
+	});
 	const path = content.querySelector<HTMLElement>('.bookmark-path');
 	if (path) path.scrollLeft = path.scrollWidth;
 	if (bookmarkTreeHighlightPending !== undefined && context) {

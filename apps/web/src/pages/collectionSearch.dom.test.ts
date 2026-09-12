@@ -147,3 +147,63 @@ it('searches bookmark titles, URLs and folder paths, reports no results, and cle
 	expect(visible()).toHaveLength(2);
 	expect(document.querySelector<HTMLElement>('[data-bookmark-search-empty]')?.hidden).toBe(true);
 });
+
+it('keeps bookmark filtering, focus and folder selection when switching views and remembers the preference', () => {
+	history.replaceState({}, '', '/links');
+	localStorage.setItem('r2_file_view', 'grid');
+	setBookmarkHub({
+		version: '1',
+		uniqueId: 'views',
+		nodes: [
+			{
+				id: 'folder',
+				title: 'Reference',
+				dateModified: 0,
+				children: [
+					{ id: 'guide', title: 'Guide', url: 'https://example.com/guide', dateModified: 1 },
+					{ id: 'other', title: 'Other', url: 'https://example.com/other', dateModified: 0 },
+				],
+			},
+		],
+	});
+	paintBookmarkView();
+	const folder = document.querySelector<HTMLSelectElement>('.bookmark-folder-select')!;
+	folder.value = 'folder';
+	folder.dispatchEvent(new Event('change', { bubbles: true }));
+	const input = search('guide');
+	const list = document.querySelector<HTMLButtonElement>('[data-bookmark-view="list"]')!;
+	list.focus();
+	list.click();
+	expect(document.activeElement).toBe(list);
+	expect(document.querySelector('[data-bookmark-view-mode]')?.getAttribute('data-bookmark-view-mode')).toBe('list');
+	expect(list.getAttribute('aria-pressed')).toBe('true');
+	expect(document.querySelector('[data-bookmark-view="grid"]')?.getAttribute('aria-pressed')).toBe('false');
+	expect(document.querySelector('[data-links-search]')).toBe(input);
+	expect(
+		[...document.querySelectorAll<HTMLAnchorElement>('.bookmark-card')]
+			.filter((card) => !card.hidden)
+			.map((card) => card.href),
+	).toEqual(['https://example.com/guide']);
+	expect(localStorage.getItem('r2_bookmark_view')).toBe('list');
+	expect(localStorage.getItem('r2_file_view')).toBe('grid');
+	paintBookmarkView();
+	expect(document.querySelector<HTMLSelectElement>('.bookmark-folder-select')?.value).toBe('folder');
+	expect(document.querySelector<HTMLInputElement>('[data-links-search]')?.value).toBe('guide');
+	expect(document.querySelector('[data-bookmark-view-mode]')?.getAttribute('data-bookmark-view-mode')).toBe('list');
+	resetSession();
+	paintBookmarkView();
+	expect(document.querySelector('[data-bookmark-view-mode]')?.getAttribute('data-bookmark-view-mode')).toBe('list');
+	document.querySelector<HTMLButtonElement>('[data-bookmark-view="grid"]')!.click();
+	expect(localStorage.getItem('r2_bookmark_view')).toBe('grid');
+});
+
+it('keeps bookmark empty states visible in either view', () => {
+	history.replaceState({}, '', '/links');
+	setBookmarkHub({ version: '1', uniqueId: 'empty', nodes: [] });
+	paintBookmarkView();
+	for (const view of ['list', 'grid']) {
+		document.querySelector<HTMLButtonElement>('[data-bookmark-view="' + view + '"]')!.click();
+		expect(document.querySelector('.bookmarks-grid')?.classList.contains('empty')).toBe(true);
+		expect(document.querySelector<HTMLElement>('[data-bookmark-search-empty]')?.hidden).toBe(false);
+	}
+});
