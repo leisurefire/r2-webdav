@@ -26,7 +26,7 @@ jobs:
           node-version-file: .node-version
       - name: Install locked dependencies
         run: npm ci
-      - name: Audit high-severity advisories
+      - name: Audit dependency advisories at every severity
         run: npm run audit
       - name: Run release gate
         run: npm run verify

@@ -29,7 +29,7 @@ WebDAV clients still see `/`; the internal `fs/default` prefix is never exposed 
 Requirements: Node.js 22.22.2+ within the 22.x line, Node.js 24.15.0+ within the 24.x line, or Node.js 26+, plus an R2 bucket for production deployment. These versions satisfy the complete locked toolchain; use the repository's `.node-version` locally and set `NODE_VERSION=22.22.2` in Cloudflare Builds.
 
 ```bash
-npm install
+npm ci
 ```
 
 Create `apps/dav-worker/.dev.vars`:
@@ -101,10 +101,13 @@ The feature uses the same Pages `API_KEY` secret as the Notes AI tools. AI gener
 ## Verification
 
 ```bash
+npm run audit
 npm run verify
 ```
 
-The release gate checks formatting, every workspace's TypeScript types (including the VitePress Vue SFCs) and tests, all three supported site builds (standalone root, GitHub Pages subpath, and Web-app embed), and the SPA build. Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. GitHub Actions runs this gate and rejects high-severity npm advisories for pushes and pull requests. The WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites still require a deployed staging endpoint and remain a pre-release checklist rather than part of the current CI workflow. See [quality-review.md](quality-review.md) for the product review matrix and manual accessibility checklist.
+The release gate checks formatting, every workspace's TypeScript types (including the VitePress Vue SFCs) and tests, all three supported site builds (standalone root, GitHub Pages subpath, and Web-app embed), and the SPA build. Worker integration tests run in the Cloudflare Workers test pool with an isolated R2 binding. GitHub Actions runs this gate and rejects npm advisories at every severity, including development dependencies, for pushes and pull requests. The WebDAV `basic`, `copymove`, `props`, and `locks` Litmus suites still require a deployed staging endpoint and remain a pre-release checklist rather than part of the current CI workflow. See [quality-review.md](quality-review.md) for the product review matrix and manual accessibility checklist.
+
+Install the complete workspace from the repository root with `npm ci`; the Web build invokes the site workspace to generate its embedded documentation. Keep `package-lock.json` with dependency changes. The root `overrides` apply security patches only to jsdom 30.0.1's Undici and the Workers test pool's Miniflare 5.20260815.0-alpha dependencies (Sharp and Undici). Remove an override only after its parent dependency locks patched versions and the audit and release gate pass. The version-specific `allowScripts` entries cover the installed esbuild and workerd binary setup scripts; review those entries when updating these tools.
 
 ## Deployment
 

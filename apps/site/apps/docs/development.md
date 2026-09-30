@@ -13,7 +13,7 @@ packages/shared-types/  前后端共享 API 类型
 使用仓库固定的 Node.js 22.22.2（工具链也支持 Node.js 24.15.0+ 和 Node.js 26+）：
 
 ```bash
-npm install
+npm ci
 ```
 
 创建 `apps/dav-worker/.dev.vars`：
@@ -67,10 +67,13 @@ Worker 的本地 R2 由 Wrangler 模拟。D1 schema 以 `apps/dav-worker/migrati
 ## 质量检查
 
 ```bash
+npm run audit
 npm run verify
 ```
 
-发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并实际构建独立根路径站点、GitHub Pages 子路径站点、Web App 内嵌站点与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。GitHub Actions 会在 push 和 pull request 上运行该门禁，并拒绝 npm 的高危依赖公告。WebDAV 的 `basic`、`copymove`、`props` 与 `locks` Litmus 套件需要已部署的预发布端点，当前仍属于发布前检查而非 CI workflow；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
+发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并实际构建独立根路径站点、GitHub Pages 子路径站点、Web App 内嵌站点与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。GitHub Actions 会在 push 和 pull request 上运行该门禁，并拒绝 npm 所有严重级别的依赖公告，包括开发依赖。WebDAV 的 `basic`、`copymove`、`props` 与 `locks` Litmus 套件需要已部署的预发布端点，当前仍属于发布前检查而非 CI workflow；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
+
+安装命令须在仓库根目录执行，以同时安装 Web 构建使用的站点 workspace。依赖变更须同步提交 `package-lock.json`。根目录 `overrides` 只为固定版本的 jsdom 和 Workers 测试池 Miniflare 覆盖安全补丁；父依赖已锁定修复版本且审计、发布门禁通过后再移除。升级 esbuild 或 workerd 时，还须检查 `allowScripts` 中固定版本的安装脚本声明。
 
 ## 模块边界
 

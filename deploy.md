@@ -20,7 +20,7 @@
 在仓库根目录执行：
 
 ```bash
-npm install
+npm ci
 npx wrangler login
 ```
 
@@ -258,7 +258,7 @@ npm run format:check
 
 ## 11. 使用 Cloudflare 原生 Git 自动部署
 
-仓库的 GitHub Actions workflow 只运行无部署权限的 `npm run verify` 质量门禁和高危依赖审计；Worker 与 Pages 仍分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库完成部署。
+仓库的 GitHub Actions workflow 只运行无部署权限的 `npm run verify` 质量门禁和所有严重级别的依赖审计；Worker 与 Pages 仍分别通过 Cloudflare Dashboard 连接同一个 GitHub 仓库完成部署。
 
 ### 11.1 连接 Worker
 
