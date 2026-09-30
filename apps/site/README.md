@@ -23,7 +23,7 @@
 ## 命令
 
 ```bash
-npm install
+# 先在仓库根目录执行 npm ci，再进入 apps/site 运行以下命令
 npm run dev          # 独立构建后在 http://127.0.0.1:4321 预览
 npm run docs:dev     # 在 http://127.0.0.1:5173 单独开发文档
 npm run build        # 根路径部署
@@ -33,7 +33,7 @@ npm run build:gh     # GitHub Pages，默认 SITE_BASE=/r2-webdav
 
 常规部署无需单独发布本目录。根目录的 `npm run build` 会先执行 `build:embed`，将生成结果同步到 `apps/web/public/about`，再构建 Web App。
 
-Cloudflare 将 Root Directory 设为 `apps/web` 时，Web 包会以 devDependency 安装 VitePress，并在 `npm run build` 开始时自动执行 `build:embed`。因此只需提交 Markdown 源文件，不要提交 `apps/web/public/about` 生成目录。
+Cloudflare 将 Root Directory 设为 `apps/web` 时，仍须从仓库根目录安装完整 workspace 依赖。VitePress 与 Vue 由 `@r2-webdav/site` 声明，Web 包会在 `npm run build` 开始时自动执行该 workspace 的 `build:embed`。因此只需提交 Markdown 源文件，不要提交 `apps/web/public/about` 生成目录。
 
 VitePress 只用于构建；部署结果是纯 HTML、CSS 和 JavaScript，不需要常驻 Node 服务。
 
