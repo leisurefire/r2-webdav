@@ -73,7 +73,7 @@ npm run verify
 
 发布门禁依次检查格式、所有 workspace 的 TypeScript 类型和测试，并实际构建独立根路径站点、GitHub Pages 子路径站点、Web App 内嵌站点与 SPA。Worker 集成测试运行在 Cloudflare Workers Vitest pool，并使用隔离的 R2 binding。GitHub Actions 会在 push 和 pull request 上运行该门禁，并拒绝 npm 所有严重级别的依赖公告，包括开发依赖。WebDAV 的 `basic`、`copymove`、`props` 与 `locks` Litmus 套件需要已部署的预发布端点，当前仍属于发布前检查而非 CI workflow；编辑器基准测试只在 `MODE=benchmark` 时运行，不属于默认门禁。
 
-安装命令须在仓库根目录执行，以同时安装 Web 构建使用的站点 workspace。依赖变更须同步提交 `package-lock.json`。根目录 `overrides` 只为固定版本的 jsdom 和 Workers 测试池 Miniflare 覆盖安全补丁；父依赖已锁定修复版本且审计、发布门禁通过后再移除。升级 esbuild 或 workerd 时，还须检查 `allowScripts` 中固定版本的安装脚本声明。
+本地安装命令须在仓库根目录执行，以同时安装 Web 构建使用的站点 workspace。Cloudflare Pages 的构建目录为 `apps/web` 时只安装 Web workspace，因此 Web 包也须声明站点使用的固定 VitePress 版本。升级 Node 时须同步更新根目录与 `apps/web` 中的 `.node-version`。依赖变更须同步提交 `package-lock.json`。根目录 `overrides` 只为固定版本的 jsdom 和 Workers 测试池 Miniflare 覆盖安全补丁；父依赖已锁定修复版本且审计、发布门禁通过后再移除。升级 esbuild 或 workerd 时，还须检查 `allowScripts` 中固定版本的安装脚本声明。
 
 ## 模块边界
 

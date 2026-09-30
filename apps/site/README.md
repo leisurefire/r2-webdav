@@ -33,7 +33,7 @@ npm run build:gh     # GitHub Pages，默认 SITE_BASE=/r2-webdav
 
 常规部署无需单独发布本目录。根目录的 `npm run build` 会先执行 `build:embed`，将生成结果同步到 `apps/web/public/about`，再构建 Web App。
 
-Cloudflare 将 Root Directory 设为 `apps/web` 时，仍须从仓库根目录安装完整 workspace 依赖。VitePress 与 Vue 由 `@r2-webdav/site` 声明，Web 包会在 `npm run build` 开始时自动执行该 workspace 的 `build:embed`。因此只需提交 Markdown 源文件，不要提交 `apps/web/public/about` 生成目录。
+Cloudflare 将 Root Directory 设为 `apps/web` 时，只安装 Web workspace 的依赖。Web 包保留与站点包相同版本的 VitePress devDependency，以便在 `npm run build` 开始时执行站点 workspace 的 `build:embed`。不要移除这一部署所需的声明。`apps/web/.node-version` 为 Pages 固定 Node 版本，升级时须与根目录 `.node-version` 同步。因此只需提交 Markdown 源文件，不要提交 `apps/web/public/about` 生成目录。
 
 VitePress 只用于构建；部署结果是纯 HTML、CSS 和 JavaScript，不需要常驻 Node 服务。
 
