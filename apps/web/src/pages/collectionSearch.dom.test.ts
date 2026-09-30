@@ -60,34 +60,39 @@ function search(value: string): HTMLInputElement {
 	return input;
 }
 
-it('searches beyond the visible file page and keeps filtering through sorting, paging, and view changes', () => {
-	history.replaceState({}, '', '/files');
-	paintFiles(listing, { view: 'grid', sort: 'name-asc' });
-	document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
-	const input = search('  REPORT 204  ');
-	expect(document.querySelectorAll('[data-open]')).toHaveLength(1);
-	expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('Report 204.txt');
-	expect(document.querySelector('.list-pagination')).toBeNull();
-	expect(document.activeElement).toBe(input);
-	expect(document.querySelector('[data-files-search]')).toBe(input);
-	search('report 1');
-	expect(document.querySelectorAll('[data-open]')).toHaveLength(100);
-	expect(document.querySelector('.list-pagination')?.textContent).toContain('100 / 111');
-	document.querySelector<HTMLButtonElement>('[data-file-sort="size-desc"]')!.click();
-	expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('Report 199.txt');
-	document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
-	expect(document.querySelectorAll('[data-open]')).toHaveLength(11);
-	document.querySelector<HTMLButtonElement>('[data-file-view="list"]')!.click();
-	expect(document.querySelector('.file-browser-body')?.getAttribute('data-file-view-mode')).toBe('list');
-	expect(document.querySelectorAll('[data-open]')).toHaveLength(11);
-	search('no match');
-	expect(document.querySelector('.file-empty')?.textContent).toContain('No matching files');
-	input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-	expect(input.value).toBe('');
-	expect(document.activeElement).toBe(input);
-	expect(document.querySelectorAll('[data-open]')).toHaveLength(100);
-	expect(document.querySelector('.list-pagination')?.textContent).toContain('100 / 205');
-});
+// Exercise every large-list transition with enough time for shared CI CPUs.
+it(
+	'searches beyond the visible file page and keeps filtering through sorting, paging, and view changes',
+	{ timeout: 15_000 },
+	() => {
+		history.replaceState({}, '', '/files');
+		paintFiles(listing, { view: 'grid', sort: 'name-asc' });
+		document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+		const input = search('  REPORT 204  ');
+		expect(document.querySelectorAll('[data-open]')).toHaveLength(1);
+		expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('Report 204.txt');
+		expect(document.querySelector('.list-pagination')).toBeNull();
+		expect(document.activeElement).toBe(input);
+		expect(document.querySelector('[data-files-search]')).toBe(input);
+		search('report 1');
+		expect(document.querySelectorAll('[data-open]')).toHaveLength(100);
+		expect(document.querySelector('.list-pagination')?.textContent).toContain('100 / 111');
+		document.querySelector<HTMLButtonElement>('[data-file-sort="size-desc"]')!.click();
+		expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('Report 199.txt');
+		document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+		expect(document.querySelectorAll('[data-open]')).toHaveLength(11);
+		document.querySelector<HTMLButtonElement>('[data-file-view="list"]')!.click();
+		expect(document.querySelector('.file-browser-body')?.getAttribute('data-file-view-mode')).toBe('list');
+		expect(document.querySelectorAll('[data-open]')).toHaveLength(11);
+		search('no match');
+		expect(document.querySelector('.file-empty')?.textContent).toContain('No matching files');
+		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(input.value).toBe('');
+		expect(document.activeElement).toBe(input);
+		expect(document.querySelectorAll('[data-open]')).toHaveLength(100);
+		expect(document.querySelector('.list-pagination')?.textContent).toContain('100 / 205');
+	},
+);
 
 it('preserves Chinese input composition and binds actions on filtered results', async () => {
 	history.replaceState({}, '', '/files');

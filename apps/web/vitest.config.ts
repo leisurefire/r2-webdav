@@ -4,6 +4,6 @@ export default defineConfig({
 	test: {
 		// DOM suites load the editor and calendar independently. Bound parallel
 		// runtimes to avoid memory/CPU contention during the workspace gate.
-		maxWorkers: 4,
+		maxWorkers: process.env.CI ? 2 : 4,
 	},
 });

@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { afterEach, expect, it, vi } from 'vitest';
+import { Blob as NodeBlob } from 'node:buffer';
 import {
 	AI_MODEL_FALLBACK,
 	aiChatMode,
@@ -237,6 +238,9 @@ it('does not reopen account-storage writes after invalid credentials', async () 
 });
 
 it('treats preview caching as best effort when cache open or put fails', async () => {
+	// Node's Response needs a Blob with stream(); jsdom's Blob lacks it on Node 22.
+	// Match the native fetch realm so this test reaches the rejected cache.put.
+	vi.stubGlobal('Blob', NodeBlob);
 	const fetchPreview = vi.fn(async () => new Response('safe', { headers: { 'Content-Type': 'text/plain' } }));
 	vi.stubGlobal('fetch', fetchPreview);
 	const put = vi.fn().mockRejectedValue(new Error('quota'));

@@ -12,7 +12,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it('bounds file DOM, reaches every entry, and sorts the whole listing before paging', () => {
+// Several full 100-row renders can exceed the default 5 seconds on shared CI CPUs.
+it('bounds file DOM, reaches every entry, and sorts the whole listing before paging', { timeout: 15_000 }, () => {
 	history.replaceState({}, '', '/files');
 	document.body.innerHTML = '<div id="page-content"></div>';
 	const listing = {
