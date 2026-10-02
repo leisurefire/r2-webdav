@@ -1,7 +1,7 @@
 import type { Note, NoteFolder, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import { registerSessionDataReset } from '../sessionLifecycle';
-import { noteFolderPath } from './folderTree';
+import { noteFolderMap, noteFolderPath } from './folderTree';
 import { MAX_NOTE_PAGE_ITEMS, normalizeNote } from './validation';
 
 const NOTE_LINK_INDEX_TTL_MS = 60_000;
@@ -40,8 +40,8 @@ export function normalizeWikiNoteTarget(value: string): string {
 		.toLocaleLowerCase();
 }
 
-export function noteWikiPath(note: Note, folders: readonly NoteFolder[]): string {
-	return [...noteFolderPath(folders as NoteFolder[], note.folderId), { name: note.title }]
+export function noteWikiPath(note: Note, folders: readonly NoteFolder[] | ReadonlyMap<string, NoteFolder>): string {
+	return [...noteFolderPath(folders, note.folderId), { name: note.title }]
 		.map((item) => item.name.trim())
 		.filter(Boolean)
 		.join('/');
@@ -56,16 +56,27 @@ export function resolveWikiNote(
 	const noteTarget = target.split('#', 1)[0] ?? '';
 	const normalized = normalizeWikiNoteTarget(noteTarget);
 	if (!normalized) return undefined;
-	const exactPath = notes.find((note) => normalizeWikiNoteTarget(noteWikiPath(note, folders)) === normalized);
-	if (exactPath) return exactPath;
+	const byId = noteFolderMap(folders);
+	const folderPaths = new Map<string | null, string[]>();
 	const title = normalized.split('/').at(-1)!;
-	return notes
-		.filter((note) => normalizeWikiNoteTarget(note.title) === title)
-		.sort((left, right) => {
-			const leftPath = noteWikiPath(left, folders);
-			const rightPath = noteWikiPath(right, folders);
-			return leftPath.split('/').length - rightPath.split('/').length || leftPath.localeCompare(rightPath);
-		})[0];
+	let best: { note: Note; path: string; depth: number } | undefined;
+	for (const note of notes) {
+		const folderId = note.folderId ?? null;
+		let folderPath = folderPaths.get(folderId);
+		if (!folderPath) {
+			folderPath = noteFolderPath(byId, folderId)
+				.map((folder) => folder.name.trim())
+				.filter(Boolean);
+			folderPaths.set(folderId, folderPath);
+		}
+		const path = [...folderPath, note.title.trim()].filter(Boolean).join('/');
+		if (normalizeWikiNoteTarget(path) === normalized) return note;
+		if (normalizeWikiNoteTarget(note.title) !== title) continue;
+		const depth = path.split('/').length;
+		if (!best || depth < best.depth || (depth === best.depth && path.localeCompare(best.path) < 0))
+			best = { note, path, depth };
+	}
+	return best?.note;
 }
 
 async function fetchActiveNoteIndex(

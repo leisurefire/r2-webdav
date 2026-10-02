@@ -57,14 +57,6 @@ export function knownNoteFolderIds(): Set<string> {
 	return new Set(noteFolders.map((folder) => folder.id));
 }
 
-/** Map deleted/unknown folder membership onto root so notes stay visible in the tree. */
-export function effectiveNoteFolderId(note: Note): string | null {
-	if (note.archived) return null;
-	const folderId = note.folderId ?? null;
-	if (!folderId) return null;
-	return knownNoteFolderIds().has(folderId) ? folderId : null;
-}
-
 export function emptyNotePage(): NotePage {
 	return { items: [], page: 1, pageSize: 50, total: 0, hasMore: false };
 }
@@ -578,8 +570,7 @@ export function optimisticallyUpdateNote(data: NotePage, note: Note, changes: No
 	}
 	if (previous.archived !== note.archived) {
 		const target = note.archived ? archivedNotesData : notesData;
-		const visibleInTarget = true;
-		if (target && target !== data && visibleInTarget && !target.items.some((item) => item.id === note.id)) {
+		if (target && target !== data && !target.items.some((item) => item.id === note.id)) {
 			target.items.push(note);
 			target.total += 1;
 			sortNotes(target.items);
@@ -590,9 +581,7 @@ export function optimisticallyUpdateNote(data: NotePage, note: Note, changes: No
 	if (previous.folderId !== note.folderId) {
 		// A single moved note must not mark an unloaded destination scope as complete.
 		const target = noteScopeKey(note.folderId ?? null, false);
-		if (noteScopesLoaded.has(target)) {
-			// Destination already fully indexed; membership update is enough.
-		} else if (noteExpandedFolders.has(note.folderId ?? '') || note.folderId == null) {
+		if (!noteScopesLoaded.has(target) && (noteExpandedFolders.has(note.folderId ?? '') || note.folderId == null)) {
 			void ensureFolderNotesLoaded(note.folderId ?? null);
 		}
 	}
@@ -636,7 +625,6 @@ export async function loadArchivedNotes(force = false): Promise<void> {
 	}
 	const cacheKey = noteCacheKey(true, undefined);
 	if (!force && noteScopesLoaded.has('archive') && cached) return;
-	if (!force && validatedNotePages.has(cacheKey) && cached && noteScopesLoaded.has('archive')) return;
 	validatedNotePages.add(cacheKey);
 	const request = nextArchivedNotesRequest();
 	const syncSnapshot = captureNoteSyncSnapshot();

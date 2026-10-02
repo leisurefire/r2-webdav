@@ -6,22 +6,25 @@ export interface NoteFolderNode {
 	children: NoteFolderNode[];
 }
 
-export function noteFolderMap(folders: NoteFolder[]): Map<string, NoteFolder> {
+export function noteFolderMap(folders: readonly NoteFolder[]): Map<string, NoteFolder> {
 	return new Map(folders.map((folder) => [folder.id, folder]));
 }
 
-export function noteFolderPath(folders: NoteFolder[], folderId: string | null | undefined): NoteFolder[] {
+export function noteFolderPath(
+	folders: readonly NoteFolder[] | ReadonlyMap<string, NoteFolder>,
+	folderId: string | null | undefined,
+): NoteFolder[] {
 	if (!folderId) return [];
-	const byId = noteFolderMap(folders);
+	const byId = 'get' in folders ? folders : noteFolderMap(folders);
 	const path: NoteFolder[] = [];
 	const visited = new Set<string>();
 	let current = byId.get(folderId);
 	while (current && !visited.has(current.id)) {
 		visited.add(current.id);
-		path.unshift(current);
+		path.push(current);
 		current = current.parentId ? byId.get(current.parentId) : undefined;
 	}
-	return path;
+	return path.reverse();
 }
 
 export function noteFolderDescendantIds(folders: NoteFolder[], folderId: string): Set<string> {
@@ -46,8 +49,6 @@ export function noteFolderDescendantIds(folders: NoteFolder[], folderId: string)
 export function canMoveNoteFolder(folders: NoteFolder[], folderId: string, parentId: string | null): boolean {
 	const byId = noteFolderMap(folders);
 	if (!byId.has(folderId) || parentId === folderId || (parentId !== null && !byId.has(parentId))) return false;
-	const descendants = noteFolderDescendantIds(folders, folderId);
-	if (parentId && descendants.has(parentId)) return false;
 	const children = new Map<string, string[]>();
 	for (const folder of folders) {
 		if (!folder.parentId) continue;
@@ -60,12 +61,13 @@ export function canMoveNoteFolder(folders: NoteFolder[], folderId: string, paren
 	const visited = new Set<string>();
 	while (pending.length) {
 		const [id, depth] = pending.pop()!;
+		if (id === parentId) return false;
 		if (visited.has(id)) continue;
 		visited.add(id);
 		subtreeHeight = Math.max(subtreeHeight, depth);
 		for (const child of children.get(id) ?? []) pending.push([child, depth + 1]);
 	}
-	return noteFolderPath(folders, parentId).length + subtreeHeight <= MAX_NOTE_FOLDER_DEPTH;
+	return noteFolderPath(byId, parentId).length + subtreeHeight <= MAX_NOTE_FOLDER_DEPTH;
 }
 
 export function canCreateNoteFolder(folders: NoteFolder[], parentId: string | null): boolean {

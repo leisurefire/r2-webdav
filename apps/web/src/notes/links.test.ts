@@ -100,4 +100,13 @@ describe('note wiki links', () => {
 		expect(resolveWikiNote('Work/Project Plan#Next', notes, folders)?.id).toBe(work.id);
 		expect(resolveWikiNote('Project Plan', notes, folders)?.id).toBe(root.id);
 	});
+	it('prefers later exact paths over earlier title matches and orders equal-depth fallbacks', () => {
+		const work = note('work', 'Plan', 'f1');
+		const archive = note('archive', 'Plan', 'f2');
+		const root = note('root', 'Plan');
+		expect(resolveWikiNote('Work/Plan', [root, archive, work], folders)).toBe(work);
+		expect(resolveWikiNote('Missing/Plan', [work, archive], folders)).toBe(archive);
+		expect(resolveWikiNote('Missing/Plan', [archive, work, root], folders)).toBe(root);
+		expect(resolveWikiNote('Missing', [root, archive, work], folders)).toBeUndefined();
+	});
 });
