@@ -56,15 +56,7 @@ export function decodePathSegment(value: string): string | null {
 	}
 }
 
-/** Release an unused response/R2 stream without changing the intended response on cancellation failure. */
-export async function cancelBody(body: ReadableStream | null | undefined): Promise<void> {
-	if (!body) return;
-	try {
-		await body.cancel();
-	} catch {
-		// The body may already be closed, locked, or rejected by a test/runtime shim.
-	}
-}
+export { cancelBody } from '@r2-webdav/shared-types';
 
 /** R2 returns metadata without a body when an onlyIf condition fails. */
 export function failedReadIsNotModified(request: Request): boolean {

@@ -249,7 +249,10 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 	if (!row) return null;
 	const expiresAtTime = Date.parse(row.expires_at);
 	if (!Number.isFinite(expiresAtTime) || expiresAtTime <= Date.now()) {
-		await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE id = ?`).bind(row.id).run();
+		// Do not delete a session renewed after this expired snapshot was read.
+		await env.NOTES_DB.prepare(`DELETE FROM ${SESSION_TABLE} WHERE id = ? AND expires_at = ?`)
+			.bind(row.id, row.expires_at)
+			.run();
 		return null;
 	}
 	const lastSeenAt = Date.parse(row.last_seen_at);
@@ -260,10 +263,11 @@ export async function authorizeSession(request: Request, env: Env): Promise<Sess
 		expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
 		const renewed = await env.NOTES_DB.prepare(
 			`UPDATE ${SESSION_TABLE}
-			 SET last_seen_at = MAX(last_seen_at, ?), expires_at = MAX(expires_at, ?), ip = COALESCE(?, ip)
+			 SET last_seen_at = CASE WHEN julianday(last_seen_at) > julianday(?) THEN last_seen_at ELSE ? END,
+			     expires_at = MAX(expires_at, ?), ip = COALESCE(?, ip)
 			 WHERE id = ? AND expires_at > ? RETURNING expires_at`,
 		)
-			.bind(now, expiresAt, request.headers.get('CF-Connecting-IP')?.slice(0, 100) ?? null, row.id, now)
+			.bind(now, now, expiresAt, request.headers.get('CF-Connecting-IP')?.slice(0, 100) ?? null, row.id, now)
 			.first<{ expires_at: string }>();
 		// A revoke between the initial read and renewal must not authorize this
 		// request. Concurrent refreshes also must not shorten the stored lifetime.

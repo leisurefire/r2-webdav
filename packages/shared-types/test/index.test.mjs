@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	cancelBody,
 	cookieMutationAllowed,
 	validFilePathSegment,
 	getRequestToken,
@@ -66,6 +67,16 @@ describe('shared authentication boundary', () => {
 			for (const Origin of ['https://dav.example.test', 'https://app.example.test']) {
 				assert.equal(cookieMutationAllowed(request(method, { Cookie: `r2_session=${token}`, Origin }), allowed), true);
 			}
+		}
+	});
+	it('uses case-insensitive Bearer credentials without falling back to ambient cookies', () => {
+		for (const scheme of ['Bearer', 'bearer', 'BEARER', 'bEaReR']) {
+			for (const value of [scheme, `${scheme} invalid`, `${scheme}\t${token}`]) {
+				assert.equal(getRequestToken(request('POST', { Cookie: `r2_session=${token}`, Authorization: value })), null);
+			}
+			const explicit = request('POST', { Cookie: 'r2_session=invalid', Authorization: `${scheme}  ${token}` });
+			assert.equal(getRequestToken(explicit), token);
+			assert.equal(cookieMutationAllowed(explicit), true);
 		}
 	});
 	it('preserves native DAV, read-only discovery and explicit Bearer access', () => {
@@ -202,6 +213,26 @@ describe('mapConcurrent', () => {
 });
 
 describe('request body readers', () => {
+	it('keeps stream cleanup best effort when cancellation fails or a reader holds the lock', async () => {
+		await cancelBody(null);
+		await cancelBody(undefined);
+		let cancelled = false;
+		await cancelBody(
+			new ReadableStream({
+				cancel() {
+					cancelled = true;
+					throw new Error('cleanup failed');
+				},
+			}),
+		);
+		assert.equal(cancelled, true);
+		const body = new ReadableStream();
+		const reader = body.getReader();
+		await cancelBody(body);
+		assert.equal(body.locked, true);
+		await reader.cancel();
+		reader.releaseLock();
+	});
 	it('decodes multibyte UTF-8 split across chunks', async () => {
 		const bytes = new TextEncoder().encode('A你B');
 		const source = bodySource([bytes.slice(0, 2), bytes.slice(2, 3), bytes.slice(3)]);

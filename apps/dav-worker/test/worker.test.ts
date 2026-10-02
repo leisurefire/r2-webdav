@@ -2512,60 +2512,84 @@ describe('backend audit regressions', () => {
 		expect((await env.bucket.head(original!.key))?.customMetadata).not.toEqual(original!.customMetadata);
 	});
 
-	it.each(['revoke', 'renew'] as const)('keeps session renewal consistent with a concurrent %s', async (action) => {
-		const request = new Request('https://dav.example.com/api/v1/auth/devices');
-		const session = await createSession(request, env);
-		const oldTime = new Date(Date.now() - SESSION_REFRESH_INTERVAL_MS - 1_000).toISOString();
-		await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ? WHERE id = ?')
-			.bind(oldTime, session.id)
-			.run();
-		const newerSeen = new Date(Date.now() + 1_000).toISOString();
-		const newerExpiry = new Date(Date.now() + 40 * 24 * 60 * 60_000).toISOString();
-		let raced = false;
-		const database = new Proxy(env.NOTES_DB, {
-			get(target, property) {
-				if (property === 'prepare')
-					return (sql: string) => {
-						const statement = target.prepare(sql);
-						if (!sql.startsWith('SELECT id, user_id, last_seen_at, expires_at')) return statement;
-						return {
-							bind(...values: unknown[]) {
-								const bound = statement.bind(...values);
-								return {
-									async first() {
-										const result = await bound.first();
-										raced = true;
-										if (action === 'revoke')
-											await target.prepare('DELETE FROM r2_webdav_sessions WHERE id = ?').bind(session.id).run();
-										else
-											await target
-												.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
-												.bind(newerSeen, newerExpiry, session.id)
-												.run();
-										return result;
-									},
-								};
-							},
+	it.each(['revoke', 'renew', 'expired-snapshot'] as const)(
+		'keeps session renewal consistent with a concurrent %s',
+		async (action) => {
+			const request = new Request('https://dav.example.com/api/v1/auth/devices');
+			const session = await createSession(request, env);
+			const oldTime = new Date(Date.now() - SESSION_REFRESH_INTERVAL_MS - 1_000).toISOString();
+			await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ? WHERE id = ?')
+				.bind(oldTime, session.id)
+				.run();
+			if (action === 'expired-snapshot')
+				await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET expires_at = ? WHERE id = ?')
+					.bind(oldTime, session.id)
+					.run();
+			const newerSeen = new Date(Date.now() + 1_000).toISOString();
+			const newerExpiry = new Date(Date.now() + 40 * 24 * 60 * 60_000).toISOString();
+			let raced = false;
+			const database = new Proxy(env.NOTES_DB, {
+				get(target, property) {
+					if (property === 'prepare')
+						return (sql: string) => {
+							const statement = target.prepare(sql);
+							if (!sql.startsWith('SELECT id, user_id, last_seen_at, expires_at')) return statement;
+							return {
+								bind(...values: unknown[]) {
+									const bound = statement.bind(...values);
+									return {
+										async first() {
+											const result = await bound.first();
+											raced = true;
+											if (action === 'revoke')
+												await target.prepare('DELETE FROM r2_webdav_sessions WHERE id = ?').bind(session.id).run();
+											else
+												await target
+													.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?')
+													.bind(newerSeen, newerExpiry, session.id)
+													.run();
+											return result;
+										},
+									};
+								},
+							};
 						};
-					};
-				const value = Reflect.get(target, property, target);
-				return typeof value === 'function' ? value.bind(target) : value;
-			},
+					const value = Reflect.get(target, property, target);
+					return typeof value === 'function' ? value.bind(target) : value;
+				},
+			});
+			const authenticated = await authorizeSession(
+				new Request(request, { headers: { Authorization: `Bearer ${session.token}` } }),
+				{ ...env, NOTES_DB: database },
+			);
+			expect(raced).toBe(true);
+			if (action === 'revoke') expect(authenticated).toBeNull();
+			else {
+				if (action === 'expired-snapshot') expect(authenticated).toBeNull();
+				else expect(authenticated?.expiresAt).toBe(newerExpiry);
+				expect(
+					await env.NOTES_DB.prepare('SELECT last_seen_at, expires_at FROM r2_webdav_sessions WHERE id = ?')
+						.bind(session.id)
+						.first(),
+				).toEqual({ last_seen_at: newerSeen, expires_at: newerExpiry });
+			}
+		},
+	);
+
+	it('repairs malformed session activity timestamps once instead of renewing on every request', async () => {
+		const session = await createSession(new Request('https://dav.example.com/'), env);
+		await env.NOTES_DB.prepare('UPDATE r2_webdav_sessions SET last_seen_at = ? WHERE id = ?')
+			.bind('not-a-date', session.id)
+			.run();
+		const request = new Request('https://dav.example.com/api/v1/auth/devices', {
+			headers: { Authorization: `Bearer ${session.token}` },
 		});
-		const authenticated = await authorizeSession(
-			new Request(request, { headers: { Authorization: `Bearer ${session.token}` } }),
-			{ ...env, NOTES_DB: database },
-		);
-		expect(raced).toBe(true);
-		if (action === 'revoke') expect(authenticated).toBeNull();
-		else {
-			expect(authenticated?.expiresAt).toBe(newerExpiry);
-			expect(
-				await env.NOTES_DB.prepare('SELECT last_seen_at, expires_at FROM r2_webdav_sessions WHERE id = ?')
-					.bind(session.id)
-					.first(),
-			).toEqual({ last_seen_at: newerSeen, expires_at: newerExpiry });
-		}
+		expect((await authorizeSession(request, env))?.refreshed).toBe(true);
+		const row = await env.NOTES_DB.prepare('SELECT last_seen_at FROM r2_webdav_sessions WHERE id = ?')
+			.bind(session.id)
+			.first<{ last_seen_at: string }>();
+		expect(Number.isFinite(Date.parse(row!.last_seen_at))).toBe(true);
+		expect((await authorizeSession(request, env))?.refreshed).toBe(false);
 	});
 
 	it.each(['PROPPATCH', 'LOCK', 'UNLOCK'] as const)(

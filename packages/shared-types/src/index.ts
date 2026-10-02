@@ -57,8 +57,8 @@ export function isSessionToken(value: unknown): value is string {
 /** An explicit Bearer credential takes precedence, including when it is malformed. */
 export function getRequestToken(request: Request): string | null {
 	const authorization = request.headers.get('Authorization');
-	if (authorization?.startsWith('Bearer ')) {
-		const token = authorization.slice(7);
+	if (authorization && BEARER_SCHEME.test(authorization)) {
+		const token = /^Bearer +([^\s]+)$/i.exec(authorization)?.[1];
 		return isSessionToken(token) ? token : null;
 	}
 	const cookie = request.headers.get('Cookie')?.match(/(?:^|;\s*)r2_session=([^;]+)/);
@@ -70,6 +70,10 @@ export function getRequestToken(request: Request): string | null {
 		return null;
 	}
 }
+
+// HTTP authentication scheme names are case-insensitive. Keep credential
+// selection and the cookie-origin exemption on the same boundary.
+const BEARER_SCHEME = /^Bearer(?:\s|$)/i;
 
 export function requestOriginAllowed(request: Request, allowedOrigins?: ReadonlySet<string>): boolean {
 	const origin = request.headers.get('Origin');
@@ -86,7 +90,7 @@ export function requestOriginAllowed(request: Request, allowedOrigins?: Readonly
 /** The same cookie boundary applies to JSON, WebDAV, CalDAV and Pages mutations. */
 export function cookieMutationAllowed(request: Request, allowedOrigins?: ReadonlySet<string>): boolean {
 	if (['GET', 'HEAD', 'OPTIONS', 'PROPFIND', 'REPORT'].includes(request.method)) return true;
-	if (request.headers.get('Authorization')?.startsWith('Bearer ')) return true;
+	if (BEARER_SCHEME.test(request.headers.get('Authorization') ?? '')) return true;
 	if (!/(?:^|;\s*)r2_session=/.test(request.headers.get('Cookie') ?? '')) return true;
 	return requestOriginAllowed(request, allowedOrigins);
 }
@@ -137,12 +141,17 @@ export type BodyReadResult<T> = { ok: true; value: T } | { ok: false; tooLarge: 
 
 type BodySource = Pick<Request, 'body' | 'headers'>;
 
-async function rejectBody(source: BodySource, tooLarge: boolean): Promise<BodyReadResult<never>> {
+/** Release an unused stream without replacing the original response on cleanup failure. */
+export async function cancelBody(body: ReadableStream | null | undefined): Promise<void> {
 	try {
-		await source.body?.cancel();
+		await body?.cancel();
 	} catch {
 		// A body already locked or failed by the runtime cannot be cancelled here.
 	}
+}
+
+async function rejectBody(source: BodySource, tooLarge: boolean): Promise<BodyReadResult<never>> {
+	await cancelBody(source.body);
 	return { ok: false, tooLarge };
 }
 

@@ -1,4 +1,11 @@
-import { isRecord, isUuid, readJsonBody, type ApiErrorCode, type ApiResponse } from '@r2-webdav/shared-types';
+import {
+	cancelBody as cancelStream,
+	isRecord,
+	isUuid,
+	readJsonBody,
+	type ApiErrorCode,
+	type ApiResponse,
+} from '@r2-webdav/shared-types';
 import { authenticatedUser, cookieMutationAllowed, withSessionHeaders } from '../../_shared/session';
 
 interface Env {
@@ -401,15 +408,6 @@ function limitedByteStream(body: ReadableStream<Uint8Array>, maxBytes: number): 
 			await finish(true, reason);
 		},
 	});
-}
-
-async function cancelStream(body: ReadableStream | null | undefined): Promise<void> {
-	if (!body) return;
-	try {
-		await body.cancel();
-	} catch {
-		// A rejected or already-locked upstream body must not alter the response class.
-	}
 }
 
 export async function readStreamedAnswer(body: ReadableStream<Uint8Array>): Promise<string> {
