@@ -15,6 +15,7 @@ migrations_dir = "apps/dav-worker/migrations"
 
 [vars]
 CORS_ORIGIN = "https://webdav-ui.127631.xyz"
+MCP_ENABLED = "true"
 
 [observability]
 enabled = true

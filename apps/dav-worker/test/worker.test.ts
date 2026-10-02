@@ -141,6 +141,7 @@ describe('authentication and file API', () => {
 			'0006_login_rate_limit.sql',
 			'0007_note_folder_order.sql',
 			'0008_security_indexes.sql',
+			'0009_mcp_tokens.sql',
 		]);
 		await applyD1Migrations(env.NOTES_DB, migrations);
 

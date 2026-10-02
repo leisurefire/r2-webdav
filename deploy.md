@@ -80,7 +80,7 @@ database_id = "0dcb94cd-c8b4-4dfa-8a32-4328ddae0aa3"
 npm run db:migrate -w @r2-webdav/dav-worker
 ```
 
-该命令会按文件名顺序应用 `apps/dav-worker/migrations/` 中所有尚未执行的 migration；当前基线为 `0001`–`0008`：`0001`–`0004` 建立会话、便签、嵌套目录和 AI 对话数据，`0005` 重建目录表并约束同级目录名称，`0006`–`0007` 增加登录限流与稳定排序索引，`0008` 增加并发 lease、AI 限流、安全索引以及目录父级、循环和 100 层总深度校验 trigger。Worker 运行时的幂等初始化不能替代 migration，Pages Functions 也不负责建表，因此正式部署必须应用全部待处理文件。
+该命令会按文件名顺序应用 `apps/dav-worker/migrations/` 中所有尚未执行的 migration；当前基线为 `0001`–`0009`：`0001`–`0004` 建立会话、便签、嵌套目录和 AI 对话数据，`0005` 重建目录表并约束同级目录名称，`0006`–`0007` 增加登录限流与稳定排序索引，`0008` 增加并发 lease、AI 限流、安全索引以及目录父级、循环和 100 层总深度校验 trigger，`0009` 增加独立 MCP 令牌及限流状态表。Worker 运行时的幂等初始化不能替代 migration，Pages Functions 也不负责建表，因此正式部署必须应用全部待处理文件。
 
 升级已有部署时，先创建可恢复的 D1 备份或导出，并确认旧版本仍可读取迁移后的 schema。由于 `0005` 会重建目录表、`0008` 会增加 trigger，不要在 migration 完成前部署依赖新 schema 的 Worker 或 Pages。先查看待应用项：
 

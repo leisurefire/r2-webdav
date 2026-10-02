@@ -77,6 +77,7 @@ Set `VITE_API_BASE=https://dav.example.com` for the Pages production build. Do n
 - CalDAV discovery: `https://dav.example.com/.well-known/caldav`
 - CalDAV home: `https://dav.example.com/caldav/default/calendars/`
 - JSON API: `https://dav.example.com/api/v1/`
+- MCP (opt-in): `https://dav.example.com/mcp` — [setup, tools, and security boundaries](mcp.md)
 - Pages Notes API: `https://app.example.com/api/v1/notes`
 - Pages SPA: `/login`, `/files`, `/calendar`, `/notes`, `/settings`
 - Product site and docs: `/about/`, `/about/docs/`

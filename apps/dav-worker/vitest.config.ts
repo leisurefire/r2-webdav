@@ -16,6 +16,7 @@ export default defineConfig({
 					USERNAME: 'test-user',
 					PASSWORD: 'test-password',
 					CORS_ORIGIN: 'https://app.example.com',
+					MCP_ENABLED: 'false',
 					TEST_MIGRATIONS: testMigrations,
 				},
 			},

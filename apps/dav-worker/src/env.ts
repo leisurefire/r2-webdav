@@ -6,6 +6,7 @@ export interface Env {
 	USERNAME: string;
 	PASSWORD: string;
 	CORS_ORIGIN?: string;
+	MCP_ENABLED?: string;
 }
 
 export const DEFAULT_USER = 'default';

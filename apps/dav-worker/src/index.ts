@@ -6,6 +6,8 @@ import { handleCalDav } from './caldav';
 import { cancelBody, jsonError } from './shared/http';
 import { ensureStorage } from './shared/storage';
 import { handleWebDav } from './webdav';
+import { handleMcp } from './mcp';
+import { handleMcpTokens } from './mcp/auth';
 
 const METHODS = [
 	'GET',
@@ -81,7 +83,7 @@ function applyCors(request: Request, response: Response, env: Env): Response {
 	headers.set('Access-Control-Allow-Methods', METHODS.join(', '));
 	headers.set(
 		'Access-Control-Allow-Headers',
-		'Authorization, Content-Type, Depth, Overwrite, Destination, Range, If, Lock-Token, Timeout, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since',
+		'Authorization, Content-Type, Depth, Overwrite, Destination, Range, If, Lock-Token, Timeout, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since, MCP-Protocol-Version',
 	);
 	headers.set(
 		'Access-Control-Expose-Headers',
@@ -136,6 +138,11 @@ export default {
 
 async function handleRequest(request: Request, env: Env): Promise<Response> {
 	const url = new URL(request.url);
+	if (url.pathname === '/mcp') {
+		const response = await handleMcp(request, env, configuredCorsOrigins(env));
+		response.headers.set('Cache-Control', 'no-store');
+		return applyCors(request, response, env);
+	}
 	const isApi = url.pathname.startsWith('/api/v1/');
 	const isCalDav =
 		url.pathname === '/caldav' || url.pathname.startsWith('/caldav/') || url.pathname === '/.well-known/caldav';
@@ -186,7 +193,10 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 			return applyCors(request, unauthorized(true), env);
 		}
 		if (!isLogin && !isHealth && !url.pathname.startsWith('/api/v1/auth/')) await ensureStorage(env.bucket);
-		const response = await handleApi(request, env, session);
+		const isMcpTokens =
+			url.pathname === '/api/v1/auth/mcp-tokens' || url.pathname.startsWith('/api/v1/auth/mcp-tokens/');
+		const response =
+			isMcpTokens && session ? await handleMcpTokens(request, env, session) : await handleApi(request, env, session);
 		if (session?.refreshed && !response.headers.has('Set-Cookie')) {
 			const headers = new Headers(response.headers);
 			headers.set('Set-Cookie', sessionCookie(session.token));
