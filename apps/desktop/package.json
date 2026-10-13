@@ -1,0 +1,17 @@
+{
+	"name": "@r2-webdav/desktop",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"icons": "tauri icon ../web/src/favicon.png --output src-tauri/icons",
+		"dev": "npm run icons && tauri dev",
+		"build": "npm run icons && tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked",
+		"check:native": "cargo check --manifest-path src-tauri/Cargo.toml --locked",
+		"test:native": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+		"tauri": "tauri"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "^2.0.0"
+	}
+}

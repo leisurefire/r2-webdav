@@ -22,6 +22,34 @@ describe('recent command persistence', () => {
 	});
 });
 
+it('updates newly inserted command controls without rescanning on editor text changes', async () => {
+	document.body.innerHTML =
+		'<main><div class="cm-content"></div><button data-command-id="global.settings"></button></main>';
+	const frames: FrameRequestCallback[] = [];
+	vi.stubGlobal(
+		'requestAnimationFrame',
+		vi.fn((callback: FrameRequestCallback) => frames.push(callback)),
+	);
+	vi.stubGlobal('cancelAnimationFrame', vi.fn());
+	const { installCommandHintSync } = await import('./commands');
+	const stop = installCommandHintSync();
+	try {
+		expect(document.querySelector('button')?.getAttribute('aria-keyshortcuts')).toBeTruthy();
+		document.querySelector('.cm-content')!.append(document.createElement('span'));
+		await Promise.resolve();
+		expect(frames).toHaveLength(0);
+		const button = document.createElement('button');
+		button.dataset.commandId = 'global.palette';
+		document.querySelector('main')!.append(button);
+		await Promise.resolve();
+		expect(frames).toHaveLength(1);
+		frames[0](0);
+		expect(button.getAttribute('aria-keyshortcuts')).toBeTruthy();
+	} finally {
+		stop();
+	}
+});
+
 it('does not fall back to a background note editor while the active editor loads', async () => {
 	const values = new Map<string, string>();
 	vi.stubGlobal('localStorage', {

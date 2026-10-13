@@ -1,3 +1,5 @@
+import { isDesktop, openProductSite } from './platform/desktop';
+import { showDesktopMenu } from './platform/desktopMenus';
 import {
 	Archive,
 	ArrowUp,
@@ -99,6 +101,7 @@ import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
 import { tryGetLocalStorage, trySetLocalStorage } from './utils/storage';
 
 export { html } from './ui/markup';
+export { closeActionMenus } from './ui/menus';
 
 export type Page = 'files' | 'calendar' | 'notes' | 'links';
 export const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -325,7 +328,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		document.dispatchEvent(new CustomEvent('truespace:open-shortcuts'));
 	});
 	cachedElements.aboutOpen?.addEventListener('click', () => {
-		location.assign('/about/');
+		void openProductSite().catch((error: unknown) => toast(errorMessage(error)));
 	});
 	const { accountPopover, brandAccountToggle, mobileAccountToggle, accountWrap } = cachedElements;
 	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY);
@@ -362,17 +365,27 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			closeAccountMenu();
 			mobileViewport.removeEventListener?.('change', closeAccountMenuForViewport);
 		});
+	const openAccountMenu = (accountToggle: HTMLButtonElement, keyboard: boolean) => {
+		const opening = accountPopover?.hidden ?? false;
+		if (opening) activeAccountToggle = accountToggle;
+		if (accountPopover) accountPopover.hidden = !opening;
+		accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', String(opening)));
+		accountWrap?.classList.toggle('open', opening);
+		if (opening && keyboard) accountItems()[0]?.focus();
+		if (opening) document.addEventListener('click', closeAccountMenu);
+		else closeAccountMenu();
+	};
 	accountToggles.forEach((accountToggle) =>
 		accountToggle.addEventListener('click', (event) => {
 			event.stopPropagation();
-			const opening = accountPopover?.hidden ?? false;
-			if (opening) activeAccountToggle = accountToggle;
-			if (accountPopover) accountPopover.hidden = !opening;
-			accountToggles.forEach((toggle) => toggle.setAttribute('aria-expanded', String(opening)));
-			accountWrap?.classList.toggle('open', opening);
-			if (opening && event.detail === 0) accountItems()[0]?.focus();
-			if (opening) document.addEventListener('click', closeAccountMenu);
-			else closeAccountMenu();
+			if (isDesktop && accountPopover) {
+				closeAccountMenu();
+				void showDesktopMenu(accountPopover, accountToggle).then((shown) => {
+					if (!shown && accountToggle.isConnected) openAccountMenu(accountToggle, event.detail === 0);
+				});
+				return;
+			}
+			openAccountMenu(accountToggle, event.detail === 0);
 		}),
 	);
 	accountToggles.forEach((accountToggle) =>
@@ -380,6 +393,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
 			event.preventDefault();
 			if (accountPopover?.hidden) accountToggle.click();
+			if (isDesktop) return;
 			const items = accountItems();
 			items[event.key === 'ArrowUp' ? items.length - 1 : 0]?.focus();
 		}),
@@ -428,59 +442,6 @@ export function shell(page: Page, content = loadingMarkup()): void {
 export function sidebarContext(): HTMLElement | null {
 	return document.querySelector<HTMLElement>('#sidebar-context');
 }
-
-export function closeActionMenus(except?: HTMLElement): void {
-	document.querySelectorAll<HTMLElement>('[data-action-menu].open').forEach((menu) => {
-		if (menu === except) return;
-		menu.classList.remove('open');
-		menu.querySelector<HTMLElement>('[data-menu-toggle]')?.setAttribute('aria-expanded', 'false');
-	});
-}
-
-function menuItems(menu: HTMLElement): HTMLButtonElement[] {
-	return [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].filter((item) => !item.disabled);
-}
-
-document.addEventListener('click', (event) => {
-	const target = event.target instanceof Element ? event.target : null;
-	const toggle = target?.closest<HTMLElement>('[data-menu-toggle]');
-	if (toggle) {
-		event.preventDefault();
-		event.stopPropagation();
-		const menu = toggle.closest<HTMLElement>('[data-action-menu]');
-		if (!menu) return;
-		const opening = !menu.classList.contains('open');
-		closeActionMenus(menu);
-		menu.classList.toggle('open', opening);
-		toggle.setAttribute('aria-expanded', String(opening));
-		if (opening && event instanceof MouseEvent && event.detail === 0) menuItems(menu)[0]?.focus();
-		return;
-	}
-	closeActionMenus();
-});
-
-document.addEventListener('keydown', (event) => {
-	const target = event.target instanceof Element ? event.target : null;
-	const menu = target?.closest<HTMLElement>('[data-action-menu].open');
-	if (event.key === 'Escape') {
-		const toggle = menu?.querySelector<HTMLElement>('[data-menu-toggle]');
-		closeActionMenus();
-		toggle?.focus();
-		return;
-	}
-	if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-	const items = menuItems(menu);
-	if (!items.length) return;
-	event.preventDefault();
-	const current = items.indexOf(document.activeElement as HTMLButtonElement);
-	const index =
-		event.key === 'Home'
-			? 0
-			: event.key === 'End'
-				? items.length - 1
-				: (Math.max(0, current) + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-	items[index].focus();
-});
 
 export function confirmAction(
 	title: string,

@@ -1,0 +1,35 @@
+/* Presentation shared by note menus in the page and in companion popup windows. */
+.action-menu-popover [role='menuitemcheckbox'] .note-menu-check {
+	margin-left: auto;
+	opacity: 0;
+}
+
+.action-menu-popover [role='menuitemcheckbox'][aria-checked='true'] .note-menu-check {
+	opacity: 1;
+}
+
+/* Keep font cards distinct from the ordinary menu rows, including after a selection refresh. */
+.action-menu-popover .note-font-choice {
+	border: 1px solid transparent;
+	gap: 6px;
+	padding: 8px 6px;
+	background: var(--elevated-bg);
+	color: var(--ink);
+}
+
+.action-menu-popover .note-font-choice:hover {
+	background: var(--hover-bg);
+}
+
+.action-menu-popover .note-font-card .note-font-choice[aria-checked='true'] {
+	border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+	background: color-mix(in srgb, var(--accent) 8%, var(--panel-bg, #fff));
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.desktop-popup-menu .custom-select-search {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--elevated-bg);
+}

@@ -2,6 +2,9 @@ import { Check, ChevronDown, Search, createElement, type IconNode } from 'lucide
 import { locale } from '../i18n';
 import { onDisconnect } from './lifecycle';
 import { createButtonElement, createInputElement } from './elements';
+import { isDesktop } from '../platform/desktop';
+import { cancelDesktopMenu, showDesktopMenu } from '../platform/desktopMenus';
+import { filterSelectMenu, installMenuInteractions, visibleMenuItems } from './menuInteractions';
 
 export interface DropdownAction {
 	id: string;
@@ -91,10 +94,10 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	select.classList.add('custom-select-native');
 	select.tabIndex = -1;
 	let open = false;
-	let typeahead = '';
-	let typeaheadTimer = 0;
 	let focusFrame = 0;
 	let destroyed = false;
+	let nativeOpening = false;
+	let nativeRequest = 0;
 
 	const selectedOption = () => select.selectedOptions[0] ?? select.options[0];
 	const accessibleLabel = () => {
@@ -141,8 +144,11 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		menu.style.bottom = 'auto';
 	};
 	const close = () => {
-		window.clearTimeout(typeaheadTimer);
-		typeahead = '';
+		if (nativeOpening) {
+			cancelDesktopMenu(menu);
+			nativeOpening = false;
+			nativeRequest += 1;
+		}
 		if (focusFrame) cancelAnimationFrame(focusFrame);
 		focusFrame = 0;
 		if (!open) return;
@@ -161,17 +167,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		button.setAttribute('aria-expanded', 'false');
 		root.classList.remove('open');
 	};
-	const visibleOptions = () =>
-		[...menu.querySelectorAll<HTMLButtonElement>('.custom-select-option:not(:disabled)')].filter(
-			(item) => !item.closest<HTMLElement>('.custom-select-row')?.hidden,
-		);
-	const focusOption = (offset: number) => {
-		const rows = visibleOptions();
-		if (!rows.length) return;
-		const active =
-			document.activeElement instanceof HTMLElement ? rows.indexOf(document.activeElement as HTMLButtonElement) : -1;
-		rows[active < 0 ? (offset < 0 ? rows.length - 1 : 0) : (active + offset + rows.length) % rows.length].focus();
-	};
+	const visibleOptions = () => visibleMenuItems(menu, '.custom-select-option');
 	const choose = (value: string) => {
 		if (select.value !== value) {
 			select.value = value;
@@ -183,6 +179,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 		button.focus();
 	};
 	const refresh = () => {
+		if (nativeOpening) close();
 		const current = selectedOption();
 		const fieldLabel = accessibleLabel();
 		const currentLabelText = current?.label ?? '';
@@ -216,6 +213,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			choice.disabled =
 				option.disabled || (option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled);
 			choice.dataset.value = option.value;
+			choice.dataset.nativeMenuLabel = group ? `${group} · ${option.label}` : option.label;
 			const check = createElement(Check);
 			check.classList.add('custom-select-check');
 			const label = document.createElement('span');
@@ -229,6 +227,13 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			choice.addEventListener('click', (event) => {
 				event.preventDefault();
 				event.stopPropagation();
+				if (
+					select.disabled ||
+					!select.contains(option) ||
+					option.disabled ||
+					(option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled)
+				)
+					return;
 				choose(option.value);
 			});
 			row.append(choice);
@@ -238,10 +243,13 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 				});
 				actionButton.title = action.label;
 				actionButton.setAttribute('aria-label', action.label);
+				actionButton.dataset.nativeMenuAction = '';
+				actionButton.dataset.nativeMenuLabel = `${action.label} · ${option.label}`;
 				actionButton.append(createElement(action.icon));
 				actionButton.addEventListener('click', (event) => {
 					event.preventDefault();
 					event.stopPropagation();
+					if (select.disabled || !select.contains(option)) return;
 					close();
 					void options.onAction?.(action, option);
 				});
@@ -256,26 +264,9 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	};
 	const applySearch = () => {
 		if (!searchInput) return;
-		const query = searchInput.value.trim().toLocaleLowerCase();
-		let visible = 0;
-		const rows = [...optionList.querySelectorAll<HTMLElement>('.custom-select-row')];
-		for (const row of rows) {
-			const matches = !query || (row.dataset.searchText ?? '').includes(query);
-			row.hidden = !matches;
-			if (matches) visible += 1;
-		}
-		optionList.querySelectorAll<HTMLElement>('.custom-select-group-label').forEach((heading) => {
-			heading.hidden = !rows.some((row) => row.dataset.group === heading.dataset.group && !row.hidden);
-		});
-		let empty = optionList.querySelector<HTMLElement>('.custom-select-empty');
-		if (!visible && query) {
-			empty ??= document.createElement('div');
-			empty.className = 'custom-select-empty';
-			empty.textContent = locale === 'zh' ? '没有匹配项' : 'No matches';
-			if (!empty.parentElement) optionList.append(empty);
-		} else empty?.remove();
+		filterSelectMenu(menu, searchInput.value, locale === 'zh' ? '没有匹配项' : 'No matches');
 	};
-	const show = () => {
+	const showWebMenu = () => {
 		if (destroyed || !root.isConnected || open || select.disabled) return;
 		ensureMounted();
 		refresh();
@@ -308,6 +299,25 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			selected?.focus({ preventScroll: true });
 		});
 	};
+	const show = () => {
+		if (destroyed || !root.isConnected || open || select.disabled || nativeOpening) return;
+		if (isDesktop) {
+			ensureMounted();
+			refresh();
+			nativeOpening = true;
+			const request = ++nativeRequest;
+			void showDesktopMenu(menu, options.getAnchor?.() ?? button, {
+				minWidth: options.menuMinWidth,
+				focus: options.searchable ? 'search' : 'selected',
+			}).then((shown) => {
+				if (request !== nativeRequest) return;
+				nativeOpening = false;
+				if (!shown && !destroyed && root.isConnected) showWebMenu();
+			});
+			return;
+		}
+		showWebMenu();
+	};
 
 	button.addEventListener('click', () => (open ? close() : show()));
 	button.addEventListener('keydown', (event) => {
@@ -316,38 +326,19 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			show();
 		}
 	});
-	menu.addEventListener('keydown', (event) => {
-		if (event.key === 'Tab') {
-			// Resume native tab order from the select, even when the menu is portalled.
+	const stopMenuInteractions = installMenuInteractions(menu, {
+		itemSelector: '.custom-select-option',
+		searchInput,
+		onTab: () => {
 			close();
 			(options.hideTrigger ? options.getAnchor?.() : button)?.focus();
-		} else if (event.key === 'Escape') {
-			event.preventDefault();
+		},
+		onEscape: () => {
 			close();
-			button.focus();
-		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-			event.preventDefault();
-			focusOption(event.key === 'ArrowDown' ? 1 : -1);
-		} else if (event.key === 'Home' || event.key === 'End') {
-			event.preventDefault();
-			const rows = visibleOptions();
-			rows[event.key === 'Home' ? 0 : rows.length - 1]?.focus();
-		} else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-			typeahead += event.key.toLocaleLowerCase();
-			window.clearTimeout(typeaheadTimer);
-			typeaheadTimer = window.setTimeout(() => (typeahead = ''), 500);
-			const match = visibleOptions().find((item) => item.textContent?.trim().toLocaleLowerCase().startsWith(typeahead));
-			match?.focus();
-		}
+			(options.hideTrigger ? options.getAnchor?.() : button)?.focus();
+		},
 	});
 	searchInput?.addEventListener('input', applySearch);
-	searchInput?.addEventListener('keydown', (event) => {
-		if (event.key === 'ArrowDown') {
-			event.preventDefault();
-			event.stopPropagation();
-			focusOption(1);
-		} else if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
-	});
 	// Keep wheel scrolling on the option list instead of the settings panel behind it.
 	menu.addEventListener(
 		'wheel',
@@ -399,7 +390,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 			window.removeEventListener('scroll', onViewportChange, true);
 			window.visualViewport?.removeEventListener('resize', onViewportChange);
 			window.visualViewport?.removeEventListener('scroll', onViewportChange);
-			window.clearTimeout(typeaheadTimer);
+			stopMenuInteractions();
 			select.removeEventListener('change', refresh);
 			select.removeEventListener('focus', onSelectFocus);
 			menu.remove();

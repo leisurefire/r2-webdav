@@ -14,6 +14,8 @@
 		"audit": "npm audit --audit-level=low",
 		"dev": "npm run dev -w @r2-webdav/dav-worker",
 		"dev:web": "npm run dev -w @r2-webdav/web",
+		"dev:desktop": "npm run dev -w @r2-webdav/desktop",
+		"build:desktop": "npm run build -w @r2-webdav/desktop",
 		"build": "npm run build -w @r2-webdav/web",
 		"build:site": "npm run build -w @r2-webdav/site",
 		"build:site:gh": "npm run build:gh -w @r2-webdav/site",

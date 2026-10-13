@@ -597,6 +597,7 @@ input[type='checkbox'] {
 }
 
 .action-menu-popover button,
+.account-popover button,
 .ui-menu-popover button,
 .ai-polish-menu button {
 	min-height: var(--menu-row-height);
@@ -606,6 +607,14 @@ input[type='checkbox'] {
 	color: var(--muted);
 }
 
+.account-popover button {
+	height: auto;
+	gap: 8px;
+	padding: 6px 8px;
+}
+
+.account-popover button:focus-visible,
+.account-popover button:hover:not(:disabled),
 .action-menu-popover button:hover:not(:disabled),
 .ui-menu-popover button:hover:not(:disabled),
 .ai-polish-menu button:hover:not(:disabled),
@@ -617,6 +626,14 @@ input[type='checkbox'] {
 	background: var(--hover-bg);
 	color: var(--ink);
 	box-shadow: none;
+}
+
+.account-popover button > svg,
+.action-menu-popover button > svg,
+.ui-menu-popover button > svg {
+	width: 16px;
+	height: 16px;
+	flex: none;
 }
 
 .action-menu-popover button.danger,
@@ -841,40 +858,94 @@ dialog::backdrop {
 	}
 }
 
-.confirm-dialog-body {
-	padding: 20px;
+/* Shared confirmation/input content works in browser dialogs and owned windows. */
+.shared-dialog-host {
+	min-height: 0;
+	overflow: hidden;
 }
 
-.confirm-dialog-body h2 {
+.ui-modal--small.shared-dialog-host {
+	width: min(420px, calc(100vw - 28px));
+	max-height: calc(var(--app-viewport-height) - var(--safe-area-top) - var(--safe-area-bottom) - 28px);
+}
+
+.shared-dialog-form {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	max-height: inherit;
+	min-height: 0;
+	margin: 0;
+}
+
+.shared-dialog-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 24px;
+}
+
+.shared-dialog-content h2 {
 	margin: 0;
 	padding: 0;
-	font-size: 15px;
+	font-size: 19px;
 	font-weight: 650;
-	line-height: 1.45;
-	text-align: center;
-}
-
-.confirm-dialog-body > .muted {
-	margin: 6px 0 0;
-	padding: 0 4px;
-	font-size: 12px;
-	line-height: 1.45;
-	text-align: center;
+	line-height: 1.4;
+	text-align: left;
 	overflow-wrap: anywhere;
 }
 
-.confirm-dialog-body .dialog-actions {
-	display: grid;
-	grid-template-columns: 1fr;
-	gap: 8px;
-	margin: 12px 0 0;
-	padding: 0;
+.shared-dialog-content > .field {
+	margin: 20px 0 0;
 }
 
-.confirm-dialog-body .button {
-	width: 100%;
-	height: 32px;
-	min-height: 32px;
+.shared-dialog-message {
+	margin: 12px 0 0;
+	font-size: 13px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.shared-dialog-validation {
+	margin: 8px 0 0;
+	min-height: 3em;
+	color: var(--danger);
+	font-size: 12px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+/* Validation must not resize an owned window or push its actions out of view. */
+.shared-dialog-validation[hidden] {
+	display: block !important;
+	visibility: hidden;
+}
+
+.shared-dialog-form .dialog-actions {
+	flex: none;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 0;
+	padding: 16px 24px;
+	border-top: 1px solid var(--line);
+	background: var(--surface);
+}
+
+.shared-dialog-form .dialog-actions .button {
+	min-width: 88px;
+	height: auto;
+	min-height: var(--control-height);
+	padding-block: 7px;
+	line-height: 1.4;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.shortcut-window .command-result:hover {
+	background: transparent;
+	cursor: default;
 }
 
 /* Status and feedback */

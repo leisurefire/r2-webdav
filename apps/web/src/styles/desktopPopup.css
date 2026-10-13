@@ -1,0 +1,108 @@
+/* The popup contains the shared component, not a scaled-down application page. */
+html[data-desktop-popup='true'],
+html[data-desktop-popup='true'] body {
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	min-height: 0;
+	margin: 0;
+	background: transparent;
+	overflow: hidden;
+}
+
+#popup-root {
+	width: 100%;
+	height: 100%;
+	padding: 6px;
+	overflow: hidden;
+}
+
+.popup-measuring #popup-root {
+	height: auto;
+	max-height: var(--popup-max-height);
+}
+
+.desktop-popup-content {
+	width: 100%;
+	height: 100%;
+	max-height: 100%;
+}
+
+.popup-measuring .desktop-popup-content {
+	height: auto;
+	max-height: calc(var(--popup-max-height) - 12px);
+}
+
+html[data-desktop-popup='true'] .desktop-popup-menu {
+	position: relative !important;
+	inset: auto !important;
+	display: block !important;
+	width: 100% !important;
+	min-width: 0 !important;
+	max-width: none !important;
+	height: auto;
+	max-height: 100%;
+	margin: 0 !important;
+	transform: none !important;
+	animation: none !important;
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	box-shadow: 0 2px 5px rgb(0 0 0 / 0.12);
+}
+
+/* The source action menu inherits its row layout from .action-menu.open. */
+html[data-desktop-popup='true']
+	.desktop-popup-menu:is(.action-menu-popover, .ui-menu-popover):not(.custom-select-menu) {
+	display: grid !important;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: 1px;
+}
+
+html[data-desktop-popup='true'].popup-measuring .desktop-popup-menu {
+	max-height: calc(var(--popup-max-height) - 12px);
+}
+
+/* Filtering must not leave an invisible hit area below the menu in its fixed-size window. */
+html[data-desktop-popup='true']:not(.popup-measuring)
+	.desktop-popup-menu.custom-select-menu:has(.custom-select-search) {
+	height: 100%;
+}
+
+html[data-desktop-popup='true'] .desktop-popup-menu button {
+	min-height: var(--menu-row-height);
+}
+
+/* These actions were visible in the owner; a compact popup is still a desktop surface. */
+html[data-desktop-popup='true']
+	.desktop-popup-menu
+	.desktop-only-action[data-popup-action]:not([hidden]):not([aria-hidden='true']) {
+	display: flex !important;
+}
+
+html[data-desktop-popup='true'] .shared-dialog-host {
+	width: 100%;
+	height: 100%;
+	max-height: 100%;
+	border: 1px solid var(--line);
+	border-radius: var(--overlay-radius);
+	background: var(--panel-bg);
+	color: var(--ink);
+	box-shadow: 0 2px 5px rgb(0 0 0 / 0.12);
+	overflow: hidden;
+}
+
+html[data-desktop-popup='true'].popup-measuring .shared-dialog-host {
+	height: auto;
+	max-height: calc(var(--popup-max-height) - 12px);
+}
+
+html[data-desktop-popup='true'] .shared-dialog-form {
+	max-height: 100%;
+}
+
+html[data-desktop-popup='true'].popup-measuring .shared-dialog-form {
+	height: auto;
+	max-height: calc(var(--popup-max-height) - 14px);
+}

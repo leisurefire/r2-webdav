@@ -1,0 +1,30 @@
+fn main() {
+    println!("cargo:rerun-if-changed=../desktop.config.json");
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "desktop_status",
+            "desktop_login",
+            "desktop_clear_session",
+            "desktop_fetch",
+            "desktop_read",
+            "desktop_cancel",
+            "desktop_stage",
+            "desktop_write",
+            "desktop_upload",
+            "desktop_download",
+            "desktop_show",
+            "desktop_open_url",
+            "desktop_prepare",
+            "desktop_open_settings",
+            "desktop_open_shortcuts",
+            "desktop_confirm",
+            "desktop_popup_menu",
+            "desktop_popup_cancel",
+            "desktop_prompt",
+            "desktop_popup_init",
+            "desktop_popup_ready",
+            "desktop_popup_resolve",
+        ]),
+    ))
+    .expect("failed to build desktop permissions");
+}

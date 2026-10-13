@@ -1,0 +1,16 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "shortcuts",
+	"description": "Local read-only keyboard reference companion",
+	"windows": ["shortcuts"],
+	"platforms": ["windows"],
+	"permissions": [
+		"core:default",
+		"core:window:allow-destroy",
+		"core:window:allow-close",
+		"core:window:allow-start-dragging",
+		"core:window:allow-toggle-maximize",
+		"allow-desktop-status",
+		"allow-desktop-show"
+	]
+}

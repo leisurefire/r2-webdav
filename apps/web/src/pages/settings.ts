@@ -12,6 +12,17 @@ import {
 import { confirmAction, errorMessage, html, loadingMarkup, navigate, refreshIcons, render, toast } from '../shell';
 import { locale, setLocale, t, type Locale, type MessageKey } from '../i18n';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
+import { onDisconnect } from '../ui/lifecycle';
+import { isDesktop } from '../platform/desktop';
+import {
+	closeSettingsWindow,
+	initializeSettingsSync,
+	isSettingsWindow,
+	listenForSettingsTab,
+	openDesktopSettings,
+	parseSettingsTab,
+	type SettingsTab,
+} from '../platform/desktopSettings';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import {
 	buttonMarkup,
@@ -28,7 +39,14 @@ import {
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
 
-type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
+export type { SettingsTab } from '../platform/desktopSettings';
+
+let settingsCleanup: (() => void) | undefined;
+
+export function disposeSettings(): void {
+	settingsCleanup?.();
+	settingsCleanup = undefined;
+}
 
 const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
 	{ id: 'connection', icon: 'cloud', zh: '连接', en: 'Connection' },
@@ -86,16 +104,25 @@ function deviceMarkup(device: DeviceSession): string {
 }
 
 export async function openSettingsModal(initialTab: SettingsTab = 'connection'): Promise<void> {
-	const currentDialog = document.querySelector<HTMLDialogElement>('#settings-dialog');
-	if (currentDialog?.open) currentDialog.close();
-	else currentDialog?.remove();
+	if (isDesktop && !isSettingsWindow) return openDesktopSettings(initialTab);
+	if (isSettingsWindow) return renderSettingsWindow(initialTab);
+	await mountSettings(initialTab, false);
+}
+
+export async function renderSettingsWindow(initialTab: SettingsTab = 'connection'): Promise<void> {
+	await mountSettings(parseSettingsTab(initialTab), true);
+}
+
+async function mountSettings(initialTab: SettingsTab, standalone: boolean): Promise<void> {
+	disposeSettings();
 	const davOrigin = API_BASE || location.origin;
 	let models = availableAiModels();
 	const calendarWeekStart = tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
 	const calendarLunar = tryGetLocalStorage('r2_calendar_lunar') !== '0';
 	const calendarChinaHolidays = tryGetLocalStorage('r2_calendar_china_holidays') !== '0';
-	const dialog = createModalDialog('large', 'settings-dialog');
-	dialog.id = 'settings-dialog';
+	const dialog = standalone ? document.createElement('main') : createModalDialog('large', 'settings-dialog');
+	dialog.id = standalone ? 'settings-window' : 'settings-dialog';
+	if (standalone) dialog.className = 'settings-window';
 	dialog.setAttribute('aria-labelledby', `settings-modal-title-${initialTab}`);
 	const settingsTabs = tabs
 		.map((tab) =>
@@ -130,7 +157,7 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 		}),
 	].join('');
 	dialog.innerHTML = `<div class="settings-modal-shell">
-		${iconButtonMarkup({ icon: 'x', label: label('关闭', 'Close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
+		${standalone ? '' : iconButtonMarkup({ icon: 'x', label: label('关闭', 'Close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
 			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
 			<div class="settings-panels">
@@ -146,7 +173,7 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 				</section>
 				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
 					<p class="muted" data-ai-privacy-notice>${label('Notes/Calendar AI 会把你提交的选区和上下文发送到固定的第三方上游 newapi.127631.xyz。部署者应评估内容隐私以及 API_KEY 暴露与滥用风险。', 'Notes/Calendar AI sends the selection and context you submit to the fixed third-party upstream newapi.127631.xyz. Deployers should assess content privacy and API_KEY exposure or abuse risks.')}</p>
-					<div class="settings-ai-grid">${aiActions.map((action) => aiModelField(action, models)).join('')}</div>
+					<div class="settings-ai-grid"></div>
 					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
 				</section>
 				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
@@ -154,15 +181,35 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 		</div>
 	</div>`;
 	let disposed = false;
-	showModalDialog(dialog, { dismissOnBackdrop: true, onClose: () => (disposed = true) });
+	const cleanups: Array<() => void> = [];
+	const dropdowns: CustomSelectHandle[] = [];
+	const dispose = () => {
+		if (disposed) return;
+		disposed = true;
+		for (const cleanup of cleanups) cleanup();
+		for (const dropdown of dropdowns) dropdown.destroy();
+		dialog.remove();
+	};
+	settingsCleanup = dispose;
+	if (standalone) {
+		const app = document.querySelector('#app');
+		if (!app) throw new Error('Settings window is missing its app root');
+		app.replaceChildren(dialog);
+		cleanups.push(onDisconnect(dialog, dispose));
+	} else showModalDialog(dialog as HTMLDialogElement, { dismissOnBackdrop: true, onClose: dispose });
 	refreshIcons();
 	let activeTab = initialTab;
 	let devicesLoaded = false;
-	const close = () => dialog.close();
+	let devicesLoading = false;
+	const close = () => {
+		if (standalone) void closeSettingsWindow().catch((error) => toast(errorMessage(error)));
+		else (dialog as HTMLDialogElement).close();
+	};
 	const loadDevices = async (force = false) => {
-		if (devicesLoaded && !force) return;
+		if (devicesLoading || (devicesLoaded && !force)) return;
 		const host = dialog.querySelector<HTMLElement>('[data-settings-devices]');
 		if (!host) return;
+		devicesLoading = true;
 		host.innerHTML = loadingMarkup(true);
 		try {
 			const devices = await api.devices();
@@ -174,25 +221,36 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 			refreshIcons();
 			host.querySelectorAll<HTMLButtonElement>('[data-revoke]').forEach((button) => {
 				button.addEventListener('click', async () => {
+					if (button.disabled) return;
 					const device = devices.find((item) => item.id === button.dataset.revoke);
 					if (!(await confirmAction(`${t('revoke')}?`, device?.name ?? '', t('revoke')))) return;
+					if (disposed) return;
+					button.disabled = true;
 					try {
 						const result = await api.deleteDevice(button.dataset.revoke!);
 						if (result.current) {
-							close();
-							navigate('/login');
+							if (standalone) close();
+							else {
+								close();
+								navigate('/login');
+							}
 						} else await loadDevices(true);
 					} catch (error) {
-						toast(errorMessage(error));
+						if (!disposed) toast(errorMessage(error));
+					} finally {
+						button.disabled = false;
 					}
 				});
 			});
 		} catch (error) {
 			if (disposed || !dialog.isConnected) return;
 			host.innerHTML = errorBannerMarkup(errorMessage(error));
+		} finally {
+			devicesLoading = false;
 		}
 	};
 	const activate = (tab: SettingsTab) => {
+		if (disposed) return;
 		activeTab = tab;
 		dialog.setAttribute('aria-labelledby', `settings-modal-title-${tab}`);
 		dialog.querySelectorAll<HTMLElement>('[data-settings-tab]').forEach((button) => {
@@ -205,6 +263,7 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 			.querySelectorAll<HTMLElement>('[data-settings-panel]')
 			.forEach((panel) => (panel.hidden = panel.dataset.settingsPanel !== tab));
 		if (tab === 'devices') void loadDevices();
+		if (tab === 'ai') initializeAiControls();
 	};
 	dialog
 		.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')
@@ -242,14 +301,20 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 		setLocale((event.target as HTMLSelectElement).value as Locale);
 		trySetLocalStorage('r2_locale', locale);
 		document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-		close();
-		void render().then(() => openSettingsModal('language'));
+		document.dispatchEvent(new CustomEvent('truespace:locale-changed'));
+		if (standalone) void renderSettingsWindow('language');
+		else {
+			close();
+			void render().then(() => openSettingsModal('language'));
+		}
 	});
 	const languageSelect = dialog.querySelector<HTMLSelectElement>('#language-select');
-	if (languageSelect) enhanceSelect(languageSelect);
+	if (languageSelect) dropdowns.push(enhanceSelect(languageSelect));
 	const calendarWeekStartSelect = dialog.querySelector<HTMLSelectElement>('#calendar-week-start');
+	let calendarWeekDropdown: CustomSelectHandle | undefined;
 	if (calendarWeekStartSelect) {
-		enhanceSelect(calendarWeekStartSelect);
+		calendarWeekDropdown = enhanceSelect(calendarWeekStartSelect);
+		dropdowns.push(calendarWeekDropdown);
 		calendarWeekStartSelect.addEventListener('change', () => {
 			trySetLocalStorage('r2_calendar_week_start', calendarWeekStartSelect.value);
 			document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
@@ -276,23 +341,29 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 			);
 			if (custom) {
 				custom.hidden = !isCustom;
-				if (isCustom) custom.value = current;
+				if (isCustom && document.activeElement !== custom) custom.value = current;
 			}
 			modelDropdowns.get(select)?.refresh();
 		});
 	};
-	dialog.querySelectorAll<HTMLSelectElement>('[data-ai-model-select]').forEach((select) => {
-		select.addEventListener('change', () => {
-			const action = select.dataset.aiModelSelect as AiAction;
-			const custom = dialog.querySelector<HTMLInputElement>(`[data-ai-model-custom="${action}"]`);
-			const isCustom = select.value === '__custom__';
-			if (custom) custom.hidden = !isCustom;
-			if (isCustom) custom?.focus();
-			else saveAiModelForAction(action, select.value);
-		});
-		modelDropdowns.set(
-			select,
-			enhanceSelect(select, {
+	let aiControlsInitialized = false;
+	const initializeAiControls = () => {
+		if (aiControlsInitialized) return;
+		aiControlsInitialized = true;
+		const grid = dialog.querySelector<HTMLElement>('.settings-ai-grid');
+		if (grid) grid.innerHTML = aiActions.map((action) => aiModelField(action, models)).join('');
+		dialog.querySelectorAll<HTMLSelectElement>('[data-ai-model-select]').forEach((select) => {
+			select.addEventListener('change', () => {
+				const action = select.dataset.aiModelSelect as AiAction;
+				const custom = dialog.querySelector<HTMLInputElement>(`[data-ai-model-custom="${action}"]`);
+				const isCustom = select.value === '__custom__';
+				if (custom) custom.hidden = !isCustom;
+				if (isCustom) custom?.focus();
+				else saveAiModelForAction(action, select.value);
+			});
+			const dropdown = enhanceSelect(select, {
+				searchable: true,
+				searchPlaceholder: label('搜索模型…', 'Search models…'),
 				getActions: (option) =>
 					option.value === '__custom__'
 						? []
@@ -302,32 +373,80 @@ export async function openSettingsModal(initialTab: SettingsTab = 'connection'):
 					saveAvailableAiModels(models);
 					refreshModelSelects();
 				},
-			}),
-		);
-	});
-	dialog.querySelectorAll<HTMLInputElement>('[data-ai-model-custom]').forEach((input) => {
-		const save = () => saveAiModelForAction(input.dataset.aiModelCustom as AiAction, input.value);
-		input.addEventListener('change', save);
-		input.addEventListener('blur', save);
-	});
+			});
+			modelDropdowns.set(select, dropdown);
+			dropdowns.push(dropdown);
+		});
+		dialog.querySelectorAll<HTMLInputElement>('[data-ai-model-custom]').forEach((input) => {
+			const save = () => saveAiModelForAction(input.dataset.aiModelCustom as AiAction, input.value);
+			// A native close need not blur the WebView's focused control first.
+			input.addEventListener('input', save);
+			input.addEventListener('change', save);
+			input.addEventListener('blur', save);
+		});
+	};
 	dialog.querySelector<HTMLButtonElement>('#ai-pull-models')?.addEventListener('click', async (event) => {
 		const button = event.currentTarget as HTMLButtonElement;
+		if (button.disabled) return;
 		const text = button.querySelector('span');
 		button.disabled = true;
 		if (text) text.textContent = t('aiPullModelsBusy');
 		try {
 			const remoteModels = await api.aiModels();
+			if (disposed) return;
 			if (!remoteModels.length) throw new Error(label('服务未返回可用模型', 'No models returned by the provider'));
 			saveAvailableAiModels(remoteModels);
 			models = availableAiModels();
 			refreshModelSelects();
 			toast(t('aiPullModelsDone'));
 		} catch (error) {
-			toast(errorMessage(error));
+			if (!disposed) toast(errorMessage(error));
 		} finally {
 			button.disabled = false;
 			if (text) text.textContent = t('aiPullModels');
 		}
 	});
 	activate(activeTab);
+	if (standalone) {
+		const escape = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+			// The first Escape dismisses a select menu; the next closes the window.
+			if (document.querySelector('.custom-select-trigger[aria-expanded="true"]')) return;
+			event.preventDefault();
+			close();
+		};
+		document.addEventListener('keydown', escape);
+		cleanups.push(() => document.removeEventListener('keydown', escape));
+		cleanups.push(
+			initializeSettingsSync({
+				onLocaleChange: () => {
+					if (!disposed) return renderSettingsWindow(activeTab);
+				},
+				onPreferenceChange: (key) => {
+					if (disposed) return;
+					if (key === null || key.startsWith('r2_ai_')) {
+						models = availableAiModels();
+						refreshModelSelects();
+					}
+					if (key === null || key.startsWith('r2_calendar_')) {
+						if (calendarWeekStartSelect) {
+							calendarWeekStartSelect.value =
+								tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
+							calendarWeekDropdown?.refresh();
+						}
+						for (const [id, storageKey] of [
+							['calendar-lunar-setting', 'r2_calendar_lunar'],
+							['calendar-china-holidays-setting', 'r2_calendar_china_holidays'],
+						]) {
+							const input = dialog.querySelector<HTMLInputElement>(`#${id}`);
+							if (input) input.checked = tryGetLocalStorage(storageKey) !== '0';
+						}
+					}
+				},
+			}),
+		);
+		const unlisten = await listenForSettingsTab(activate);
+		if (disposed) unlisten();
+		else cleanups.push(unlisten);
+	}
 }

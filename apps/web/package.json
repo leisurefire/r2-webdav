@@ -6,12 +6,15 @@
 	"scripts": {
 		"bench:editor": "vitest run scripts/bench-editor.test.ts --mode benchmark --reporter=verbose",
 		"dev": "npm run build:embed -w @r2-webdav/site && vite",
+		"dev:desktop": "vite --mode desktop",
+		"build:desktop": "tsc --noEmit && vite build --mode desktop",
 		"build": "npm run build:embed -w @r2-webdav/site && tsc --noEmit && tsc -p functions/tsconfig.json && vite build",
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit && tsc -p functions/tsconfig.json",
 		"deploy": "wrangler pages deploy dist --project-name webdav-ui"
 	},
 	"dependencies": {
+		"@tauri-apps/api": "^2.0.0",
 		"@codemirror/commands": "^6.10.4",
 		"@codemirror/lang-markdown": "^6.5.2",
 		"@codemirror/language": "^6.12.4",

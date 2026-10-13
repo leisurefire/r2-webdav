@@ -1,0 +1,349 @@
+/* One shared UI. Windows extends the client area behind the native caption. */
+html[data-desktop='true'] {
+	font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+	--desktop-caption-width: 144px;
+	--desktop-top-row: 48px;
+	--desktop-calendar-toolbar-height: 56px;
+	/* Compact calendar: two 36px rows, 6px gap, 12px padding, and a 1px border. */
+	--desktop-calendar-two-row-height: calc(36px * 2 + 6px + 12px + 1px);
+	--workspace-top-row-height: var(--desktop-top-row);
+	--sidebar-width: 244px;
+	--desktop-content-bg: rgb(255 255 255 / 0.88);
+	--desktop-sidebar-bg: rgb(247 247 245 / 0.25);
+}
+
+html[data-desktop='true'] body {
+	margin: 0;
+	overflow: hidden;
+}
+
+html[data-desktop='true'] .app-shell,
+html[data-desktop='true'] .sidebar {
+	transition: none;
+}
+
+html[data-desktop='true'] .page-entering .workspace::before {
+	display: none;
+}
+
+html[data-desktop='true'] .sidebar {
+	padding-top: 0;
+}
+
+html[data-desktop='true'] .sidebar-head {
+	height: var(--desktop-top-row);
+	flex: none;
+	user-select: none;
+}
+
+html[data-desktop='true'] .sidebar-collapsed .sidebar-head {
+	height: auto;
+	min-height: var(--desktop-top-row);
+	padding-top: 8px;
+}
+
+html[data-desktop='true'] .sidebar .nav {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px;
+	margin-top: 4px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+html[data-desktop='true'] .sidebar .nav-button,
+html[data-desktop='true'] .sidebar .nav-button.active {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+	max-width: none;
+	min-height: 34px;
+	justify-content: flex-start;
+	gap: 8px;
+	padding: 0 10px;
+	border-radius: 6px;
+}
+
+html[data-desktop='true'] .sidebar .nav-button span {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+html[data-desktop='true'] .sidebar .nav-button.active::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 9px;
+	bottom: 9px;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--accent-text);
+}
+
+html[data-desktop='true'] .sidebar-collapsed .sidebar .nav {
+	display: none;
+}
+
+html[data-desktop='true'] .sidebar-context-head > strong {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+html[data-desktop='true'] .sidebar-context-head .row-action {
+	width: 26px;
+	min-width: 26px;
+	height: 28px;
+	min-height: 28px;
+}
+
+html[data-desktop='true'] .workspace .content {
+	width: 100%;
+	max-width: none;
+	padding: 0;
+}
+
+/* Reserve only the caption corner, so real navigation occupies the first row. */
+html[data-desktop='true'] .workspace .workspace-top-row {
+	min-height: var(--desktop-top-row);
+	padding: 6px calc(var(--desktop-caption-width) + 12px) 6px 16px;
+	margin-bottom: 0;
+	border-bottom: 1px solid var(--line);
+	user-select: none;
+}
+
+html[data-desktop='true'] .workspace-top-row .collection-search {
+	width: clamp(120px, 18vw, 240px);
+	flex: 0 1 240px;
+}
+
+html[data-desktop='true'] .workspace-top-row .breadcrumbs {
+	flex: 1 1 100px;
+}
+
+html[data-desktop='true'] .workspace-top-row .note-path {
+	flex: 1 1 80px;
+}
+
+html[data-desktop='true'] .note-actions-tools {
+	gap: 1px;
+}
+
+html[data-desktop='true'] .workspace-top-row .note-last-modified {
+	max-width: 126px;
+}
+
+html[data-desktop='true'] .calendar-app .calendar-toolbar {
+	padding-block: 6px;
+	height: var(--desktop-calendar-toolbar-height);
+	min-height: var(--desktop-calendar-toolbar-height);
+}
+
+/* Keep assistant controls below the caption while the toolbar stays full width. */
+html[data-desktop='true'] .note-editor .note-ai-chat-panel.workspace-rail,
+html[data-desktop='true'] .calendar-app .calendar-ai-panel.note-ai-chat-panel.workspace-rail {
+	top: var(--desktop-top-row);
+	bottom: 0;
+	height: auto;
+}
+
+html[data-desktop='true'] .calendar-app .calendar-ai-panel.note-ai-chat-panel.workspace-rail {
+	top: var(--desktop-calendar-toolbar-height);
+}
+
+html[data-desktop='true'] .note-editor.note-ai-sidebar-open > .notes-inner-toolbar,
+html[data-desktop='true'] .calendar-ai-sidebar-open > .calendar-toolbar {
+	margin-right: 0;
+}
+
+#desktop-window-bar {
+	position: fixed;
+	inset: 0 0 auto;
+	z-index: 10;
+	height: var(--desktop-top-row);
+	display: flex;
+	align-items: center;
+	padding: 0 calc(var(--desktop-caption-width) + 12px) 0 18px;
+	font-size: 13px;
+	font-weight: 600;
+	user-select: none;
+}
+
+html[data-desktop-window='main']:has(.workspace-top-row) #desktop-window-bar {
+	display: none;
+}
+
+html[data-desktop-window='main']:has(.app-shell):not(:has(.workspace-top-row)) #desktop-window-bar {
+	left: var(--sidebar-width);
+}
+
+html[data-desktop-window='main']:has(.sidebar-collapsed):not(:has(.workspace-top-row)) #desktop-window-bar {
+	left: var(--sidebar-collapsed-width);
+}
+
+html[data-desktop-window='main']:has(.login-page) #desktop-window-bar {
+	color: transparent;
+}
+
+html[data-window-focused='false'] #desktop-window-bar,
+html[data-window-focused='false'] .sidebar-head {
+	color: var(--muted);
+}
+
+html[data-desktop-window='settings'] #app,
+html[data-desktop-window='shortcuts'] #app {
+	height: 100dvh;
+	padding-top: var(--desktop-top-row);
+}
+
+html[data-desktop-window='settings'] #desktop-window-bar,
+html[data-desktop-window='shortcuts'] #desktop-window-bar {
+	border-bottom: 1px solid var(--line);
+}
+
+html[data-desktop='true'] .settings-window {
+	height: 100%;
+	min-height: 0;
+}
+
+html[data-desktop='true'] .settings-window .settings-modal-shell {
+	border-radius: 0;
+}
+
+html[data-desktop='true'] .settings-window .settings-modal-body {
+	display: grid;
+	grid-template-columns: 200px minmax(0, 1fr);
+}
+
+html[data-desktop='true'] .settings-window .settings-sidebar {
+	padding: 14px 8px;
+	border-right: 1px solid var(--line);
+	border-bottom: 0;
+}
+
+html[data-desktop='true'] .settings-window .settings-sidebar-head {
+	display: grid;
+}
+
+html[data-desktop='true'] .settings-window .settings-tabs {
+	flex-direction: column;
+}
+
+html[data-desktop='true'] .settings-window .settings-panels {
+	min-height: 0;
+	padding: 28px 32px;
+}
+
+html[data-desktop='true'] .settings-window .settings-modal-close {
+	display: none;
+}
+
+html[data-desktop='true'] .shortcut-window {
+	height: 100%;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	padding-top: 16px;
+	background: var(--panel-bg);
+}
+
+html[data-desktop='true'] .shortcut-window .command-result {
+	cursor: default;
+}
+
+@media (max-width: 1100px) {
+	html[data-desktop='true'] .workspace-top-row .note-last-modified {
+		display: none;
+	}
+}
+
+@media (max-width: 920px) {
+	html[data-desktop='true'] {
+		--sidebar-width: 216px;
+	}
+
+	html[data-desktop='true'] .workspace-top-row.collection-topbar {
+		flex-wrap: wrap;
+	}
+
+	html[data-desktop='true'] .workspace-top-row.collection-topbar .collection-search {
+		flex: 1 0 calc(100% + var(--desktop-caption-width));
+		width: calc(100% + var(--desktop-caption-width));
+		margin-left: 0;
+		margin-right: calc(0px - var(--desktop-caption-width));
+	}
+}
+
+/* The calendar uses its full second row, below the native caption controls. */
+@container calendar-workspace (max-width: 1100px) {
+	html[data-desktop='true'] .calendar-app .calendar-toolbar {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: 36px 36px;
+		height: var(--desktop-calendar-two-row-height);
+		min-height: var(--desktop-calendar-two-row-height);
+		gap: 6px;
+		padding-right: 16px;
+	}
+
+	html[data-desktop='true'] .calendar-heading {
+		padding-right: var(--desktop-caption-width);
+		grid-row: 1;
+		min-width: 0;
+	}
+
+	html[data-desktop='true'] .calendar-toolbar-spacer {
+		display: none;
+	}
+
+	html[data-desktop='true'] .calendar-toolbar-actions {
+		grid-row: 2;
+		width: 100%;
+	}
+
+	html[data-desktop='true'] .calendar-app .calendar-ai-panel.note-ai-chat-panel.workspace-rail {
+		top: var(--desktop-calendar-two-row-height);
+	}
+}
+
+html[data-material='mica'],
+html[data-material='mica'] body,
+html[data-material='mica'] #app,
+html[data-material='mica'] .app-shell,
+html[data-material='mica'] .login-page {
+	background: transparent;
+}
+
+html[data-material='mica'] .sidebar,
+html[data-material='mica'] .login-intro {
+	background: var(--desktop-sidebar-bg);
+}
+
+html[data-material='mica'] .workspace,
+html[data-material='mica'] .login-panel {
+	background: var(--desktop-content-bg);
+}
+
+@media (prefers-color-scheme: dark) {
+	html[data-desktop='true'] {
+		--desktop-content-bg: rgb(25 25 25 / 0.88);
+		--desktop-sidebar-bg: rgb(32 32 32 / 0.25);
+	}
+}
+
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+	html[data-desktop='true'],
+	html[data-desktop='true'] body,
+	html[data-desktop='true'] .app-shell,
+	html[data-desktop='true'] .login-page,
+	html[data-desktop='true'] .workspace,
+	html[data-desktop='true'] .login-panel {
+		background: var(--app-bg);
+	}
+	html[data-desktop='true'] .sidebar,
+	html[data-desktop='true'] .login-intro {
+		background: var(--sidebar-bg);
+	}
+}

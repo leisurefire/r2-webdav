@@ -10,6 +10,7 @@ This release uses a fixed `default` user. KV-backed users, tenant isolation, bil
 apps/
   dav-worker/       WebDAV + CalDAV + JSON API Worker
   web/              Cloudflare Pages SPA + Notes Functions
+  desktop/          Windows Tauri host; builds the same web UI
   site/             Product site + VitePress docs, embedded at /about
 packages/
   shared-types/     API contracts shared by Worker and UI
@@ -25,6 +26,8 @@ caldav/default/calendars/{calendarId}/...   Calendar metadata and .ics files
 WebDAV clients still see `/`; the internal `fs/default` prefix is never exposed in DAV hrefs.
 
 ## Local development
+
+The Windows client uses the same pages, components, and business logic as the website. See [desktop development and configuration](apps/desktop/README.md) for Mica, native networking, and installer builds. UI changes belong in `apps/web`; desktop-specific code is limited to the platform boundary and window surfaces.
 
 Requirements: Node.js 22.22.2+ within the 22.x line, Node.js 24.15.0+ within the 24.x line, or Node.js 26+, plus an R2 bucket for production deployment. These versions satisfy the complete locked toolchain; use the repository's `.node-version` locally and set `NODE_VERSION=22.22.2` in Cloudflare Builds.
 

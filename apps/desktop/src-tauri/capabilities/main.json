@@ -1,0 +1,32 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "main",
+	"description": "Local TrueSpace main window only",
+	"windows": ["main"],
+	"platforms": ["windows"],
+	"permissions": [
+		"core:default",
+		"core:window:allow-destroy",
+		"core:window:allow-start-dragging",
+		"core:window:allow-toggle-maximize",
+		"allow-desktop-status",
+		"allow-desktop-login",
+		"allow-desktop-clear-session",
+		"allow-desktop-fetch",
+		"allow-desktop-read",
+		"allow-desktop-cancel",
+		"allow-desktop-stage",
+		"allow-desktop-write",
+		"allow-desktop-upload",
+		"allow-desktop-download",
+		"allow-desktop-show",
+		"allow-desktop-open-url",
+		"allow-desktop-prepare",
+		"allow-desktop-open-settings",
+		"allow-desktop-open-shortcuts",
+		"allow-desktop-confirm",
+		"allow-desktop-popup-menu",
+		"allow-desktop-popup-cancel",
+		"allow-desktop-prompt"
+	]
+}

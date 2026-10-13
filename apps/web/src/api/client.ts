@@ -31,6 +31,16 @@ import {
 	trySetLocalStorage,
 } from '../utils/storage';
 import { noteMutationRequestFits, type NoteMutationRequest } from '../notes/validation';
+import {
+	isDesktop,
+	desktopHasSession,
+	desktopLogin,
+	desktopClearSession,
+	platformFetch,
+	desktopUpload,
+	desktopDownload,
+	DesktopError,
+} from '../platform/desktop';
 
 const configuredApiBase = (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '');
 const productionApiBase = 'https://r2-webdav-x.9694151.workers.dev';
@@ -75,6 +85,7 @@ function sessionRequestController(external: AbortSignal | undefined, timeoutMs: 
 }
 
 function currentSessionToken(): string | null {
+	if (isDesktop) return null;
 	const stored = tryGetLocalStorage(TOKEN_KEY);
 	if (isSessionToken(stored)) return stored;
 	if (stored !== null) tryRemoveLocalStorage(TOKEN_KEY);
@@ -86,9 +97,10 @@ function rememberSessionToken(token: string): void {
 	trySetLocalStorage(TOKEN_KEY, token);
 }
 
-function clearSessionToken(): void {
+async function clearSessionToken(): Promise<void> {
 	transientSessionToken = null;
 	tryRemoveLocalStorage(TOKEN_KEY);
+	if (isDesktop) await desktopClearSession();
 }
 
 type SessionLifecycleType = 'login' | 'logout';
@@ -163,14 +175,24 @@ export function listenForSessionEnd(listener: () => void): () => void {
 	return listenForSessionLifecycle({ ended: listener });
 }
 
+/** Native session state is already cleared; retire in-flight shared-page requests. */
+export function handleDesktopSessionEnd(): void {
+	advanceSessionGeneration();
+	transientSessionToken = null;
+	broadcastSessionLifecycle('logout');
+}
+
 async function endLocalSession(expectedGeneration?: number): Promise<void> {
 	if (expectedGeneration !== undefined && expectedGeneration !== accountSessionGeneration) return;
 	advanceSessionGeneration();
 	const endedGeneration = accountSessionGeneration;
 	logoutTestAccount();
-	clearSessionToken();
-	await clearAccountLocalData();
-	if (endedGeneration === accountSessionGeneration) broadcastSessionLifecycle('logout');
+	try {
+		await clearSessionToken();
+	} finally {
+		await clearAccountLocalData();
+		if (endedGeneration === accountSessionGeneration) broadcastSessionLifecycle('logout');
+	}
 }
 
 async function handleUnauthorizedResponse(response: Response, requestGeneration: number): Promise<void> {
@@ -440,7 +462,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 		let retryDelay = 350 * (attempt + 1);
 		const request = sessionRequestController(init.signal ?? undefined, 25_000);
 		try {
-			const response = await fetch(`${base}/api/v1${path}`, {
+			const response = await platformFetch(`${base}/api/v1${path}`, {
 				...init,
 				headers: requestHeaders,
 				credentials: 'include',
@@ -470,6 +492,8 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 				throw new ApiError('The server returned an invalid API response', 502);
 			return payload.data as T;
 		} catch (error) {
+			if (error instanceof DesktopError)
+				error = new ApiError(error.message, error.status, error.status === 0 ? 'NETWORK_ERROR' : undefined);
 			lastError = error;
 			assertCurrentSession(requestGeneration);
 			if (error instanceof ApiError && error.status === 401 && path !== '/auth/login') {
@@ -481,6 +505,7 @@ async function requestFrom<T>(base: string, path: string, init: RequestInit = {}
 			const aborted = error instanceof DOMException && error.name === 'AbortError';
 			const network =
 				aborted ||
+				(error instanceof ApiError && error.status === 0 && error.code === 'NETWORK_ERROR') ||
 				error instanceof TypeError ||
 				(error instanceof Error && /failed to fetch|networkerror|load failed/i.test(error.message));
 			const transientStatus = error instanceof ApiError && isTransientHttpStatus(error.status);
@@ -577,11 +602,18 @@ export const api = {
 			if (!loginTestAccount(username, password))
 				throw new ApiError('Unable to initialize the local test account', 500, 'INTERNAL_ERROR');
 			advanceSessionGeneration();
-			clearSessionToken();
+			await clearSessionToken();
 			broadcastSessionLifecycle('login');
 			return;
 		}
 		logoutTestAccount();
+		if (isDesktop) {
+			await desktopLogin(username, password);
+			resumeAccountLocalDataWrites();
+			advanceSessionGeneration();
+			broadcastSessionLifecycle('login');
+			return;
+		}
 		const result = await request<{ token: string; expiresAt: string }>('/auth/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -653,13 +685,16 @@ export const api = {
 		}
 		const request = sessionRequestController(signal, 30_000);
 		try {
-			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
-				// Request one byte beyond the preview budget so an absent total in
-				// Content-Range still lets the client detect a truncated preview.
-				headers: authHeaders({ Range: `bytes=0-${previewLimit}` }),
-				credentials: 'include',
-				signal: request.signal,
-			});
+			const response = await platformFetch(
+				`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`,
+				{
+					// Request one byte beyond the preview budget so an absent total in
+					// Content-Range still lets the client detect a truncated preview.
+					headers: authHeaders({ Range: `bytes=0-${previewLimit}` }),
+					credentials: 'include',
+					signal: request.signal,
+				},
+			);
 			if (!response.ok) {
 				await handleUnauthorizedResponse(response, generation);
 				try {
@@ -716,7 +751,7 @@ export const api = {
 		const headers = new Headers({ 'Content-Type': contentType || 'text/plain; charset=utf-8' });
 		headers.set(etag ? 'If-Match' : 'If-None-Match', etag ?? '*');
 		try {
-			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`, {
+			const response = await platformFetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`, {
 				method: 'PUT',
 				headers: authHeaders(headers),
 				credentials: 'include',
@@ -751,15 +786,36 @@ export const api = {
 			localTestApi.download(path);
 			return;
 		}
+		if (isDesktop) {
+			const generation = accountSessionGeneration;
+			const request = sessionRequestController(undefined, 30 * 60_000);
+			try {
+				await desktopDownload(
+					`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`,
+					path.split('/').at(-1) ?? 'download',
+					request.signal,
+				);
+				assertCurrentSession(generation);
+			} catch (error) {
+				if (error instanceof DesktopError && error.status === 401) await endLocalSession(generation);
+				throw error;
+			} finally {
+				request.cleanup();
+			}
+			return;
+		}
 		const generation = accountSessionGeneration;
 		const request = sessionRequestController(undefined, 120_000);
 		let blob: Blob;
 		try {
-			const response = await fetch(`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`, {
-				headers: authHeaders(),
-				credentials: 'include',
-				signal: request.signal,
-			});
+			const response = await platformFetch(
+				`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}&download=1`,
+				{
+					headers: authHeaders(),
+					credentials: 'include',
+					signal: request.signal,
+				},
+			);
 			if (!response.ok) {
 				await handleUnauthorizedResponse(response, generation);
 				try {
@@ -805,6 +861,24 @@ export const api = {
 			return localTestApi.upload(path, file, expectedEtag).then(() => onProgress(1));
 		}
 		const generation = accountSessionGeneration;
+		if (isDesktop) {
+			const request = sessionRequestController(undefined, 30 * 60_000);
+			const headers = new Headers({ 'Content-Type': file.type || 'application/octet-stream' });
+			headers.set(expectedEtag ? 'If-Match' : 'If-None-Match', expectedEtag ?? '*');
+			return desktopUpload(
+				`${API_BASE}/api/v1/fs/content?path=${encodeURIComponent(path)}`,
+				file,
+				headers,
+				onProgress,
+				request.signal,
+			)
+				.then(() => assertCurrentSession(generation))
+				.catch(async (error: unknown) => {
+					if (error instanceof DesktopError && error.status === 401) await endLocalSession(generation);
+					throw error;
+				})
+				.finally(request.cleanup);
+		}
 		return new Promise((resolve, reject) => {
 			const request = sessionRequestController(undefined, 120_000);
 			const xhr = new XMLHttpRequest();
@@ -941,7 +1015,7 @@ export const api = {
 		const result = await request<{ deleted: boolean; current: boolean }>(`/auth/devices/${encodeURIComponent(id)}`, {
 			method: 'DELETE',
 		});
-		if (result.current) clearSessionToken();
+		if (result.current) await clearSessionToken();
 		return result;
 	},
 	notes(
@@ -1076,7 +1150,7 @@ export const api = {
 		const generation = accountSessionGeneration;
 		const lifecycle = sessionRequestController(signal, 120_000);
 		try {
-			const response = await fetch(`${notesApiBase}/api/v1/ai`, {
+			const response = await platformFetch(`${notesApiBase}/api/v1/ai`, {
 				method: 'POST',
 				headers: authHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
 				credentials: 'include',
@@ -1203,5 +1277,5 @@ export const api = {
 };
 
 export function hasSession(): boolean {
-	return isTestSession() || isSessionToken(currentSessionToken());
+	return isTestSession() || (isDesktop ? desktopHasSession() : isSessionToken(currentSessionToken()));
 }

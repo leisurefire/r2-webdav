@@ -2,6 +2,8 @@ import { locale } from '../i18n';
 import { navigate } from '../shell';
 import { createModalDialog, showModalDialog } from './dialogs';
 import { controlButtonMarkup, html, inputMarkup } from './markup';
+import { desktopInvoke, isDesktop } from '../platform/desktop';
+import { initializeSettingsSync } from '../platform/desktopSettings';
 
 type CommandScope = 'global' | 'files' | 'calendar' | 'notes' | 'links';
 
@@ -531,11 +533,60 @@ export function openCommandPalette(): void {
 }
 
 export function openShortcutHelp(): void {
+	if (isDesktop) {
+		void desktopInvoke('desktop_open_shortcuts').catch(console.error);
+		return;
+	}
 	openCommandList('shortcuts');
 }
 
+/** Reuse the command registry in a lightweight, non-blocking native reference window. */
+export async function renderShortcutWindow(): Promise<void> {
+	const { getCurrentWindow } = await import('@tauri-apps/api/window');
+	const current = getCurrentWindow();
+	const root = document.querySelector<HTMLElement>('#app')!;
+	const paintWindow = () => {
+		const title = locale === 'zh' ? '快捷键' : 'Keyboard shortcuts';
+		document.title = `${title} · TrueSpace`;
+		const bar = document.querySelector('#desktop-window-bar');
+		if (bar) bar.textContent = title;
+		root.innerHTML = `<main class="shortcut-window"><label class="command-search"><span class="visually-hidden">${title}</span>${inputMarkup({ type: 'search', attributes: { placeholder: locale === 'zh' ? '搜索快捷键…' : 'Search shortcuts…', 'aria-label': title } })}</label><div class="command-results" role="region" aria-label="${title}"></div></main>`;
+		const input = root.querySelector<HTMLInputElement>('input')!;
+		const results = root.querySelector<HTMLElement>('.command-results')!;
+		const paint = () => {
+			const filtered = commands.filter(
+				(command) =>
+					command.shortcuts?.length &&
+					fuzzyMatch(
+						`${copy(command.label)} ${copy(command.group)} ${(command.keywords ?? []).join(' ')}`,
+						input.value,
+					),
+			);
+			results.innerHTML = filtered.length
+				? filtered
+						.map(
+							(command) =>
+								`<div class="command-result"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></div>`,
+						)
+						.join('')
+				: `<p class="command-empty" role="status">${locale === 'zh' ? '没有匹配的快捷键' : 'No matching shortcuts'}</p>`;
+		};
+		input.addEventListener('input', paint);
+		paint();
+		input.focus();
+	};
+	paintWindow();
+	const stopSync = initializeSettingsSync({ onLocaleChange: paintWindow });
+	addEventListener('pagehide', stopSync, { once: true });
+	document.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape') void current.close().catch(console.error);
+	});
+}
+
 export function syncCommandHints(root: ParentNode = document): void {
-	root.querySelectorAll<HTMLElement>('[data-command-id]').forEach((element) => {
+	const elements = [...root.querySelectorAll<HTMLElement>('[data-command-id]')];
+	if (root instanceof HTMLElement && root.matches('[data-command-id]')) elements.unshift(root);
+	elements.forEach((element) => {
 		const command = commandById.get(element.dataset.commandId!);
 		const shortcut = command?.shortcuts?.[0];
 		if (!command || !shortcut) return;
@@ -547,20 +598,43 @@ export function syncCommandHints(root: ParentNode = document): void {
 	});
 }
 
-export function installCommandSystem(): void {
-	if (installed) return;
-	installed = true;
-	document.addEventListener('truespace:open-shortcuts', openShortcutHelp);
+/** Scan only inserted UI, not every editor/tree node on each document mutation. */
+export function installCommandHintSync(): () => void {
 	let hintFrame = 0;
-	const observer = new MutationObserver(() => {
-		if (hintFrame) return;
+	const pending = new Set<HTMLElement>();
+	const observer = new MutationObserver((records) => {
+		for (const record of records)
+			for (const node of record.addedNodes) {
+				if (
+					node instanceof HTMLElement &&
+					(node.matches('[data-command-id]') || node.querySelector('[data-command-id]'))
+				)
+					pending.add(node);
+			}
+		if (!pending.size || hintFrame) return;
 		hintFrame = requestAnimationFrame(() => {
 			hintFrame = 0;
-			syncCommandHints();
+			for (const node of pending)
+				if (node.isConnected && ![...pending].some((other) => other !== node && other.contains(node)))
+					syncCommandHints(node);
+			pending.clear();
 		});
 	});
 	observer.observe(document.body, { childList: true, subtree: true });
 	syncCommandHints();
+	return () => {
+		observer.disconnect();
+		cancelAnimationFrame(hintFrame);
+		pending.clear();
+	};
+}
+
+export function installCommandSystem(): void {
+	if (installed) return;
+	installed = true;
+	document.addEventListener('truespace:open-shortcuts', openShortcutHelp);
+	const stopHints = installCommandHintSync();
+	addEventListener('pagehide', stopHints, { once: true });
 	document.addEventListener('keydown', (event) => {
 		if (event.defaultPrevented || event.isComposing) return;
 		const stroke = eventStroke(event);
