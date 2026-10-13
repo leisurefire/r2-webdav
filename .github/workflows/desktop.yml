@@ -1,0 +1,76 @@
+name: Windows desktop
+
+on:
+  push:
+    paths:
+      - 'apps/web/**'
+      - 'apps/desktop/**'
+      - 'packages/**'
+      - 'package*.json'
+      - 'third-party/**'
+      - 'scripts/licenses.mjs'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'apps/web/**'
+      - 'apps/desktop/**'
+      - 'packages/**'
+      - 'package*.json'
+      - 'third-party/**'
+      - 'scripts/licenses.mjs'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+      - name: Install locked frontend dependencies
+        run: npm ci
+      - name: Install Rust toolchain
+        working-directory: apps/desktop/src-tauri
+        run: rustup show
+      - name: Audit frontend dependencies
+        run: npm run audit
+      - name: Check bundled third-party notices
+        run: npm run licenses:check
+      - name: Validate shared frontend
+        run: |
+          npm run typecheck -w @r2-webdav/web
+          npm run test -w @r2-webdav/web
+          npm run icons -w @r2-webdav/desktop
+          npm run build:desktop -w @r2-webdav/web
+      - name: Validate native layer
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build Windows x64 installer
+        run: npm run build:desktop
+      - name: Installer checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { '{0}  {1}' -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf) } |
+            Set-Content apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: TrueSpace-Windows-x64-${{ github.sha }}
+          path: apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/
+          if-no-files-found: error
