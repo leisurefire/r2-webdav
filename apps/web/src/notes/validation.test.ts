@@ -1,9 +1,14 @@
 /** @vitest-environment jsdom */
 
 import type { Note, NoteFolder, NotePage } from '@r2-webdav/shared-types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { toast } from '../shell';
 import { optimisticallyUpdateNote } from './scope';
 import { MAX_NOTE_MUTATION_BYTES, normalizeNote, normalizeNoteFolders, noteMutationRequestFits } from './validation';
+
+// Validation should report the rejected edit without leaving a live toast/timer
+// for the jsdom environment to tear down after its globals have been removed.
+vi.mock('../shell', () => ({ pageFromPath: () => 'notes', toast: vi.fn(), errorMessage: String }));
 
 const timestamp = '2026-08-29T00:00:00.000Z';
 
@@ -83,5 +88,8 @@ describe('note runtime validation', () => {
 		expect(noteMutationRequestFits({ content: oversizedWithVersion, expectedUpdatedAt: timestamp })).toBe(false);
 		expect(optimisticallyUpdateNote(page, note, { content: oversizedWithVersion })).toBe(false);
 		expect(note.content).toBe('before');
+		expect(toast).toHaveBeenCalledWith(
+			'This edit exceeds the 2 MiB note request limit. Reduce the note before saving additional changes.',
+		);
 	});
 });
