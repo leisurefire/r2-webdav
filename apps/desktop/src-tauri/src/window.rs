@@ -93,7 +93,7 @@ pub fn show_ready(window: &WebviewWindow) -> Result<(), String> {
 
 fn settings_tab(tab: Option<&str>) -> Result<&str, String> {
     match tab.unwrap_or("connection") {
-        tab @ ("connection" | "language" | "calendar" | "ai" | "devices") => Ok(tab),
+        tab @ ("connection" | "language" | "calendar" | "ai" | "devices" | "about") => Ok(tab),
         _ => Err("Unknown settings section".into()),
     }
 }
@@ -206,6 +206,7 @@ mod tests {
     fn auxiliary_routes_reject_untrusted_tabs_and_origins() {
         assert_eq!(settings_tab(None).unwrap(), "connection");
         assert_eq!(settings_tab(Some("devices")).unwrap(), "devices");
+        assert_eq!(settings_tab(Some("about")).unwrap(), "about");
         for tab in [
             "",
             "../",

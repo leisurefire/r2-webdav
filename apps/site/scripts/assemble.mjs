@@ -66,6 +66,17 @@ assertSafeTree(docsDist, 'VitePress output');
 rmSync(target, { recursive: true, force: true });
 cpSync(docsDist, target, { recursive: true });
 
+// Ship the same notices used by the offline desktop client at every site base.
+const legalRoot = join(target, 'legal');
+mkdirSync(legalRoot, { recursive: true });
+for (const name of ['npm-licenses.txt', 'native-licenses.txt', 'references-licenses.txt']) {
+	cpSync(fileURLToPath(new URL(`../../../third-party/${name}`, import.meta.url)), join(legalRoot, name));
+}
+cpSync(
+	fileURLToPath(new URL('../../../THIRD_PARTY_NOTICES.md', import.meta.url)),
+	join(legalRoot, 'THIRD_PARTY_NOTICES.md'),
+);
+
 // 从模板生成 404（不永久改坏源模板）
 {
 	const html = renderNotFound(read404Template());

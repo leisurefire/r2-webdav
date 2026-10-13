@@ -38,6 +38,7 @@ import {
 } from '../ui/markup';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
+import { aboutMarkup, installLicenseReaders } from './settingsAbout';
 
 export type { SettingsTab } from '../platform/desktopSettings';
 
@@ -54,6 +55,7 @@ const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
 	{ id: 'calendar', icon: 'calendar-days', zh: '日历', en: 'Calendar' },
 	{ id: 'ai', icon: 'sparkles', zh: 'AI 助手', en: 'AI assistant' },
 	{ id: 'devices', icon: 'laptop', zh: '设备管理', en: 'Devices' },
+	{ id: 'about', icon: 'info', zh: '关于与致谢', en: 'About & credits' },
 ];
 
 const aiActions: Array<{ id: AiAction; key: MessageKey | null; zh: string; en: string }> = [
@@ -177,11 +179,13 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
 				</section>
 				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
+				<section role="tabpanel" id="settings-panel-about" aria-labelledby="settings-tab-about" data-settings-panel="about" hidden>${aboutMarkup()}</section>
 			</div>
 		</div>
 	</div>`;
 	let disposed = false;
 	const cleanups: Array<() => void> = [];
+	cleanups.push(installLicenseReaders(dialog.querySelector<HTMLElement>('#settings-panel-about')!));
 	const dropdowns: CustomSelectHandle[] = [];
 	const dispose = () => {
 		if (disposed) return;

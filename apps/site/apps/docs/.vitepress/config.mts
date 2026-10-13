@@ -85,6 +85,7 @@ export default defineConfig<ThemeConfig>({
 				text: '开发参考',
 				items: [
 					{ text: '本地开发', link: '/development' },
+					{ text: '关于与致谢', link: '/credits' },
 					{ text: 'JSON API', link: '/api/server' },
 				],
 			},

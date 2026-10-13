@@ -28,6 +28,7 @@ function dispatchStorage(key: string, storageArea: object = localStorage): void 
 
 it('only accepts known setting destinations', () => {
 	expect(parseSettingsTab('devices')).toBe('devices');
+	expect(parseSettingsTab('about')).toBe('about');
 	expect(parseSettingsTab('ai')).toBe('ai');
 	for (const value of ['../login', '<script>', null, undefined, {}, 'CONNECTION']) {
 		expect(parseSettingsTab(value)).toBe('connection');

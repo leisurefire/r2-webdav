@@ -2,10 +2,12 @@ import { locale, setLocale, type Locale } from '../i18n';
 import { tryGetLocalStorage } from '../utils/storage';
 import { desktopInvoke, isDesktop } from './desktop';
 
-export type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices';
+export type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices' | 'about';
 
 export function parseSettingsTab(value: unknown): SettingsTab {
-	return value === 'language' || value === 'calendar' || value === 'ai' || value === 'devices' ? value : 'connection';
+	return value === 'language' || value === 'calendar' || value === 'ai' || value === 'devices' || value === 'about'
+		? value
+		: 'connection';
 }
 
 export const isSettingsWindow = isDesktop && new URLSearchParams(location.search).get('desktopWindow') === 'settings';

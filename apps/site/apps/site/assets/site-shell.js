@@ -205,6 +205,7 @@ class SiteFooter extends HTMLElementBase {
             <a href="${docsBase}quick-start">Quick Start</a>
             <a href="${docsBase}deploy">Deploy</a>
             <a href="${docsBase}clients">客户端连接</a>
+            <a href="${docsBase}credits">关于与致谢</a>
             <a href="${GITHUB_REPO}" target="_blank" rel="noopener">GitHub</a>
           </nav>
         </div>
