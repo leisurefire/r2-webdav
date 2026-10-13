@@ -46,6 +46,10 @@ jobs:
         run: rustup show
       - name: Audit frontend dependencies
         run: npm run audit
+      - name: Audit resolved Windows native dependencies
+        run: npm run audit:native -w @r2-webdav/desktop
+      - name: Test native dependency audit
+        run: npm test -w @r2-webdav/desktop
       - name: Check bundled third-party notices
         run: npm run licenses:check
       - name: Typecheck shared frontend

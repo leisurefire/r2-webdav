@@ -4,6 +4,8 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
+		"audit:native": "node scripts/audit-native.mjs",
+		"test": "node --test test/*.test.mjs",
 		"icons": "tauri icon ../web/src/favicon.png --output src-tauri/icons",
 		"dev": "npm run icons && tauri dev",
 		"build": "npm run icons && tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked",

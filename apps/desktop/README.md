@@ -62,6 +62,7 @@ Do not change the application identifier or HTTPS local protocol after release w
 
 ```powershell
 npm run verify
+npm run audit:native -w @r2-webdav/desktop
 npm run icons -w @r2-webdav/desktop
 npm run build:desktop -w @r2-webdav/web
 cd apps/desktop/src-tauri
@@ -71,6 +72,8 @@ cargo test --locked
 ```
 
 The separate Windows workflow checks shared frontend and native code, builds an installer, and uploads it with SHA-256 checksums. It does not publish releases or deploy Cloudflare. Existing Linux CI continues to validate the website and Worker without needing Windows or Rust.
+
+The native dependency gate checks the resolved Windows graph against OSV without advisory exclusions. See [native dependency security](DEPENDENCY_SECURITY.md) for scope, the GTK findings in the all-platform lockfile, and requirements before adding another desktop platform.
 
 Current developer installers are unsigned. Before public distribution, configure Windows code signing and a stable release channel. Automatic updates are deliberately not activated without a real signing public key, protected signing private key, and HTTPS update feed. Updater signatures and Windows Authenticode are separate requirements. Do not point clients at an unsigned or placeholder update feed.
 
