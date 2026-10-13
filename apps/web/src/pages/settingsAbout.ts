@@ -81,7 +81,7 @@ export function aboutMarkup(): string {
 				<details class="about-disclosure"><summary>${iconMarkup('rotate-ccw')}<span class="about-row-copy"><strong>${label('历史参考', 'Historical reference')}</strong><small>abersheeran/r2-webdav</small></span>${arrow}</summary><p class="about-history">${label('早期 WebDAV 实现参考并沿用了', 'The early WebDAV implementation referenced and reused portions of')} <a href="https://github.com/abersheeran/r2-webdav" target="_blank" rel="noopener noreferrer">abersheeran/r2-webdav</a>${label(' 的部分代码（上游目前采用 Apache-2.0）。TrueSpace 的架构和功能此后已大幅演进；此处仅标注相应代码的历史来源。', ' (upstream currently uses Apache-2.0). TrueSpace has since substantially evolved in architecture and functionality; this credit identifies the history of those portions.')}</p></details>
 			</div>
 		</div>
-		<div class="about-section"><h3>${label('开源许可', 'Open-source licenses')}</h3><p class="about-description">${label('版权声明与许可全文，随应用提供，可离线阅读。', 'Copyright notices and full license texts, included for offline reading.')}</p><div class="about-group">${licenses}</div></div>
+		<div class="about-section"><h3>${label('开源许可', 'Open-source licenses')}</h3><p class="about-description">${label('版权声明与许可全文，可在此展开阅读。', 'Expand a section to read the copyright notices and full license texts.')}</p><div class="about-group">${licenses}</div></div>
 		<p class="about-footnote">${label('许可适用于各自的第三方内容。品牌名称与标识归相应权利人所有。', 'Licenses apply to their respective third-party material. Brands and logos belong to their owners.')}</p>
 	</div>`;
 }

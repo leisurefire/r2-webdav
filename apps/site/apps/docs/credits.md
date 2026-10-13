@@ -42,4 +42,4 @@ TrueSpace 是文件、便签与日历工作区。感谢开源社区提供的代�
 - <a :href="withBase('/legal/native-licenses.txt')">Windows 原生依赖授权全文</a>
 - <a :href="withBase('/legal/THIRD_PARTY_NOTICES.md')">来源核对、适用范围与维护说明</a>
 
-应用内也可通过 **设置 → 关于与致谢** 离线查看许可全文。
+网页版和 Windows 客户端都可通过 **设置 → 关于与致谢** 查看许可全文。Windows 安装包内附这些文本，可离线阅读。
