@@ -40,8 +40,11 @@
 			"undici": "8.10.2"
 		},
 		"miniflare@5.20260815.0-alpha": {
-			"sharp": "0.35.4",
+			"sharp": "0.35.5",
 			"undici": "7.29.1"
+		},
+		"miniflare@5.20260926.1-alpha": {
+			"sharp": "0.35.5"
 		}
 	},
 	"allowScripts": {
