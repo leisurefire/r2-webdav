@@ -27,7 +27,10 @@
 		"deploy:web": "npm run deploy -w @r2-webdav/web",
 		"format": "prettier . --write",
 		"format:check": "prettier . --check",
-		"verify": "npm run format:check && npm run typecheck && npm test && npm run build:all"
+		"licenses:generate": "node scripts/licenses.mjs",
+		"licenses:generate:native": "node scripts/licenses.mjs --native",
+		"licenses:check": "node scripts/licenses.mjs --check",
+		"verify": "npm run format:check && npm run licenses:check && npm run typecheck && npm test && npm run build:all"
 	},
 	"devDependencies": {
 		"esbuild": "0.28.1",

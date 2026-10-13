@@ -12,3 +12,6 @@ node_modules
 .wrangler
 # Machine-local tool permissions are not project source.
 .claude/settings.local.json
+# Preserve upstream license texts verbatim and generated checksums.
+third-party/*-licenses.txt
+third-party/upstream/*.txt

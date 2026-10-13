@@ -122,7 +122,7 @@ function calloutTitle(type: string): string {
 	return type.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
-/** Minimal stroke icons for Obsidian callout types (kept inline for preview HTML). */
+/** Inline callout icons include adapted Feather paths (MIT); see THIRD_PARTY_NOTICES.md. */
 const CALLOUT_ICONS: Record<string, string> = {
 	note: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
 	abstract:

@@ -1,0 +1,63 @@
+[
+	{
+		"file": "lobe-icons-MIT.txt",
+		"url": "https://github.com/lobehub/lobe-icons/blob/bcdb7c82792a854c2967f7328e11a30205ea584d/LICENSE"
+	},
+	{
+		"file": "r2-webdav-Apache-2.0.txt",
+		"url": "https://github.com/abersheeran/r2-webdav/blob/6ce5bfecdafad83834a1773c3655a495aff1362b/LICENSE"
+	},
+	{
+		"file": "feather-MIT.txt",
+		"url": "https://github.com/feathericons/feather/blob/v4.29.2/LICENSE"
+	},
+	{
+		"file": "inter-OFL-1.1.txt",
+		"url": "https://github.com/rsms/inter/blob/v4.1/LICENSE.txt"
+	},
+	{
+		"file": "alloc-stdlib-0.3.0-LICENSE.txt",
+		"url": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+	},
+	{
+		"file": "defmt-parser-1.0.0-LICENSE-MIT.txt",
+		"url": "https://github.com/knurling-rs/defmt/blob/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-MIT"
+	},
+	{
+		"file": "defmt-parser-1.0.0-LICENSE-APACHE.txt",
+		"url": "https://github.com/knurling-rs/defmt/blob/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-APACHE"
+	},
+	{
+		"file": "tauri-plugin-2.7.1-LICENSE-MIT.txt",
+		"url": "https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-MIT"
+	},
+	{
+		"file": "tauri-plugin-2.7.1-LICENSE-APACHE-2.0.txt",
+		"url": "https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-APACHE-2.0"
+	},
+	{
+		"file": "webview2-com-0.39.1-LICENSE.txt",
+		"url": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+	},
+	{
+		"file": "webview2-com-macros-0.8.1-LICENSE.txt",
+		"url": "https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE"
+	},
+	{
+		"file": "webview2-com-sys-0.39.1-LICENSE.txt",
+		"url": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+	},
+	{
+		"file": "MPL-2.0.txt",
+		"url": "https://www.mozilla.org/en-US/MPL/2.0/",
+		"note": "Also used by selectors 0.38.0; crate source headers identify MPL-2.0."
+	},
+	{
+		"file": "docsearch-4.7.0-MIT.txt",
+		"url": "https://github.com/algolia/docsearch/blob/v4.7.0/LICENSE"
+	},
+	{
+		"file": "simple-icons-CC0.txt",
+		"url": "https://github.com/simple-icons/simple-icons/blob/16.20.0/LICENSE.md"
+	}
+]

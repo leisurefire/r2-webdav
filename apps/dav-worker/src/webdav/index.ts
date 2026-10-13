@@ -1,3 +1,8 @@
+/**
+ * Retains portions of abersheeran/r2-webdav, substantially modified for TrueSpace
+ * (authentication, storage layout, path safety, conditional writes and DAV operations).
+ * Historical provenance and upstream license: /THIRD_PARTY_NOTICES.md.
+ */
 import { readTextBody, validFilePathSegment } from '@r2-webdav/shared-types';
 import { DOMParser, type Document, type Element, type Node } from '@xmldom/xmldom';
 import { FILE_ROOT } from '../env';

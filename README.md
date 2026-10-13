@@ -102,6 +102,10 @@ There is no second calendar store or AI-only mutation endpoint: browser edits, A
 
 The feature uses the same Pages `API_KEY` secret as the Notes AI tools. AI generation sends the submitted selection/request and relevant note, chat, or calendar context to the fixed third-party upstream `https://newapi.127631.xyz/v1`; deployers should review that provider's privacy and retention boundary, disclose the transfer to users, and use a scoped, revocable key. Configure the calendar model in **Settings → AI assistant → Calendar planning**.
 
+## Third-party acknowledgements
+
+See [third-party sources, licenses, and acknowledgements](THIRD_PARTY_NOTICES.md) for referenced code, copied icons, fonts, and dependency notices. These notices apply to their respective components and do not select a license for TrueSpace as a whole. They are also available in **Settings → About & acknowledgements** (Web and Windows) and the product documentation footer.
+
 ## Verification
 
 ```bash

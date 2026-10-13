@@ -1,0 +1,50 @@
+{
+	"native": {
+		"count": 308,
+		"inputs": {
+			"apps/desktop/src-tauri/Cargo.toml": "1d35b137098a1118fc0b7df06aba576a4f94a5f54082aecfd07ca3d30f24664c",
+			"apps/desktop/src-tauri/Cargo.lock": "79bc8ee4a2cb21e65fcf00ac0d95184e4eed5c2dc6570be3d4c09c4817209636",
+			"third-party/native-overrides.json": "eb612aa9355a261b07c788513d1265574b43df2046d07ef8c13c745e3938f916"
+		},
+		"output": "third-party/native-licenses.txt",
+		"sha256": "e10ee6731aa747f232e4d05efccca91668c5a14ab2a957713660fe2281bce82f"
+	},
+	"references": {
+		"count": 15,
+		"inputs": {
+			"third-party/upstream/MPL-2.0.txt": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+			"third-party/upstream/alloc-stdlib-0.3.0-LICENSE.txt": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae",
+			"third-party/upstream/defmt-parser-1.0.0-LICENSE-APACHE.txt": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
+			"third-party/upstream/defmt-parser-1.0.0-LICENSE-MIT.txt": "2710a622a896bba67356913d4d0492cab5465f61b2ecce6d880aeb483834fb50",
+			"third-party/upstream/docsearch-4.7.0-MIT.txt": "1e605499213e06118cc81abc00b32bbb33ead185d9b0e190f2662588e8806f02",
+			"third-party/upstream/feather-MIT.txt": "308028e93fcf84972523cdf6e616f73168546b4953895f516d01287f16fe7bee",
+			"third-party/upstream/inter-OFL-1.1.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+			"third-party/upstream/lobe-icons-MIT.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
+			"third-party/upstream/r2-webdav-Apache-2.0.txt": "e4e274e4f0518ff38440fad1e12f03fb26b577e4bc08b1b4848bfab6c8443f78",
+			"third-party/upstream/simple-icons-CC0.txt": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
+			"third-party/upstream/sources.json": "dfef4172901d33eb115a7e7c3ae86fcc0cd5f35e42f5e8274af98236712a4c5b",
+			"third-party/upstream/tauri-plugin-2.7.1-LICENSE-APACHE-2.0.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+			"third-party/upstream/tauri-plugin-2.7.1-LICENSE-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+			"third-party/upstream/webview2-com-0.39.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
+			"third-party/upstream/webview2-com-macros-0.8.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
+			"third-party/upstream/webview2-com-sys-0.39.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+		},
+		"output": "third-party/references-licenses.txt",
+		"sha256": "550e5d30d72024579e6c2496c00a3895d67cd905c264af374bacc3b6baf43703"
+	},
+	"npm": {
+		"count": 227,
+		"inputs": {
+			"package-lock.json": "5466a0bd15d7c42830caedc0a71fffee24650ad7d806c70bda1af2c962afee65",
+			"package.json": "ae721524151b76015219cb8c073f5fb7bb5fdbb58303d5614a2cee3a0721634a",
+			"third-party/npm-overrides.json": "b7a003446107d440bf3c21739bdf492d32d4992108bace03e8fa2a884913da82",
+			"apps/dav-worker/package.json": "0ceaec0848fc0274d34d3ae1875f32c13e5f11b4355ec9e9c07938f2f3deced8",
+			"apps/desktop/package.json": "b04adaba59aa66eecea7dad49411bb2b1c611aa47dba97caf7b5bcaf50b1ce81",
+			"apps/site/package.json": "f3290a518fda66df7d75fc2c10064820779cc6759861a2a517c352ffbc214d6e",
+			"apps/web/package.json": "0246d0c45845a1dee949d93ed26d901ee3a6746157ec554bc154f15d4a1bedcc",
+			"packages/shared-types/package.json": "ee018ba7bc4f2c87f1d82f8cc84915061fde6b7657502df73c64d980e99c2d33"
+		},
+		"output": "third-party/npm-licenses.txt",
+		"sha256": "622736be84b207f0c51c8a809cf540e563cac6b2d6fe4912ea6a423f783148f9"
+	}
+}
