@@ -48,18 +48,23 @@ jobs:
         run: npm run audit
       - name: Check bundled third-party notices
         run: npm run licenses:check
-      - name: Validate shared frontend
-        run: |
-          npm run typecheck -w @r2-webdav/web
-          npm run test -w @r2-webdav/web
-          npm run icons -w @r2-webdav/desktop
-          npm run build:desktop -w @r2-webdav/web
-      - name: Validate native layer
+      - name: Typecheck shared frontend
+        run: npm run typecheck -w @r2-webdav/web
+      - name: Test shared frontend
+        run: npm run test -w @r2-webdav/web
+      - name: Generate desktop icons
+        run: npm run icons -w @r2-webdav/desktop
+      - name: Build desktop frontend
+        run: npm run build:desktop -w @r2-webdav/web
+      - name: Check native formatting
         working-directory: apps/desktop/src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+        run: cargo fmt --check
+      - name: Lint native layer
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test native layer
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked
       - name: Build Windows x64 installer
         run: npm run build:desktop
       - name: Installer checksums
