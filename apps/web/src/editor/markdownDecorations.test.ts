@@ -1,3 +1,4 @@
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,7 +10,10 @@ import {
 import { markdownLanguageSupport } from './markdownEditor';
 
 function state(doc: string, anchor = 0): EditorState {
-	return EditorState.create({ doc, selection: { anchor }, extensions: [markdownLanguageSupport] });
+	const editor = EditorState.create({ doc, selection: { anchor }, extensions: [markdownLanguageSupport] });
+	// Initial parsing has a 20 ms budget. Finish it before asserting whole-document ranges.
+	expect(ensureSyntaxTree(editor, doc.length, 1_000)).not.toBeNull();
+	return editor.update({}).state;
 }
 
 describe('markdown decoration ranges', () => {
