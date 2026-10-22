@@ -3,11 +3,11 @@
 		"count": 308,
 		"inputs": {
 			"apps/desktop/src-tauri/Cargo.toml": "1d35b137098a1118fc0b7df06aba576a4f94a5f54082aecfd07ca3d30f24664c",
-			"apps/desktop/src-tauri/Cargo.lock": "79bc8ee4a2cb21e65fcf00ac0d95184e4eed5c2dc6570be3d4c09c4817209636",
+			"apps/desktop/src-tauri/Cargo.lock": "080c0ed562254ab7ece94addf35e79f9bdb49957f20dbdef52c1d4b06596c33e",
 			"third-party/native-overrides.json": "eb612aa9355a261b07c788513d1265574b43df2046d07ef8c13c745e3938f916"
 		},
 		"output": "third-party/native-licenses.txt",
-		"sha256": "e10ee6731aa747f232e4d05efccca91668c5a14ab2a957713660fe2281bce82f"
+		"sha256": "fd6069f44d38f859e8d7e6baa789cf1c797c2a7ffb772cf26083e91ab9c0f7f3"
 	},
 	"references": {
 		"count": 15,
