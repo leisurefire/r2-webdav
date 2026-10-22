@@ -35,16 +35,16 @@
 	"npm": {
 		"count": 227,
 		"inputs": {
-			"package-lock.json": "5466a0bd15d7c42830caedc0a71fffee24650ad7d806c70bda1af2c962afee65",
+			"package-lock.json": "22b7eabf18abfd398ebca3e7a6be03a51e65d2e7f3ba25cd8a21319dab0838a0",
 			"package.json": "ae721524151b76015219cb8c073f5fb7bb5fdbb58303d5614a2cee3a0721634a",
 			"third-party/npm-overrides.json": "b7a003446107d440bf3c21739bdf492d32d4992108bace03e8fa2a884913da82",
-			"apps/dav-worker/package.json": "0ceaec0848fc0274d34d3ae1875f32c13e5f11b4355ec9e9c07938f2f3deced8",
+			"apps/dav-worker/package.json": "7380cd1473784910ee5be21be0835c857d3e5ce315dfb256cf4011a72de15cf0",
 			"apps/desktop/package.json": "584271a53eb70c3db985e61d9ea2782ee150e43568345612f968fa8dfaf11934",
 			"apps/site/package.json": "f3290a518fda66df7d75fc2c10064820779cc6759861a2a517c352ffbc214d6e",
-			"apps/web/package.json": "0246d0c45845a1dee949d93ed26d901ee3a6746157ec554bc154f15d4a1bedcc",
+			"apps/web/package.json": "55cb9715fa9e16f703d9a8b386f37bd4e47b20263cb9155123f19f24a205cce2",
 			"packages/shared-types/package.json": "ee018ba7bc4f2c87f1d82f8cc84915061fde6b7657502df73c64d980e99c2d33"
 		},
 		"output": "third-party/npm-licenses.txt",
-		"sha256": "622736be84b207f0c51c8a809cf540e563cac6b2d6fe4912ea6a423f783148f9"
+		"sha256": "b99fcc1f1f67c68738c6f1d33c86d72409e9443ff25227d560db488fcb52944b"
 	}
 }

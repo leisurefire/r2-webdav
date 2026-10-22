@@ -11,7 +11,7 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@modelcontextprotocol/sdk": "1.31.0",
+		"@modelcontextprotocol/sdk": "1.32.1",
 		"@r2-webdav/shared-types": "0.1.0",
 		"@xmldom/xmldom": "^0.9.12",
 		"ical.js": "^2.2.1",
@@ -22,6 +22,6 @@
 		"@cloudflare/vitest-pool-workers": "^0.22.0",
 		"@cloudflare/workers-types": "^5.20260816.1",
 		"typescript": "^5.9.3",
-		"vitest": "^4.1.11"
+		"vitest": "^4.1.12"
 	}
 }
