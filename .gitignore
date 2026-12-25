@@ -183,3 +183,6 @@ pnp.*
 tmp-*.mjs
 *.dump.mts
 vite.config.dump.mts
+
+# Governed disposable build/test runs; reusable dependencies stay outside these.
+/work/runs/
