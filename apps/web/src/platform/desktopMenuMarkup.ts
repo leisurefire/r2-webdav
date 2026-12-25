@@ -85,6 +85,7 @@ export function sanitizeMenuMarkup(markup: string): DocumentFragment {
 		ALLOW_ARIA_ATTR: false,
 		KEEP_CONTENT: false,
 	});
+	if (!fragment) return document.createDocumentFragment();
 	for (const element of fragment.querySelectorAll<HTMLElement>('*')) {
 		const logo = element.style?.getPropertyValue('--ai-provider-logo').trim();
 		element.removeAttribute('style');

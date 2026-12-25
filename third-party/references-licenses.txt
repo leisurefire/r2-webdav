@@ -599,8 +599,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ==============================================================================
-tauri-plugin-2.7.1-LICENSE-MIT.txt
-Source: https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-MIT
+tauri-plugin-2.8.1-LICENSE-MIT.txt
+Source: https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-MIT
 
 MIT License
 
@@ -625,8 +625,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-tauri-plugin-2.7.1-LICENSE-APACHE-2.0.txt
-Source: https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-APACHE-2.0
+tauri-plugin-2.8.1-LICENSE-APACHE-2.0.txt
+Source: https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-APACHE-2.0
 
 Apache License
                            Version 2.0, January 2004
@@ -886,7 +886,7 @@ SOFTWARE.
 ==============================================================================
 MPL-2.0.txt
 Source: https://www.mozilla.org/en-US/MPL/2.0/
-Also used by selectors 0.38.0; crate source headers identify MPL-2.0.
+Also used by selectors 0.41.0; the crate manifest identifies MPL-2.0.
 
 Mozilla Public License Version 2.0
 ==================================

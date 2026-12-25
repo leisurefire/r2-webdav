@@ -1,13 +1,13 @@
 {
 	"native": {
-		"count": 308,
+		"count": 298,
 		"inputs": {
-			"apps/desktop/src-tauri/Cargo.toml": "1d35b137098a1118fc0b7df06aba576a4f94a5f54082aecfd07ca3d30f24664c",
-			"apps/desktop/src-tauri/Cargo.lock": "080c0ed562254ab7ece94addf35e79f9bdb49957f20dbdef52c1d4b06596c33e",
-			"third-party/native-overrides.json": "eb612aa9355a261b07c788513d1265574b43df2046d07ef8c13c745e3938f916"
+			"apps/desktop/src-tauri/Cargo.toml": "d7c65380118a8f3ad2abb577f534f875f71d3e82feee60561aa3ec1dcab0ca74",
+			"apps/desktop/src-tauri/Cargo.lock": "f1c99e7f65514aa949921fa0dd55200164969686f6f121000493d1ae06f87e78",
+			"third-party/native-overrides.json": "4e9b5fdd982360281c0d9cf77f08dd06d7b57c46e9cc90b3945d4c01e99d0175"
 		},
 		"output": "third-party/native-licenses.txt",
-		"sha256": "fd6069f44d38f859e8d7e6baa789cf1c797c2a7ffb772cf26083e91ab9c0f7f3"
+		"sha256": "2a152e6be08801abc0eb4b91fcdaddd6782d54f10daaa3de060727e89a7fbed0"
 	},
 	"references": {
 		"count": 15,
@@ -22,29 +22,29 @@
 			"third-party/upstream/lobe-icons-MIT.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
 			"third-party/upstream/r2-webdav-Apache-2.0.txt": "e4e274e4f0518ff38440fad1e12f03fb26b577e4bc08b1b4848bfab6c8443f78",
 			"third-party/upstream/simple-icons-CC0.txt": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
-			"third-party/upstream/sources.json": "dfef4172901d33eb115a7e7c3ae86fcc0cd5f35e42f5e8274af98236712a4c5b",
-			"third-party/upstream/tauri-plugin-2.7.1-LICENSE-APACHE-2.0.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-			"third-party/upstream/tauri-plugin-2.7.1-LICENSE-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+			"third-party/upstream/sources.json": "a41b37feb76e6f62cb7d760586ea1b856641594149a44bde968a2da2a072342e",
+			"third-party/upstream/tauri-plugin-2.8.1-LICENSE-APACHE-2.0.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+			"third-party/upstream/tauri-plugin-2.8.1-LICENSE-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
 			"third-party/upstream/webview2-com-0.39.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
 			"third-party/upstream/webview2-com-macros-0.8.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
 			"third-party/upstream/webview2-com-sys-0.39.1-LICENSE.txt": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
 		},
 		"output": "third-party/references-licenses.txt",
-		"sha256": "550e5d30d72024579e6c2496c00a3895d67cd905c264af374bacc3b6baf43703"
+		"sha256": "3e9ac25e7e1b8f710e55b4fc969552e12ada510248adeca77371be0a6548f1c5"
 	},
 	"npm": {
 		"count": 227,
 		"inputs": {
-			"package-lock.json": "22b7eabf18abfd398ebca3e7a6be03a51e65d2e7f3ba25cd8a21319dab0838a0",
-			"package.json": "ae721524151b76015219cb8c073f5fb7bb5fdbb58303d5614a2cee3a0721634a",
+			"package-lock.json": "ec7b40636d08bd3ff3344253fd420ee4d7bfd759b5d380a91b4e55d35bd333a8",
+			"package.json": "99560ee6fd3e59d66f18607cfbbf7b616172be94135f134267af194a77bd3029",
 			"third-party/npm-overrides.json": "b7a003446107d440bf3c21739bdf492d32d4992108bace03e8fa2a884913da82",
-			"apps/dav-worker/package.json": "7380cd1473784910ee5be21be0835c857d3e5ce315dfb256cf4011a72de15cf0",
-			"apps/desktop/package.json": "584271a53eb70c3db985e61d9ea2782ee150e43568345612f968fa8dfaf11934",
+			"apps/dav-worker/package.json": "331742188966b26f99a7cf1e7acfd3b6ea02fd770f170dfd9cf3da5a92032f12",
+			"apps/desktop/package.json": "49fdcf05601fbb52e9d8ad102440e0179bf911fe52169d7d2bd74e57bd195d55",
 			"apps/site/package.json": "f3290a518fda66df7d75fc2c10064820779cc6759861a2a517c352ffbc214d6e",
-			"apps/web/package.json": "55cb9715fa9e16f703d9a8b386f37bd4e47b20263cb9155123f19f24a205cce2",
+			"apps/web/package.json": "abf02adcfec70721aff2f939aea64c6f2714dc029ccc3f1b3c3bef46f2bdf851",
 			"packages/shared-types/package.json": "ee018ba7bc4f2c87f1d82f8cc84915061fde6b7657502df73c64d980e99c2d33"
 		},
 		"output": "third-party/npm-licenses.txt",
-		"sha256": "b99fcc1f1f67c68738c6f1d33c86d72409e9443ff25227d560db488fcb52944b"
+		"sha256": "9f69508d1386eb505610bfd44f4bb31f256d6591bc5bb217e27cda9afeca7a24"
 	}
 }

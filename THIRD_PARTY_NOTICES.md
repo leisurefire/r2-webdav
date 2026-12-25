@@ -42,7 +42,7 @@ AI 服务商图标及 GitHub 等品牌名称、标识用于识别相应产品，
 - [Windows 原生依赖全文](third-party/native-licenses.txt)：Cargo 锁定的 Windows x64 解析图，含构建依赖；不将其他操作系统的专有依赖误报为 Windows 分发内容。
 - [参考项目、素材及补充文本](third-party/references-licenses.txt)：原始上游授权副本；[来源索引](third-party/upstream/sources.json) 记录固定版本或提交。
 
-未直接修改 npm / Cargo 包中的第三方实现。MPL 组件的可获取源码通过清单中的精确版本链接提供，例如 [ical.js 2.2.1](https://www.npmjs.com/package/ical.js/v/2.2.1) 和 [selectors 0.38.0](https://crates.io/crates/selectors/0.38.0)。分发改过的 MPL 覆盖文件时，应同步提供相应修改源码，不能只链接原版。
+未直接修改 npm / Cargo 包中的第三方实现。MPL 组件的可获取源码通过清单中的精确版本链接提供，例如 [ical.js 2.2.1](https://www.npmjs.com/package/ical.js/v/2.2.1) 和 [selectors 0.41.0](https://crates.io/crates/selectors/0.41.0)。分发改过的 MPL 覆盖文件时，应同步提供相应修改源码，不能只链接原版。
 
 ## 展示与维护
 

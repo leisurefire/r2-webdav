@@ -273,6 +273,7 @@ function sanitizedContainer(parsed: string): HTMLElement {
 		RETURN_DOM_FRAGMENT: true,
 	});
 	const container = document.createElement('div');
+	if (!sanitized) return container;
 	container.append(sanitized);
 	const safeKatexStyleProperties = new Set([
 		'height',

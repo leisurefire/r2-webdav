@@ -28,12 +28,12 @@
 		"url": "https://github.com/knurling-rs/defmt/blob/4a8cdb44891ed57b8ff5a023b6bec7137c48708f/LICENSE-APACHE"
 	},
 	{
-		"file": "tauri-plugin-2.7.1-LICENSE-MIT.txt",
-		"url": "https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-MIT"
+		"file": "tauri-plugin-2.8.1-LICENSE-MIT.txt",
+		"url": "https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-MIT"
 	},
 	{
-		"file": "tauri-plugin-2.7.1-LICENSE-APACHE-2.0.txt",
-		"url": "https://github.com/tauri-apps/tauri/blob/30da1fd6e17de6107ecc850c95dfb16b5729f2dd/LICENSE-APACHE-2.0"
+		"file": "tauri-plugin-2.8.1-LICENSE-APACHE-2.0.txt",
+		"url": "https://github.com/tauri-apps/tauri/blob/e8a798648533627cda58889c09ec970a47e56dc8/LICENSE-APACHE-2.0"
 	},
 	{
 		"file": "webview2-com-0.39.1-LICENSE.txt",
@@ -50,7 +50,7 @@
 	{
 		"file": "MPL-2.0.txt",
 		"url": "https://www.mozilla.org/en-US/MPL/2.0/",
-		"note": "Also used by selectors 0.38.0; crate source headers identify MPL-2.0."
+		"note": "Also used by selectors 0.41.0; the crate manifest identifies MPL-2.0."
 	},
 	{
 		"file": "docsearch-4.7.0-MIT.txt",
