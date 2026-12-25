@@ -39,7 +39,7 @@
 			"package.json": "99560ee6fd3e59d66f18607cfbbf7b616172be94135f134267af194a77bd3029",
 			"third-party/npm-overrides.json": "b7a003446107d440bf3c21739bdf492d32d4992108bace03e8fa2a884913da82",
 			"apps/dav-worker/package.json": "331742188966b26f99a7cf1e7acfd3b6ea02fd770f170dfd9cf3da5a92032f12",
-			"apps/desktop/package.json": "49fdcf05601fbb52e9d8ad102440e0179bf911fe52169d7d2bd74e57bd195d55",
+			"apps/desktop/package.json": "e40850c06f459a7cb1a222444de9d6d6c65e7e2736682880cec6df783487fc1b",
 			"apps/site/package.json": "f3290a518fda66df7d75fc2c10064820779cc6759861a2a517c352ffbc214d6e",
 			"apps/web/package.json": "abf02adcfec70721aff2f939aea64c6f2714dc029ccc3f1b3c3bef46f2bdf851",
 			"packages/shared-types/package.json": "ee018ba7bc4f2c87f1d82f8cc84915061fde6b7657502df73c64d980e99c2d33"

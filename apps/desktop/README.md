@@ -14,6 +14,13 @@ This workspace packages **the existing `apps/web` application** with Tauri 2. It
 
 The existing web favicon is also the installer icon source. `npm run icons -w @r2-webdav/desktop` generates the native assets; do not edit generated icons.
 
+The icon command verifies the source, installed Tauri CLI version, and generated
+file hashes before reusing its output. Unchanged icon bytes retain their original
+modification times, including on the first run without a cache record, so icon
+preparation does not needlessly invalidate Cargo inputs. Disposable generation
+runs use `work/runs/` and are removed when the command finishes; reusable metadata
+lives in `.cache/desktop-icons.json`.
+
 ## Develop and build
 
 Install the repository's Node version, Rust (MSVC), Visual Studio C++ Build Tools with Windows SDK, and WebView2. Make sure `%USERPROFILE%\.cargo\bin` is on PATH. The Rust toolchain is pinned in this workspace's `rust-toolchain.toml`.
@@ -25,6 +32,11 @@ npm ci
 npm run dev:desktop
 npm run build:desktop
 ```
+
+Run `npm ci` for initial setup or when locked dependencies change, rather than
+before every build. Keep the existing Cargo target directory and global download
+caches. Use the build command above for Windows release packaging: alternating it
+with an ad hoc host-only release build creates a second artifact layout.
 
 Development uses the **same** Vite entry point on `http://localhost:1420`. Build output goes to `apps/web/dist-desktop`, separately from the website's `dist`. The Windows x64 NSIS installer is generated in `apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`.
 
