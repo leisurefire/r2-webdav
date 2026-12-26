@@ -897,15 +897,16 @@ function fromR2Object(object: R2Object | null | undefined): DavProperties {
 	}
 
 	let isCollection = object.customMetadata?.resourcetype === '<collection />';
-	let lockDetails = getLockDetails(object.customMetadata);
+	const modified = object.uploaded.toUTCString();
+	const lockDetails = getLockDetails(object.customMetadata);
 	return {
-		creationdate: object.uploaded.toUTCString(),
+		creationdate: modified,
 		displayname: object.httpMetadata?.contentDisposition,
 		getcontentlanguage: object.httpMetadata?.contentLanguage,
 		getcontentlength: object.size.toString(),
 		getcontenttype: object.httpMetadata?.contentType,
 		getetag: object.etag,
-		getlastmodified: object.uploaded.toUTCString(),
+		getlastmodified: modified,
 		resourcetype: object.customMetadata?.resourcetype ?? '',
 		supportedlock: getSupportedLock(),
 		lockdiscovery:
@@ -918,13 +919,6 @@ function fromR2Object(object: R2Object | null | undefined): DavProperties {
 						})),
 					),
 	};
-}
-
-function getLivePropertyValue(object: R2Object | null, property: DeadProperty): string | undefined {
-	if (property.namespaceURI !== DAV_NAMESPACE) {
-		return undefined;
-	}
-	return fromR2Object(object)[property.localName as keyof DavProperties];
 }
 
 function renderPropstat(status: string, properties: string[]): string {
@@ -1064,8 +1058,69 @@ async function assertNewLockPermission(
 	return null;
 }
 
+function fileReadResponse(request: Request, object: R2Object, body: ReadableStream | null): Response {
+	const { rangeOffset, rangeEnd, contentLength } = objectContentRange(object);
+	const rangeRequested = request.headers.has('Range') && object.range !== undefined;
+	return new Response(body, {
+		status: rangeRequested ? 206 : 200,
+		headers: {
+			'Accept-Ranges': 'bytes',
+			'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+			'Content-Length': contentLength.toString(),
+			ETag: object.httpEtag,
+			'Last-Modified': object.uploaded.toUTCString(),
+			...(rangeRequested ? { 'Content-Range': `bytes ${rangeOffset}-${rangeEnd}/${object.size}` } : {}),
+			...(object.httpMetadata?.contentDisposition
+				? {
+						'Content-Disposition': object.httpMetadata.contentDisposition,
+					}
+				: {}),
+			...(object.httpMetadata?.contentEncoding
+				? {
+						'Content-Encoding': object.httpMetadata.contentEncoding,
+					}
+				: {}),
+			...(object.httpMetadata?.contentLanguage
+				? {
+						'Content-Language': object.httpMetadata.contentLanguage,
+					}
+				: {}),
+			...(object.httpMetadata?.cacheControl
+				? {
+						'Cache-Control': object.httpMetadata.cacheControl,
+					}
+				: {}),
+			...(object.httpMetadata?.cacheExpiry
+				? {
+						'Cache-Expiry': object.httpMetadata.cacheExpiry.toISOString(),
+					}
+				: {}),
+			'Content-Security-Policy': "sandbox; default-src 'none'",
+		},
+	});
+}
+
+const collectionHeaders = {
+	'Content-Type': 'text/html; charset=utf-8',
+	'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+};
+
+async function collectionHead(request: Request, bucket: R2Bucket): Promise<Response> {
+	const resource = await bucket.head(make_resource_path(request));
+	return resource?.customMetadata?.resourcetype === '<collection />'
+		? new Response(null, { headers: collectionHeaders })
+		: new Response(null, { status: 404 });
+}
+
 async function handle_head(request: Request, bucket: R2Bucket): Promise<Response> {
-	let response = await handle_get(request, bucket);
+	// Conditional and range reads retain R2's precondition handling.
+	if (new URL(request.url).pathname.endsWith('/')) return collectionHead(request, bucket);
+	const conditions = ['Range', 'If-Match', 'If-None-Match', 'If-Modified-Since', 'If-Unmodified-Since'];
+	if (!conditions.some((name) => request.headers.has(name))) {
+		const object = await bucket.head(make_resource_path(request));
+		return object ? fileReadResponse(request, object, null) : new Response(null, { status: 404 });
+	}
+	const response = await handle_get(request, bucket);
 	await cancelBody(response.body);
 	return new Response(null, {
 		status: response.status,
@@ -1112,10 +1167,7 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 
 		return new Response(pageSource, {
 			status: 200,
-			headers: {
-				'Content-Type': 'text/html; charset=utf-8',
-				'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-			},
+			headers: collectionHeaders,
 		});
 	} else {
 		let object = await bucket.get(resource_path, {
@@ -1135,45 +1187,7 @@ async function handle_get(request: Request, bucket: R2Bucket): Promise<Response>
 				headers: { ETag: object.httpEtag, 'Last-Modified': object.uploaded.toUTCString() },
 			});
 		} else {
-			const { rangeOffset, rangeEnd, contentLength } = objectContentRange(object);
-			const rangeRequested = request.headers.has('Range') && object.range !== undefined;
-			return new Response(object.body, {
-				status: rangeRequested ? 206 : 200,
-				headers: {
-					'Accept-Ranges': 'bytes',
-					'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-					'Content-Length': contentLength.toString(),
-					ETag: object.httpEtag,
-					'Last-Modified': object.uploaded.toUTCString(),
-					...(rangeRequested ? { 'Content-Range': `bytes ${rangeOffset}-${rangeEnd}/${object.size}` } : {}),
-					...(object.httpMetadata?.contentDisposition
-						? {
-								'Content-Disposition': object.httpMetadata.contentDisposition,
-							}
-						: {}),
-					...(object.httpMetadata?.contentEncoding
-						? {
-								'Content-Encoding': object.httpMetadata.contentEncoding,
-							}
-						: {}),
-					...(object.httpMetadata?.contentLanguage
-						? {
-								'Content-Language': object.httpMetadata.contentLanguage,
-							}
-						: {}),
-					...(object.httpMetadata?.cacheControl
-						? {
-								'Cache-Control': object.httpMetadata.cacheControl,
-							}
-						: {}),
-					...(object.httpMetadata?.cacheExpiry
-						? {
-								'Cache-Expiry': object.httpMetadata.cacheExpiry.toISOString(),
-							}
-						: {}),
-					'Content-Security-Policy': "sandbox; default-src 'none'",
-				},
-			});
+			return fileReadResponse(request, object, object.body);
 		}
 	}
 }
@@ -1294,41 +1308,47 @@ async function handle_mkcol(request: Request, bucket: R2Bucket): Promise<Respons
 		return new Response('Conflict', { status: 409 });
 	}
 
-	await bucket.put(resource_path, new Uint8Array(), {
+	const created = await bucket.put(resource_path, new Uint8Array(), {
 		httpMetadata: request.headers,
 		customMetadata: { resourcetype: '<collection />' },
 	});
-	return new Response('', { status: 201 });
+	return new Response(null, {
+		status: 201,
+		headers: { ETag: created.httpEtag, 'Last-Modified': created.uploaded.toUTCString() },
+	});
 }
 
 function generate_propfind_response(object: R2Object | null, propfindRequest: PropfindRequest): string {
 	let href =
 		object === null ? '/' : getResourceHref(object.key, object.customMetadata?.resourcetype === '<collection />');
-	let deadProperties = getDeadProperties(object?.customMetadata);
-	let liveProperties = Object.entries(fromR2Object(object)).flatMap(([key, value]) =>
-		value === undefined ? [] : [renderDavProperty(key, value)],
-	);
+	const live = fromR2Object(object);
 
 	let okProperties: string[] = [];
 	let missingProperties: string[] = [];
 
 	switch (propfindRequest.mode) {
 		case 'allprop': {
-			okProperties = [...liveProperties, ...deadProperties.map(renderPropertyElement)];
+			okProperties = [
+				...Object.entries(live).flatMap(([key, value]) => (value === undefined ? [] : [renderDavProperty(key, value)])),
+				...getDeadProperties(object?.customMetadata).map(renderPropertyElement),
+			];
 			break;
 		}
 		case 'propname': {
 			okProperties = [
-				...Object.entries(fromR2Object(object)).flatMap(([key, value]) =>
-					value === undefined ? [] : [renderDavProperty(key, '')],
+				...Object.entries(live).flatMap(([key, value]) => (value === undefined ? [] : [renderDavProperty(key, '')])),
+				...getDeadProperties(object?.customMetadata).map((property) =>
+					renderEmptyPropertyElement({ ...property, valueXml: '' }),
 				),
-				...deadProperties.map((property) => renderEmptyPropertyElement({ ...property, valueXml: '' })),
 			];
 			break;
 		}
 		case 'prop': {
 			for (const property of propfindRequest.properties) {
-				let liveValue = getLivePropertyValue(object, property);
+				const liveValue =
+					property.namespaceURI === DAV_NAMESPACE && Object.hasOwn(live, property.localName)
+						? live[property.localName as keyof DavProperties]
+						: undefined;
 				if (liveValue !== undefined) {
 					okProperties.push(renderDavProperty(property.localName, liveValue));
 					continue;

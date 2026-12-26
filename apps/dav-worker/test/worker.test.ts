@@ -515,6 +515,10 @@ describe('authentication and file API', () => {
 			body: JSON.stringify({ path: 'docs' }),
 		});
 		expect(mkdir.status).toBe(201);
+		const created = await env.bucket.head('fs/default/docs');
+		expect(await mkdir.json()).toMatchObject({
+			data: { etag: created?.httpEtag, modifiedAt: created?.uploaded.toUTCString() },
+		});
 
 		const upload = await SELF.fetch('https://dav.example.com/api/v1/fs/content?path=docs%2Fnote.txt', {
 			method: 'PUT',
@@ -1195,6 +1199,56 @@ describe('AI history safety', () => {
 });
 
 describe('DAV protocols', () => {
+	it('uses only metadata for ordinary HEAD and preserves conditional and range reads', async () => {
+		await ensureStorage(env.bucket);
+		const object = await env.bucket.put('fs/default/example.txt', 'hello', {
+			httpMetadata: { contentType: 'text/plain' },
+		});
+		const get = vi.fn(env.bucket.get.bind(env.bucket));
+		const list = vi.fn(env.bucket.list.bind(env.bucket));
+		const bucket = { head: env.bucket.head.bind(env.bucket), get, list } as unknown as R2Bucket;
+		const head = (path: string, headers?: HeadersInit) =>
+			handleWebDav(new Request('https://dav.example.com/' + path, { method: 'HEAD', headers }), bucket);
+		const file = await head('example.txt');
+		expect(file.status).toBe(200);
+		expect(file.body).toBeNull();
+		expect(file.headers.get('ETag')).toBe(object.httpEtag);
+		expect(file.headers.get('Content-Length')).toBe('5');
+		expect(file.headers.get('Content-Type')).toBe('text/plain');
+		expect((await head('')).status).toBe(200);
+		expect((await head('missing')).status).toBe(404);
+		expect((await head('example.txt/')).status).toBe(404);
+		expect(get).not.toHaveBeenCalled();
+		expect(list).not.toHaveBeenCalled();
+		expect((await head('example.txt', { 'If-None-Match': object.httpEtag })).status).toBe(304);
+		const range = await head('example.txt', { Range: 'bytes=1-2' });
+		expect(range.status).toBe(206);
+		expect(range.headers.get('Content-Range')).toBe('bytes 1-2/5');
+		expect(range.body).toBeNull();
+	});
+
+	it('computes DAV properties once per resource in a selective PROPFIND', async () => {
+		const object = await env.bucket.put('fs/default/probe.txt', 'abc');
+		if (!object) throw new Error('Missing test object');
+		const uploaded = new Date(object.uploaded);
+		const format = vi.spyOn(uploaded, 'toUTCString');
+		const bucket = {
+			head: async () => ({ key: object.key, size: object.size, etag: object.etag, uploaded }),
+		} as unknown as R2Bucket;
+		const response = await handleWebDav(
+			new Request('https://dav.example.com/probe.txt', {
+				method: 'PROPFIND',
+				headers: { Depth: '0' },
+				body: '<propfind xmlns="DAV:"><prop><getcontentlength/><getetag/><creationdate/><getlastmodified/><unknown/></prop></propfind>',
+			}),
+			bucket,
+		);
+		expect(response.status).toBe(207);
+		const xml = await response.text();
+		expect(xml).toContain('HTTP/1.1 404 Not Found');
+		expect(xml).toContain('<getcontentlength>3</getcontentlength>');
+		expect(format).toHaveBeenCalledTimes(1);
+	});
 	it('best-effort cancels an unconsumed PUT body when the mutation lease is unavailable', async () => {
 		let cancelled = false;
 		const body = new ReadableStream<Uint8Array>({

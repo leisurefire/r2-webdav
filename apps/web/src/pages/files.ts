@@ -64,6 +64,7 @@ export { canPreview, fileExtension, previewContentType, previewLimit } from './f
 export let currentPath = '';
 const fileCache = new Map<string, FileListing>();
 const fileCacheWeights = new Map<string, { entries: number; characters: number }>();
+const listingRequests = new Map<string, Promise<FileListing | null>>();
 const validatedFilePaths = new Set<string>();
 const fileValidatedAt = new Map<string, number>();
 const MAX_FILE_CACHE_ENTRIES = 100;
@@ -102,6 +103,7 @@ registerSessionDataReset(() => {
 	fileCacheTotalListingEntries = 0;
 	fileCacheCharacters = 0;
 	validatedFilePaths.clear();
+	listingRequests.clear();
 	fileValidatedAt.clear();
 	fileExpandedPaths.clear();
 	fileExpandedPaths.add('');
@@ -437,8 +439,11 @@ export function cachedFiles(path: string): FileListing | null {
 
 export function cacheFiles(listing: FileListing): void {
 	const normalized = normalizeCachedFileListing(listing, listing.path);
-	if (!normalized || !rememberFileListing(normalized)) return;
-	const timestamp = Date.now();
+	if (normalized) storeFileListing(normalized, Date.now());
+}
+
+function storeFileListing(normalized: FileListing, timestamp: number): void {
+	if (!rememberFileListing(normalized)) return;
 	fileValidatedAt.set(normalized.path, timestamp);
 	const serialized = JSON.stringify(normalized);
 	if (serialized.length > MAX_FILE_CACHE_CHARACTERS || !trySetLocalStorage(fileCacheKey(normalized.path), serialized)) {
@@ -542,8 +547,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 							? '已保存'
 							: 'Saved';
 					const parentPath = entry.path.split('/').slice(0, -1).join('/');
-					validatedFilePaths.delete(parentPath);
-					fileValidatedAt.delete(parentPath);
+					invalidateDirectory(parentPath);
 				} catch (error) {
 					status.textContent = errorMessage(error);
 				} finally {
@@ -618,6 +622,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 						return;
 					}
 					tryRemoveLocalStorage(migrationKey);
+					invalidateDirectory(entry.path.split('/').slice(0, -1).join('/'));
 					await api.clearFilePreview(entry.path);
 					dialog.close();
 					toast(locale === 'zh' ? '已迁移到便签' : 'Moved to notes');
@@ -691,13 +696,18 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
+	let sorted = sortedFileEntries(listing.entries, preferences.sort);
+	const dateFormatter = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+	});
 	const browser = content.querySelector<HTMLElement>('.file-browser-body')!;
 	function paintResults(): void {
 		const query = fileSearchQuery.trim().toLocaleLowerCase();
-		const entries = listing.entries.filter((entry) => !query || entry.name.toLocaleLowerCase().includes(query));
+		const entries = query ? sorted.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : sorted;
 		const page = listPage(entries.length, filePage.index);
 		filePage.index = page.index;
-		const rows = sortedFileEntries(entries, preferences.sort)
+		const rows = entries
 			.slice(page.start, page.end)
 			.map((entry) => {
 				const items = [
@@ -721,7 +731,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					}),
 				].join('');
 				return `<article class="file-card">
-					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${new Date(entry.modifiedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', { dateStyle: 'medium', timeStyle: 'short' })}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
+					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${dateFormatter.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 					${actionMenuMarkup({
 						label: locale === 'zh' ? '更多操作' : 'More actions',
 						items,
@@ -787,9 +797,13 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
 					}
 					await api.move(source, destination, sourceEntry.etag, overwrite);
+					if (sessionGeneration !== fileSessionGeneration) return;
+					forgetSubtree(source);
+					forgetSubtree(destination);
 					await api.clearFilePreview(source);
+					if (sessionGeneration !== fileSessionGeneration) return;
 					toast(locale === 'zh' ? '已重命名' : 'Renamed');
-					await renderFiles(true);
+					await reloadDirectory(parent);
 				} catch (error) {
 					toast(errorMessage(error));
 				} finally {
@@ -818,7 +832,8 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					await api.deleteFile(path, entry?.etag);
 					await api.clearFilePreview(path);
 					toast(locale === 'zh' ? '已删除' : 'Deleted');
-					await renderFiles(true);
+					if (sessionGeneration === fileSessionGeneration)
+						await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
 				} catch (error) {
 					toast(errorMessage(error));
 				} finally {
@@ -851,6 +866,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			const sort = button.dataset.fileSort as FileSort;
 			if (!fileSortValues.includes(sort)) return;
 			preferences.sort = sort;
+			sorted = sortedFileEntries(listing.entries, sort);
 			saveFileViewPreferences(preferences);
 			filePage.index = 0;
 			paintResults();
@@ -934,8 +950,8 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			return;
 		}
 		try {
-			await api.mkdir(targetPath ? `${targetPath}/${name}` : name);
-			await renderFiles(true);
+			const result = await api.mkdir(targetPath ? `${targetPath}/${name}` : name);
+			if (sessionGeneration === fileSessionGeneration) await reconcileDirectory(targetPath, name, 'create', result);
 		} catch (error) {
 			toast(errorMessage(error));
 		}
@@ -1032,14 +1048,96 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					: `${files.length - errors.length} files uploaded; ${errors.length} failed: ${errors[0]}`,
 			);
 		else toast(locale === 'zh' ? `已上传 ${files.length} 个文件` : `Uploaded ${files.length} files`);
-		validatedFilePaths.delete(targetPath);
-		fileValidatedAt.delete(targetPath);
-		if (pageFromPath() === 'files') await renderFiles(true);
+		await reloadDirectory(targetPath);
 	});
 	bindAll('[data-files-refresh]', () => {
 		const buttons = roots.flatMap((root) => [...root.querySelectorAll<HTMLButtonElement>('[data-files-refresh]')]);
 		void withControlsBusy(buttons, () => renderFiles(true));
 	});
+}
+
+function invalidateDirectory(path: string): void {
+	listingRequests.delete(path);
+	validatedFilePaths.delete(path);
+	fileValidatedAt.delete(path);
+}
+
+function forgetSubtree(path: string): void {
+	for (const key of new Set([path, ...fileCache.keys(), ...listingRequests.keys()])) {
+		if (key !== path && !key.startsWith(`${path}/`)) continue;
+		invalidateDirectory(key);
+		forgetFileListing(key);
+	}
+}
+
+function freshDirectory(path: string): boolean {
+	const age = Date.now() - (fileValidatedAt.get(path) ?? 0);
+	return validatedFilePaths.has(path) && age >= 0 && age < FILE_REVALIDATE_AFTER_MS;
+}
+
+// A confirmed mutation can patch a fresh snapshot without extending its freshness window.
+// Older Workers without version metadata and racing reads fall back to revalidation.
+async function reconcileDirectory(
+	path: string,
+	name: string,
+	change: 'create' | 'delete',
+	result?: unknown,
+): Promise<void> {
+	const cached = fileCache.get(path);
+	const timestamp = fileValidatedAt.get(path);
+	const target = path ? `${path}/${name}` : name;
+	if (change === 'delete') forgetSubtree(target);
+	if (cached && timestamp && freshDirectory(path) && !listingRequests.has(path)) {
+		const entries = cached.entries.filter((entry) => entry.path !== target);
+		if (change === 'create') {
+			if (isRecord(result) && typeof result.etag === 'string' && typeof result.modifiedAt === 'string')
+				entries.push({
+					path: target,
+					name,
+					type: 'directory',
+					size: 0,
+					etag: result.etag,
+					modifiedAt: result.modifiedAt,
+				});
+			else return reloadDirectory(path);
+		}
+		const next = normalizeCachedFileListing({ path, entries }, path);
+		if (next) {
+			storeFileListing(next, timestamp);
+			paintFiles(next);
+			return;
+		}
+	}
+	await reloadDirectory(path);
+}
+
+async function reloadDirectory(path: string): Promise<void> {
+	invalidateDirectory(path);
+	if (currentPath === path) await renderFiles(true);
+}
+
+function requestListing(path: string): Promise<FileListing | null> {
+	const pending = listingRequests.get(path);
+	if (pending) return pending;
+	const request = api
+		.listFiles(path)
+		.then((response) => {
+			if (listingRequests.get(path) !== request) return null;
+			const listing = normalizeCachedFileListing(response, path);
+			if (!listing) throw new ApiError('The server returned an invalid file listing', 502, 'INTERNAL_ERROR');
+			storeFileListing(listing, Date.now());
+			if (fileCache.has(path)) validatedFilePaths.add(path);
+			return listing;
+		})
+		.catch((error: unknown) => {
+			if (listingRequests.get(path) !== request) return null;
+			throw error;
+		})
+		.finally(() => {
+			if (listingRequests.get(path) === request) listingRequests.delete(path);
+		});
+	listingRequests.set(path, request);
+	return request;
 }
 
 export async function renderFiles(forceSync = false): Promise<void> {
@@ -1056,20 +1154,15 @@ export async function renderFiles(forceSync = false): Promise<void> {
 		directoryLoadCleanup?.();
 		directoryLoadCleanup = null;
 	};
-	const validatedAt = fileValidatedAt.get(currentPath) ?? 0;
-	if (!forceSync && validatedFilePaths.has(currentPath) && Date.now() - validatedAt < FILE_REVALIDATE_AFTER_MS) {
+	if (!forceSync && cached && !listingRequests.has(currentPath) && freshDirectory(currentPath)) {
 		finishDirectoryLoading();
 		return;
 	}
 	const requestedPath = currentPath;
-	validatedFilePaths.add(requestedPath);
 	try {
-		const response = await api.listFiles(requestedPath);
-		if (request !== filesRenderRequest || pageFromPath() !== 'files') return;
-		const listing = normalizeCachedFileListing(response, requestedPath);
-		if (!listing) throw new ApiError('The server returned an invalid file listing', 502, 'INTERNAL_ERROR');
-		cacheFiles(listing);
-		validatedFilePaths.add(requestedPath);
+		const listing = await requestListing(requestedPath);
+		if (!listing || request !== filesRenderRequest || requestedPath !== currentPath || pageFromPath() !== 'files')
+			return;
 		finishDirectoryLoading();
 		paintFiles(listing);
 	} catch (error) {

@@ -46,7 +46,11 @@ export async function davMutation(
 		return error;
 	}
 	return jsonData(
-		{ status: response.status, etag: response.headers.get('ETag') ?? undefined },
+		{
+			status: response.status,
+			etag: response.headers.get('ETag') ?? undefined,
+			modifiedAt: response.headers.get('Last-Modified') ?? undefined,
+		},
 		{ status: response.status === 204 ? 200 : response.status },
 	);
 }
