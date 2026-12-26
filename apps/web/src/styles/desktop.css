@@ -7,9 +7,8 @@ html[data-desktop='true'] {
 	/* Compact calendar: two 36px rows, 6px gap, 12px padding, and a 1px border. */
 	--desktop-calendar-two-row-height: calc(36px * 2 + 6px + 12px + 1px);
 	--workspace-top-row-height: var(--desktop-top-row);
-	--sidebar-width: 244px;
-	--desktop-content-bg: rgb(255 255 255 / 0.88);
-	--desktop-sidebar-bg: rgb(246 248 251 / 0.25);
+	--desktop-content-bg: color-mix(in srgb, var(--panel-bg) 92%, transparent);
+	--desktop-sidebar-bg: color-mix(in srgb, var(--sidebar-bg) 75%, transparent);
 }
 
 html[data-desktop='true'] body {
@@ -75,7 +74,7 @@ html[data-desktop='true'] .workspace .workspace-top-row {
 	min-height: var(--desktop-top-row);
 	padding: 6px calc(var(--desktop-caption-width) + 12px) 6px 16px;
 	margin-bottom: 0;
-	border-bottom: 1px solid var(--line);
+	border-bottom: 1px solid var(--soft-line);
 	user-select: none;
 }
 
@@ -288,13 +287,6 @@ html[data-material='mica'] .login-intro {
 html[data-material='mica'] .workspace,
 html[data-material='mica'] .login-panel {
 	background: var(--desktop-content-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-	html[data-desktop='true'] {
-		--desktop-content-bg: rgb(22 25 31 / 0.88);
-		--desktop-sidebar-bg: rgb(28 32 40 / 0.25);
-	}
 }
 
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {

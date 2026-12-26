@@ -40,6 +40,36 @@ it('removes account-menu document listeners when the shell is replaced', async (
 	expect(removed).toHaveBeenCalledWith('click', outsideClick);
 });
 
+it('keeps one account menu when switching layouts and exposes command search', async () => {
+	let resize!: () => void;
+	const viewport = {
+		matches: false,
+		addEventListener: (_: string, fn: () => void) => {
+			resize = fn;
+		},
+		removeEventListener: vi.fn(),
+	};
+	vi.stubGlobal('matchMedia', () => viewport);
+	document.body.innerHTML = '<div id="app"></div>';
+	const { shell } = await import('./shell');
+	shell('files', 'Files');
+	const menu = document.querySelector('.sidebar > .brand-menu-wrap');
+	expect(menu).toBeTruthy();
+	const open = vi.fn();
+	document.addEventListener('truespace:open-palette', open, { once: true });
+	document.querySelector<HTMLButtonElement>('.sidebar-search')!.click();
+	expect(open).toHaveBeenCalledOnce();
+	viewport.matches = true;
+	resize();
+	expect(document.querySelector('.sidebar-head > .brand-menu-wrap')).toBe(menu);
+	expect(document.querySelector<HTMLButtonElement>('#brand-menu-toggle')?.disabled).toBe(true);
+	viewport.matches = false;
+	resize();
+	expect(document.querySelector('.sidebar > .brand-menu-wrap')).toBe(menu);
+	expect(document.querySelectorAll('#account-popover')).toHaveLength(1);
+	expect(document.querySelector<HTMLButtonElement>('#brand-menu-toggle')?.disabled).toBe(false);
+});
+
 it('formats a delayed unauthorized response without logging out a newer session', async () => {
 	const stored = new Map([['r2_session_token', 'new-session-token']]);
 	vi.stubGlobal('localStorage', {

@@ -87,7 +87,7 @@
 }
 
 .nav-button.active {
-	color: var(--accent-text);
+	color: var(--ink);
 }
 
 .nav-button.active::before {
@@ -168,7 +168,6 @@ body {
 	border-radius: var(--control-radius);
 	background: var(--elevated-bg);
 	color: var(--ink);
-	box-shadow: var(--overlay-shadow);
 	font-size: 13px;
 	font-weight: 650;
 	text-decoration: none;
@@ -177,6 +176,7 @@ body {
 }
 
 .skip-link:focus-visible {
+	box-shadow: var(--overlay-shadow);
 	transform: translateY(0);
 }
 
@@ -602,7 +602,7 @@ input[type='checkbox'] {
 
 /* Breadcrumbs use the same hit area and visual hierarchy across workspaces. */
 .workspace-top-row:is(.collection-topbar, .notes-inner-toolbar) {
-	border-bottom: 1px solid var(--line);
+	border-bottom: 1px solid var(--soft-line);
 }
 
 .workspace-top-row :is(.crumb, .bookmark-path-item, .note-path-item) {

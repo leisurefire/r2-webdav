@@ -161,6 +161,7 @@ export function navigationButtonMarkup(options: NavigationButtonOptions): string
 	return controlButtonMarkup({
 		content: `${iconMarkup(options.icon)}<span>${html(options.label)}</span>`,
 		className: classNames('nav-button', options.active && 'active'),
+		label: options.label,
 		title: options.label,
 		attributes: {
 			'data-route': options.path,

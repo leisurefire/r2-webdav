@@ -28,8 +28,8 @@
 	justify-content: space-between;
 	gap: 8px;
 	padding: 0 6px 8px;
-	color: var(--muted);
-	font-size: 11px;
+	color: var(--quiet);
+	font-size: var(--caption-size);
 }
 
 .sidebar-context-title {
@@ -101,7 +101,7 @@
 	background: transparent;
 	color: var(--muted);
 	font: inherit;
-	font-size: 12px;
+	font-size: var(--label-size);
 	text-align: left;
 }
 
@@ -122,8 +122,8 @@
 .note-tree-special.active > .collection-tree-row,
 .note-folder-card.active > .collection-tree-row {
 	background: var(--selection-bg);
-	color: var(--accent-text);
-	font-weight: 600;
+	color: var(--ink);
+	font-weight: 500;
 }
 
 .collection-tree-row.tree-path-highlight {

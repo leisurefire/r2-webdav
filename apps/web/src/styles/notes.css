@@ -150,7 +150,7 @@
 }
 
 .notes-tree-children .note-card-label {
-	font-size: 12px;
+	font-size: var(--label-size);
 	font-weight: 400;
 }
 
@@ -508,12 +508,12 @@
 
 .note-source {
 	position: relative;
-	--note-content-inset: max(0px, calc((100cqw - 920px) / 2));
+	--note-content-inset: max(0px, calc((100cqw - 780px) / 2));
 	--note-gutter-width: 0px;
-	--note-heading-space: 118px;
+	--note-heading-space: 154px;
 	--note-title-size: 40px;
-	--note-heading-padding: 42px 24px 14px;
-	--note-heading-edit-margin: 28px 10px 0;
+	--note-heading-padding: 76px 24px 14px;
+	--note-heading-edit-margin: 62px 10px 0;
 	--note-heading-edit-padding: 14px;
 }
 
@@ -1650,7 +1650,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 	font-weight: 700;
 	/* Fallback only; non-edit height is fitted from fontBoundingBox metrics in JS. */
 	line-height: 1.18;
-	letter-spacing: 0;
+	letter-spacing: -0.025em;
 }
 
 .note-title-display {

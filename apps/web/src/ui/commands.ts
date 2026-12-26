@@ -604,6 +604,8 @@ export function syncCommandHints(root: ParentNode = document): void {
 			element.dataset.commandTitle || element.getAttribute('aria-label') || element.title || copy(command.label);
 		element.dataset.commandTitle = label;
 		element.title = `${label} (${formatShortcut(shortcut)})`;
+		const hint = element.querySelector('kbd[aria-hidden="true"]');
+		if (hint) hint.textContent = formatShortcut(shortcut);
 		element.setAttribute('aria-keyshortcuts', ariaShortcut(shortcut));
 	});
 }
@@ -643,6 +645,7 @@ export function installCommandSystem(): void {
 	if (installed) return;
 	installed = true;
 	document.addEventListener('truespace:open-shortcuts', openShortcutHelp);
+	document.addEventListener('truespace:open-palette', openCommandPalette);
 	const stopHints = installCommandHintSync();
 	addEventListener('pagehide', stopHints, { once: true });
 	document.addEventListener('keydown', (event) => {

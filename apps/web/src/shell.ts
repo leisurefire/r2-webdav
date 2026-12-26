@@ -119,7 +119,26 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	app.innerHTML = `<a class="skip-link" href="#main-content">${locale === 'zh' ? '跳到主要内容' : 'Skip to main content'}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
-				<div class="account-menu-wrap brand-menu-wrap">
+				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
+				<div class="sidebar-utilities">
+					${iconButtonMarkup({ icon: 'keyboard', label: locale === 'zh' ? '快捷键' : 'Keyboard shortcuts', className: 'row-action', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
+					${iconButtonMarkup({ icon: 'settings', label: t('settings'), className: 'row-action', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
+				</div>
+				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
+			</div>
+			${controlButtonMarkup({
+				content: `${iconMarkup('search')}<span>${locale === 'zh' ? '搜索命令' : 'Search commands'}</span><kbd aria-hidden="true"></kbd>`,
+				className: 'sidebar-search',
+				attributes: { 'data-command-id': 'global.palette', 'aria-haspopup': 'dialog' },
+			})}
+			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
+				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
+				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
+				${navigationButtonMarkup({ label: t('notes'), icon: 'sticky-note', path: '/notes', active: page === 'notes' })}
+				${navigationButtonMarkup({ label: t('links'), icon: 'bookmark', path: '/links', active: page === 'links' })}
+			</nav>
+			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
+			<div class="account-menu-wrap brand-menu-wrap">
 					<div class="account-popover" id="account-popover" role="menu" aria-label="${locale === 'zh' ? '账户' : 'Account'}" hidden>
 						${menuItemMarkup({ label: t('settings'), icon: 'settings', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
 						${menuItemMarkup({ label: locale === 'zh' ? '快捷键' : 'Keyboard shortcuts', icon: 'keyboard', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
@@ -128,23 +147,11 @@ export function shell(page: Page, content = loadingMarkup()): void {
 						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
 					</div>
 					${brandMenuButton}
-				</div>
-				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
-				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
-			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
-				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
-				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
-				${navigationButtonMarkup({ label: t('notes'), icon: 'sticky-note', path: '/notes', active: page === 'notes' })}
-				${navigationButtonMarkup({ label: t('links'), icon: 'bookmark', path: '/links', active: page === 'links' })}
-			</nav>
-			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
 		</aside>
 		<main class="workspace" id="main-content" tabindex="-1" aria-labelledby="page-heading"><h1 class="visually-hidden" id="page-heading">${pageLabel}</h1><div class="content" id="page-content">${content}</div></main>
 	</div>`;
 	const cachedElements = {
-		settingsOpen: document.querySelector('[data-settings-open]'),
-		shortcutsOpen: document.querySelector('[data-shortcuts-open]'),
 		aboutOpen: document.querySelector('[data-about-open]'),
 		accountPopover: document.querySelector<HTMLElement>('#account-popover'),
 		brandAccountToggle: document.querySelector<HTMLButtonElement>('#brand-menu-toggle'),
@@ -158,12 +165,17 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	document
 		.querySelectorAll<HTMLElement>('[data-route]')
 		.forEach((item) => item.addEventListener('click', () => navigate(item.dataset.route!)));
-	cachedElements.settingsOpen?.addEventListener('click', () => {
-		document.dispatchEvent(new CustomEvent('truespace:open-settings'));
-	});
-	cachedElements.shortcutsOpen?.addEventListener('click', () => {
-		document.dispatchEvent(new CustomEvent('truespace:open-shortcuts'));
-	});
+	for (const [selector, name] of [
+		['[data-settings-open]', 'settings'],
+		['[data-shortcuts-open]', 'shortcuts'],
+		['.sidebar-search', 'palette'],
+	]) {
+		app.querySelectorAll(`.sidebar ${selector}`).forEach((button) =>
+			button.addEventListener('click', () => {
+				document.dispatchEvent(new CustomEvent(`truespace:open-${name}`));
+			}),
+		);
+	}
 	cachedElements.aboutOpen?.addEventListener('click', () => {
 		void openProductSite().catch((error: unknown) => toast(errorMessage(error)));
 	});
@@ -183,6 +195,12 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	};
 	const syncBrandAccountToggle = () => {
 		if (!brandAccountToggle) return;
+		// Keep one account menu and a logical focus order in both layouts.
+		if (accountWrap && mobileAccountToggle) {
+			if (mobileViewport.matches) mobileAccountToggle.before(accountWrap);
+			else if (accountWrap.parentElement?.matches('.sidebar-head'))
+				mobileAccountToggle.closest('.sidebar')?.append(accountWrap);
+		}
 		brandAccountToggle.disabled = mobileViewport.matches;
 		brandAccountToggle.tabIndex = mobileViewport.matches ? -1 : 0;
 		brandAccountToggle.toggleAttribute('aria-hidden', mobileViewport.matches);

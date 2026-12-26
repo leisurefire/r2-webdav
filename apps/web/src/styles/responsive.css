@@ -28,10 +28,12 @@
 	}
 
 	.sidebar-collapsed .account-popover {
-		top: 0;
 		left: calc(100% + 8px);
 		right: auto;
-		bottom: auto;
+	}
+
+	.sidebar-collapsed .brand-menu-button {
+		padding: 0;
 	}
 
 	.sidebar {
@@ -141,6 +143,10 @@
 		justify-content: space-between;
 		padding: 0 0 0 4px;
 	}
+	.sidebar .sidebar-utilities,
+	.sidebar .sidebar-search {
+		display: none;
+	}
 
 	.sidebar-head .brand,
 	.sidebar-collapsed .sidebar-head .brand {
@@ -247,8 +253,8 @@
 	}
 
 	.sidebar .nav-button.active {
-		color: var(--accent-text);
-		font-weight: 650;
+		color: var(--ink);
+		font-weight: 600;
 	}
 
 	.sidebar .nav-button::before {
@@ -258,7 +264,7 @@
 	}
 
 	.sidebar .nav-button.active::before {
-		background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+		background: var(--selection-bg);
 		transform: scale(1);
 	}
 

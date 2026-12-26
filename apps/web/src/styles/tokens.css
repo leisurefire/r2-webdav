@@ -1,19 +1,19 @@
 /* Shared theme, spacing and motion tokens. */
 
 :root {
-	--ink: #222733;
-	--input-caret: #222733;
-	--muted: #555e6d;
-	--quiet: #687181;
-	--module-accent: #0b6bcb;
-	--module-accent-hover: #095cae;
-	--module-accent-text: #0b6bcb;
+	--ink: #2c2c2b;
+	--input-caret: var(--ink);
+	--muted: #605e5b;
+	--quiet: #797671;
+	--module-accent: #2378c7;
+	--module-accent-hover: #1767ae;
+	--module-accent-text: #206aa9;
 	--module-secondary: #7c6ff0;
 	--accent: var(--module-accent);
 	--accent-hover: var(--module-accent-hover);
 	--accent-text: var(--module-accent-text);
 	--accent-soft: color-mix(in srgb, var(--accent-text) 10%, var(--sidebar-bg));
-	--selection-bg: color-mix(in srgb, var(--accent-text) 12%, transparent);
+	--selection-bg: #eeecea;
 	--danger: #c93636;
 	--danger-soft: rgb(235 87 87 / 0.1);
 	--on-accent: #ffffff;
@@ -35,30 +35,30 @@
 	/* Legacy aliases stay global because the mini calendar lives outside .calendar-app. */
 	--calendar-coral: var(--calendar-accent);
 	--calendar-violet: var(--calendar-secondary);
-	--line: #e4e8ef;
-	--soft-line: #f0f3f8;
-	--line-strong: #bcc7d6;
+	--line: #eae9e7;
+	--soft-line: #f2f1ef;
+	--line-strong: #c6c4bf;
 	--app-bg: #ffffff;
-	--sidebar-bg: #f6f8fb;
+	--sidebar-bg: #f9f8f7;
 	--panel-bg: #ffffff;
-	--surface: #f6f8fb;
-	--surface-strong: #edf1f6;
+	--surface: #f7f6f5;
+	--surface-strong: #efeeec;
 	--elevated-bg: #ffffff;
-	--hover-bg: rgb(40 59 87 / 0.08);
-	--active-bg: rgb(40 59 87 / 0.12);
-	--control-border: #d8dfe8;
+	--hover-bg: rgb(55 48 39 / 0.055);
+	--active-bg: rgb(55 48 39 / 0.085);
+	--control-border: #e1dfdc;
 	--search-bg: var(--surface);
 	--search-hover-bg: var(--surface-strong);
 	--search-focus-bg: var(--elevated-bg);
-	--login-intro-bg: #f6f8fb;
-	--control-radius: 9px;
+	--login-intro-bg: var(--sidebar-bg);
+	--control-radius: 7px;
 	--inner-radius: 6px;
 	--icon-size: 16px;
-	--icon-stroke: 1.8;
-	--label-size: 13px;
+	--icon-stroke: 1.75;
+	--label-size: 14px;
 	--caption-size: 12px;
 	--overlay-radius: 12px;
-	--card-radius: 12px;
+	--card-radius: 10px;
 	--pill-radius: 9999px;
 	--control-height: 36px;
 	--compact-control-height: 30px;
@@ -66,14 +66,14 @@
 	--compact-icon-control-size: 28px;
 	--menu-row-height: 34px;
 	--toolbar-height: 44px;
-	--workspace-top-row-height: 56px;
+	--workspace-top-row-height: 48px;
 	--workspace-detail-rail-width: 380px;
 	--workspace-readable-min-width: 680px;
 	--page-gutter-x: 24px;
 	--page-gutter-y: 12px;
 	--toolbar-gap: 8px;
 	--toolbar-spacing: 12px;
-	--sidebar-width: 252px;
+	--sidebar-width: 264px;
 	--sidebar-collapsed-width: 56px;
 	--safe-area-top: env(safe-area-inset-top, 0px);
 	--safe-area-right: env(safe-area-inset-right, 0px);
@@ -81,7 +81,7 @@
 	--safe-area-left: env(safe-area-inset-left, 0px);
 	--app-viewport-height: var(--legacy-viewport-height, 100vh);
 	--overlay-shadow: 0 16px 36px rgb(15 15 15 / 0.14), 0 2px 8px rgb(15 15 15 / 0.08);
-	--control-shadow: 0 1px 2px rgb(15 15 15 / 0.08);
+	--control-shadow: 0 1px 2px rgb(30 25 18 / 0.05);
 	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--accent);
 	--motion-fast: 120ms ease;
 	--motion-base: 180ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -103,12 +103,6 @@
 	--ai-provider-baichuan: #ff6a00;
 }
 
-.app-shell[data-page='files'] {
-	--module-accent: #0b6bcb;
-	--module-accent-hover: #095cae;
-	--module-accent-text: #0b6bcb;
-}
-
 .app-shell[data-page='calendar'],
 .event-dialog,
 .calendar-ai-panel {
@@ -122,43 +116,22 @@
 	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--module-accent);
 }
 
-.app-shell[data-page='notes'] {
-	--module-accent: #6558d3;
-	--module-accent-hover: #5549bb;
-	--module-accent-text: #5549bb;
-}
-
-.app-shell[data-page='links'] {
-	--module-accent: #187d70;
-	--module-accent-hover: #12685d;
-	--module-accent-text: #12685d;
-}
-
 /* Resolve aliases at the module scope so descendants inherit that module's color. */
 .app-shell {
 	--accent: var(--module-accent);
 	--accent-hover: var(--module-accent-hover);
 	--accent-text: var(--module-accent-text);
 	--accent-soft: color-mix(in srgb, var(--accent-text) 10%, var(--sidebar-bg));
-	--selection-bg: color-mix(in srgb, var(--accent-text) 12%, transparent);
 	--focus-ring: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--accent);
 }
 
 @media (prefers-color-scheme: dark) {
-	.app-shell[data-page='files'] {
-		--module-accent-text: #79b8f4;
-	}
-	.app-shell[data-page='notes'] {
-		--module-accent-text: #b5a9ff;
-	}
-	.app-shell[data-page='links'] {
-		--module-accent-text: #74cdb6;
-	}
 	:root {
-		--ink: #f0f3f8;
-		--input-caret: #ffffff;
-		--muted: #b8c2d1;
-		--quiet: #9da9bb;
+		--selection-bg: #2d2d2c;
+		--ink: #efeeec;
+		--input-caret: var(--ink);
+		--muted: #b8b6b2;
+		--quiet: #a19e99;
 		--module-accent-text: #79b8f4;
 		--accent-text: var(--module-accent-text);
 		--danger: #ff7b72;
@@ -167,19 +140,19 @@
 		--popover-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 		--danger-soft: rgb(235 87 87 / 0.12);
 		--calendar-accent-text: #ff7676;
-		--line: #303845;
-		--soft-line: #262d38;
-		--line-strong: #4c576a;
-		--app-bg: #16191f;
-		--sidebar-bg: #1c2028;
-		--panel-bg: #16191f;
-		--surface: #222731;
-		--surface-strong: #2b323f;
-		--elevated-bg: #242a34;
-		--hover-bg: #2b323f;
-		--active-bg: #333d4d;
-		--control-border: #3c4656;
-		--login-intro-bg: #151515;
+		--line: #323231;
+		--soft-line: #2a2a29;
+		--line-strong: #504f4d;
+		--app-bg: #191919;
+		--sidebar-bg: #202020;
+		--panel-bg: #191919;
+		--surface: #242424;
+		--surface-strong: #30302f;
+		--elevated-bg: #252525;
+		--hover-bg: rgb(255 251 245 / 0.06);
+		--active-bg: rgb(255 251 245 / 0.095);
+		--control-border: #3c3b39;
+		--login-intro-bg: var(--sidebar-bg);
 		--overlay-shadow: 0 18px 48px rgb(0 0 0 / 0.44), 0 2px 8px rgb(0 0 0 / 0.28);
 		--control-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
 		/* AI provider colors adjusted for dark mode contrast */

@@ -40,11 +40,13 @@ it('updates newly inserted command controls without rescanning on editor text ch
 		expect(frames).toHaveLength(0);
 		const button = document.createElement('button');
 		button.dataset.commandId = 'global.palette';
+		button.innerHTML = '<kbd aria-hidden="true"></kbd>';
 		document.querySelector('main')!.append(button);
 		await Promise.resolve();
 		expect(frames).toHaveLength(1);
 		frames[0](0);
 		expect(button.getAttribute('aria-keyshortcuts')).toBeTruthy();
+		expect(button.querySelector('kbd')?.textContent).toMatch(/^(Ctrl|Cmd)\+K$/);
 	} finally {
 		stop();
 	}
