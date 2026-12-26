@@ -319,6 +319,7 @@ export function dialogActionsMarkup(actions: string[], className = ''): string {
 
 export interface SegmentItemOptions {
 	label: string;
+	compactIcon?: string;
 	active?: boolean;
 	disabled?: boolean;
 	attributes?: Record<string, MarkupAttributeValue>;
@@ -340,7 +341,9 @@ export function segmentControlMarkup(options: SegmentControlOptions): string {
 	const items = options.items
 		.map((item) => {
 			return controlButtonMarkup({
-				content: `<span>${html(item.label)}</span>`,
+				content: `${item.compactIcon ? iconMarkup(item.compactIcon, 'segment-icon') : ''}<span>${html(item.label)}</span>`,
+				label: item.compactIcon ? item.label : undefined,
+				title: item.compactIcon ? item.label : undefined,
 				className: item.active ? 'active' : undefined,
 				attributes: {
 					...item.attributes,

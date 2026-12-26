@@ -17,7 +17,9 @@ export function enhanceCollectionTrees(root: ParentNode = document): void {
 		tree.setAttribute('role', 'tree');
 		tree.querySelectorAll<HTMLElement>('.notes-tree-children').forEach((group) => group.setAttribute('role', 'group'));
 		tree.querySelectorAll<HTMLElement>('.note-tree-node').forEach((node) => node.setAttribute('role', 'none'));
-		tree.querySelectorAll<HTMLElement>('.collection-tree-row, .note-card-open').forEach((row, index) => {
+		const rows = tree.querySelectorAll<HTMLElement>('.collection-tree-row, .note-card-open');
+		const current = tree.querySelector('.collection-tree-row[tabindex="0"], .note-card-open[tabindex="0"]') ?? rows[0];
+		rows.forEach((row) => {
 			row.setAttribute('role', 'treeitem');
 			const host = row.closest<HTMLElement>('.note-tree-node');
 			const depth = Number(host?.style.getPropertyValue('--tree-depth') || 0);
@@ -29,10 +31,7 @@ export function enhanceCollectionTrees(root: ParentNode = document): void {
 				row.hasAttribute('data-note-folder-filter') ||
 				row.hasAttribute('data-note-archived');
 			if (hasChildren) row.setAttribute('aria-expanded', String(host?.classList.contains('expanded') ?? false));
-			row.tabIndex =
-				index === 0 && !tree.querySelector('.collection-tree-row[tabindex="0"], .note-card-open[tabindex="0"]')
-					? 0
-					: -1;
+			row.tabIndex = row === current ? 0 : -1;
 		});
 		if (enhancedTrees.has(tree)) return;
 		enhancedTrees.add(tree);

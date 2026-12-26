@@ -1093,6 +1093,7 @@ function buildCalendarShell(): void {
 		className: 'calendar-view-switch',
 		items: (['month', 'week', 'day', 'agenda'] as const).map((view) => ({
 			label: viewNames[view],
+			compactIcon: { month: 'calendar-days', week: 'calendar-range', day: 'calendar', agenda: 'list' }[view],
 			active: calendarView === view,
 			attributes: { 'data-calendar-view': view, 'data-command-id': `calendar.view-${view}` },
 		})),

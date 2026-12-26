@@ -32,6 +32,7 @@ import {
 	errorBannerMarkup,
 	expandTreeBranch,
 	iconButtonMarkup,
+	iconMarkup,
 	iconToolbarMarkup,
 	inputMarkup,
 	menuItemMarkup,
@@ -127,6 +128,11 @@ export function fileIcon(entry: FileEntry): string {
 	if (entry.contentType?.startsWith('image/')) return 'image';
 	if (entry.contentType?.startsWith('video/')) return 'film';
 	if (entry.contentType?.startsWith('audio/')) return 'music';
+	const ext = fileExtension(entry.name);
+	if (['zip', 'rar', '7z', 'gz', 'tar'].includes(ext)) return 'archive';
+	if (['xlsx', 'xls', 'csv', 'ods'].includes(ext)) return 'file-spreadsheet';
+	if (['json', 'xml', 'js', 'ts', 'css', 'html', 'py', 'rs'].includes(ext)) return 'file-code';
+	if (entry.contentType?.startsWith('text/') || ['md', 'txt', 'pdf', 'doc', 'docx'].includes(ext)) return 'file-text';
 	return 'file';
 }
 
@@ -142,7 +148,7 @@ export function breadcrumbMarkup(path: string): string {
 	];
 	parts.forEach((part, index) => {
 		built = built ? `${built}/${part}` : part;
-		crumbs.push('<span class="crumb-separator" aria-hidden="true">/</span>');
+		crumbs.push(iconMarkup('chevron-right', 'crumb-separator'));
 		crumbs.push(
 			controlButtonMarkup({
 				content: html(part),
@@ -725,7 +731,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			})
 			.join('');
 		browser.innerHTML = `${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${locale === 'zh' ? '文件名' : 'Name'}</span><span>${locale === 'zh' ? '大小' : 'Size'}</span><span>${locale === 'zh' ? '修改时间' : 'Modified'}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(query ? (locale === 'zh' ? '没有匹配的文件' : 'No matching files') : locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: query ? 'search' : 'folder-open', className: 'empty-state--fill file-empty' })}${paginationMarkup('files', page)}`;
-		refreshIcons();
+		refreshIcons(browser);
 		bindPagination(browser, (_key, index) => {
 			filePage.index = index;
 			paintResults();
@@ -861,7 +867,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			const trigger = tools.querySelector<HTMLButtonElement>('[data-menu-toggle]')!;
 			trigger.title = `${locale === 'zh' ? '排序方式' : 'Sort files'} · ${button.textContent?.trim()}`;
 			trigger.setAttribute('aria-label', trigger.title);
-			refreshIcons();
+			refreshIcons(tools);
 			trigger.focus();
 		});
 	});

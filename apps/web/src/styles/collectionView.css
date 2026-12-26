@@ -1,5 +1,4 @@
-.file-view-tools,
-.collection-view-toggle {
+.file-view-tools {
 	display: flex;
 	align-items: center;
 	gap: 2px;
@@ -8,17 +7,6 @@
 
 .collection-view-toggle > button {
 	appearance: none;
-}
-
-.collection-view-toggle {
-	padding: 2px;
-	border: 1px solid var(--line);
-	border-radius: var(--control-radius);
-}
-
-.collection-view-toggle .active {
-	background: var(--hover-bg);
-	color: var(--ink);
 }
 
 .collection-view-toggle .row-action {
@@ -40,6 +28,34 @@
 
 .file-browser-body .file-card-open {
 	padding: 12px;
+}
+
+.file-browser-body > .file-grid,
+.bookmark-browser-body > .bookmarks-grid {
+	padding-top: var(--toolbar-spacing);
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card {
+	background: var(--panel-bg);
+	box-shadow:
+		inset 0 0 0 1px var(--line),
+		var(--control-shadow);
+}
+
+:is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card:is(:hover, :focus-within) {
+	box-shadow:
+		inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 45%, var(--line)),
+		var(--floating-shadow);
+}
+
+.file-grid .file-card-icon {
+	color: var(--accent-text);
+	background: var(--accent-soft);
+	border-radius: var(--control-radius);
+}
+
+.file-card-icon svg {
+	stroke-width: var(--icon-stroke);
 }
 
 .file-card-meta {
@@ -76,13 +92,13 @@
 }
 
 :is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-icon {
-	width: 48px;
-	height: 48px;
+	width: 42px;
+	height: 42px;
 }
 
 :is([data-file-view-mode='grid'], [data-bookmark-view-mode='grid']) .file-card-icon svg {
-	width: 28px;
-	height: 28px;
+	width: 24px;
+	height: 24px;
 }
 
 :is([data-file-view-mode='list'], [data-bookmark-view-mode='list']) {

@@ -10,6 +10,7 @@ import {
 	emptyStateMarkup,
 	errorBannerMarkup,
 	expandTreeBranch,
+	iconMarkup,
 	iconToolbarMarkup,
 	optionMarkup,
 	renderTreeNodes,
@@ -75,17 +76,17 @@ export function bookmarkPathMarkup(folder: BookmarkFolder): string {
 		controlButtonMarkup({
 			content: rootLabel,
 			className: `bookmark-path-item ${path.length ? '' : 'current'}`,
-			attributes: { 'data-bookmark-path': '' },
+			attributes: { 'data-bookmark-path': '', 'aria-current': path.length ? undefined : 'page' },
 		}),
 	];
 	path.forEach((name, index) => {
 		const target = folder.pathKeys[index];
-		crumbs.push('<span class="bookmark-path-separator" aria-hidden="true">/</span>');
+		crumbs.push(iconMarkup('chevron-right', 'bookmark-path-separator'));
 		crumbs.push(
 			controlButtonMarkup({
 				content: html(name),
 				className: `bookmark-path-item ${index === path.length - 1 ? 'current' : ''}`,
-				attributes: { 'data-bookmark-path': target },
+				attributes: { 'data-bookmark-path': target, 'aria-current': index === path.length - 1 ? 'page' : undefined },
 			}),
 		);
 	});

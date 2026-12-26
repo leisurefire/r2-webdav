@@ -97,3 +97,60 @@
 		}
 	}
 }
+
+.calendar-ai-operation .calendar-series-warning {
+	font-weight: 600;
+	color: var(--warning-text);
+}
+
+.calendar-ai-result {
+	padding: 4px;
+	font-size: var(--caption-size);
+}
+
+.calendar-ai-suggestions button {
+	height: var(--compact-control-height);
+	border-radius: var(--control-radius);
+	font-size: var(--caption-size);
+}
+
+@media (max-width: 480px) {
+	.calendar-view-switch button {
+		min-width: 0;
+		display: grid;
+		place-items: center;
+		padding-inline: 0;
+	}
+
+	.calendar-view-switch button .segment-icon {
+		display: block;
+	}
+
+	.calendar-view-switch button span {
+		display: none;
+	}
+
+	.calendar-app .calendar-toolbar {
+		grid-template-columns: 36px minmax(0, 1fr) auto;
+	}
+	.calendar-heading {
+		grid-column: 2 / -1;
+		padding-right: 46px;
+	}
+	.calendar-toolbar-actions {
+		display: contents;
+	}
+	.calendar-toolbar .assistant-action-button {
+		grid-column: 3;
+		justify-self: end;
+		grid-row: 1;
+	}
+	.calendar-view-switch {
+		grid-column: 1 / 3;
+		grid-row: 2;
+	}
+	.calendar-nav {
+		grid-column: 3;
+		grid-row: 2;
+	}
+}

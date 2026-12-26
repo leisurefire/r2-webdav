@@ -403,7 +403,9 @@
 	}
 
 	.links-layout .notes-inner-toolbar.mobile-only-tools {
-		width: 100%;
+		width: auto;
+		flex: 1 1 120px;
+		min-width: 0;
 		min-height: 56px;
 		margin: 0;
 		padding: 6px max(12px, var(--safe-area-right)) 6px max(12px, var(--safe-area-left));
@@ -632,17 +634,7 @@
 	}
 
 	.sidebar .nav-button {
-		width: 44px;
-		min-width: 44px;
 		min-height: 44px;
-		flex-basis: 44px;
-	}
-
-	.sidebar .nav-button.active {
-		width: auto;
-		min-width: 78px;
-		max-width: 108px;
-		flex: 1 1 auto;
 	}
 
 	.sidebar-head,

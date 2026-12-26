@@ -253,7 +253,8 @@ export class ListMarkerWidget extends SourceWidget {
 	toDOM(): HTMLElement {
 		const node = document.createElement('span');
 		node.className = 'cm-live-list-marker';
-		node.textContent = /^\d/.test(this.marker) ? this.marker : '•';
+		if (/^\d/.test(this.marker)) node.textContent = this.marker;
+		else node.classList.add('cm-live-bullet');
 		bindSourceNavigation(node, this.from, this.marker, 'geometry');
 		return node;
 	}

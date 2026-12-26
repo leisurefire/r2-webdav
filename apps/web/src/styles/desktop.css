@@ -9,7 +9,7 @@ html[data-desktop='true'] {
 	--workspace-top-row-height: var(--desktop-top-row);
 	--sidebar-width: 244px;
 	--desktop-content-bg: rgb(255 255 255 / 0.88);
-	--desktop-sidebar-bg: rgb(247 247 245 / 0.25);
+	--desktop-sidebar-bg: rgb(246 248 251 / 0.25);
 }
 
 html[data-desktop='true'] body {
@@ -43,43 +43,7 @@ html[data-desktop='true'] .sidebar-collapsed .sidebar-head {
 }
 
 html[data-desktop='true'] .sidebar .nav {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 4px;
 	margin-top: 4px;
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--line);
-}
-
-html[data-desktop='true'] .sidebar .nav-button,
-html[data-desktop='true'] .sidebar .nav-button.active {
-	position: relative;
-	width: 100%;
-	min-width: 0;
-	max-width: none;
-	min-height: 34px;
-	justify-content: flex-start;
-	gap: 8px;
-	padding: 0 10px;
-	border-radius: 6px;
-}
-
-html[data-desktop='true'] .sidebar .nav-button span {
-	display: block;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-html[data-desktop='true'] .sidebar .nav-button.active::before {
-	content: '';
-	position: absolute;
-	left: 0;
-	top: 9px;
-	bottom: 9px;
-	width: 3px;
-	border-radius: 2px;
-	background: var(--accent-text);
 }
 
 html[data-desktop='true'] .sidebar-collapsed .sidebar .nav {
@@ -328,8 +292,8 @@ html[data-material='mica'] .login-panel {
 
 @media (prefers-color-scheme: dark) {
 	html[data-desktop='true'] {
-		--desktop-content-bg: rgb(25 25 25 / 0.88);
-		--desktop-sidebar-bg: rgb(32 32 32 / 0.25);
+		--desktop-content-bg: rgb(22 25 31 / 0.88);
+		--desktop-sidebar-bg: rgb(28 32 40 / 0.25);
 	}
 }
 

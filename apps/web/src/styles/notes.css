@@ -17,7 +17,7 @@
 }
 
 .note-save-status[data-state='failed'] {
-	background: #b42318;
+	background: var(--danger);
 }
 
 /* Notes are a two-column workspace: one tree and one document. */
@@ -57,7 +57,7 @@
 }
 
 .note-editor {
-	--note-ai-panel-width: 360px;
+	--note-ai-panel-width: var(--workspace-detail-rail-width);
 	container-name: note-workspace;
 	container-type: inline-size;
 }
@@ -114,7 +114,8 @@
 	color: var(--ink);
 }
 
-.notes-tree-children .note-card.active {
+.notes-tree .note-card.active {
+	background: var(--selection-bg);
 	box-shadow: none;
 }
 
@@ -238,6 +239,7 @@
 }
 
 .note-editor .note-ai-chat-panel.workspace-rail {
+	--note-ai-panel-width: inherit;
 	position: absolute;
 	top: 0;
 	right: 0;
@@ -1111,6 +1113,16 @@
 	text-align: center;
 }
 
+.cm-live-bullet::before {
+	content: '';
+	display: inline-block;
+	width: 0.31em;
+	height: 0.31em;
+	vertical-align: 0.22em;
+	background: currentColor;
+	border-radius: 50%;
+}
+
 .cm-live-blockquote {
 	padding-left: 12px;
 	border-left: 2px solid var(--line-strong, var(--line));
@@ -1486,13 +1498,13 @@ details.markdown-callout > .markdown-callout-title::marker {
 	cursor: pointer;
 }
 
-.note-path-item:hover,
-.note-path-item.current {
+.note-path-item:hover {
 	background: var(--hover-bg);
 	color: var(--ink);
 }
 
 .note-path-item.current {
+	color: var(--ink);
 	max-width: min(280px, 42vw);
 	font-weight: 600;
 	cursor: default;

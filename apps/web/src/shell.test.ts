@@ -71,6 +71,13 @@ it('renders all statically declared UI icons through the shared registry', async
 	refreshIcons();
 	expect([...document.querySelectorAll('i[data-lucide]')].map((node) => node.getAttribute('data-lucide'))).toEqual([]);
 	expect(document.querySelectorAll('svg').length).toBe(names.size);
+	const previous = document.querySelector('svg');
+	const fragment = document.createElement('span');
+	fragment.innerHTML = '<i class="tree-caret-icon" data-lucide="chevron-down"></i>';
+	refreshIcons(fragment);
+	expect(fragment.querySelector('svg.tree-caret-icon')?.getAttribute('aria-hidden')).toBe('true');
+	refreshIcons();
+	expect(document.querySelector('svg')).toBe(previous);
 });
 
 it('opens and traverses the account menu with standard menu keys', async () => {

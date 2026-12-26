@@ -82,8 +82,12 @@
 	gap: 2px;
 }
 
-.command-result:hover,
 .command-result.active {
+	background: var(--selection-bg);
+	color: var(--accent-text);
+}
+
+.command-result:hover {
 	background: var(--hover-bg);
 }
 
@@ -91,6 +95,12 @@
 	display: flex;
 	gap: 5px;
 	flex: none;
+}
+
+kbd svg {
+	width: 13px;
+	height: 13px;
+	margin-inline: 1px;
 }
 
 kbd {

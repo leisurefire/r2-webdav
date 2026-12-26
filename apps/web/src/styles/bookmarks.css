@@ -114,7 +114,7 @@
 	display: none;
 }
 .bookmark-browser-body > .bookmarks-grid {
-	padding: 0 max(12px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px))
+	padding: var(--toolbar-spacing) max(12px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px))
 		max(12px, env(safe-area-inset-left, 0px));
 }
 .bookmark-browser-body > .bookmarks-grid.empty {
@@ -152,7 +152,8 @@
 		font-size: 12px;
 	}
 	.bookmark-topbar .bookmark-path {
-		flex-basis: 0;
+		/* The mobile picker already exposes the complete folder path. */
+		display: none;
 	}
 	.bookmark-browser-body .file-card-size {
 		flex: 1;

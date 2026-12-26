@@ -1033,7 +1033,7 @@ button {
 	min-width: 0;
 	display: grid;
 	align-self: stretch;
-	align-content: end;
+	align-content: center;
 	gap: 2px;
 }
 
@@ -1054,7 +1054,7 @@ button {
 
 .calendar-heading > small {
 	color: var(--muted);
-	font-size: 10px;
+	font-size: 11px;
 	line-height: 1.2;
 }
 
@@ -1063,7 +1063,7 @@ button {
 	border-radius: 4px;
 	background: var(--surface);
 	color: var(--muted);
-	font-size: 9px;
+	font-size: 11px;
 	font-weight: 650;
 	white-space: nowrap;
 }
@@ -1075,7 +1075,7 @@ button {
 .calendar-toolbar-actions {
 	display: flex;
 	align-items: center;
-	align-self: flex-start;
+	align-self: center;
 	gap: 8px;
 }
 
@@ -1084,38 +1084,16 @@ button {
 }
 
 .calendar-view-switch {
-	height: 34px;
-	display: flex;
 	align-items: center;
-	padding: 3px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: var(--surface);
 }
 
 .calendar-view-switch button {
-	height: 26px;
-	padding: 0 10px;
-	border: 0;
-	border-radius: 5px;
-	background: transparent;
-	color: var(--muted);
-	font-size: 12px;
-}
-
-.calendar-view-switch button:hover {
-	color: var(--ink);
-}
-
-.calendar-view-switch button.active {
-	background: var(--panel-bg);
-	color: var(--ink);
-	font-weight: 650;
-	box-shadow: var(--control-shadow);
+	padding-inline: 10px;
 }
 
 .calendar-workbench {
-	width: 100%;
+	/* Let flex stretch account for the space reserved by a docked assistant. */
+	min-width: 0;
 	min-height: 0;
 	flex: 1;
 	display: flex;
@@ -1394,7 +1372,7 @@ button {
 	padding: 0 10px;
 	border: 0;
 	color: var(--quiet);
-	font-size: 9px;
+	font-size: 11px;
 }
 
 .month-view .month-grid {
@@ -1430,12 +1408,12 @@ button {
 	order: 2;
 	width: 23px;
 	height: 23px;
-	font-size: 11px;
+	font-size: var(--label-size);
 }
 
 .month-view .lunar-day {
 	order: 1;
-	font-size: 9px;
+	font-size: 10px;
 }
 
 .month-view .day-cell.today .day-number,
@@ -2243,21 +2221,22 @@ button {
 	border-radius: 4px;
 	background: var(--surface-strong);
 	color: var(--muted);
-	font-size: 8px;
+	font-size: 11px;
 	font-weight: 650;
 }
 
 .calendar-ai-operation strong {
-	font-size: 11px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	font-size: var(--label-size);
+	overflow-wrap: anywhere;
 }
 
 .calendar-ai-operation small {
 	grid-column: 1 / -1;
 	color: var(--quiet);
-	font-size: 9px;
+	font-size: var(--caption-size);
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
 }
 
 .calendar-ai-error {
@@ -3518,7 +3497,33 @@ body:has(.app-shell) {
 
 .sidebar .nav {
 	margin-top: 8px;
-	gap: 2px;
+	gap: 4px;
+}
+
+@media (min-width: 761px) {
+	.sidebar .nav {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		padding-bottom: 12px;
+		border-bottom: 1px solid var(--line);
+	}
+	.sidebar .nav-button {
+		width: 100%;
+		min-width: 0;
+		min-height: var(--control-height);
+		flex-direction: row;
+		justify-content: flex-start;
+		gap: 9px;
+		padding: 0 10px;
+		font-size: var(--label-size);
+		text-align: left;
+	}
+	.sidebar .nav-button span {
+		min-width: 0;
+		text-overflow: ellipsis;
+	}
+	.sidebar .nav-button.active {
+		font-weight: 650;
+	}
 }
 
 .nav-button {
@@ -3972,8 +3977,8 @@ body:has(.app-shell) {
 }
 
 .settings-tabs button.active {
-	background: var(--active-bg);
-	color: var(--ink);
+	background: var(--selection-bg);
+	color: var(--accent-text);
 	box-shadow: none;
 	font-weight: 600;
 }
@@ -4405,56 +4410,6 @@ body:has(.app-shell) {
 	.note-compose,
 	.note-compose textarea {
 		background: var(--panel-bg);
-	}
-}
-
-/* Notion-style primary rail: the current space keeps its label, peers stay icon-only. */
-@media (min-width: 761px) {
-	.sidebar .nav {
-		display: flex;
-		align-items: center;
-		grid-template-columns: none;
-		gap: 3px;
-		padding-bottom: 10px;
-	}
-
-	.sidebar .nav-button {
-		width: 34px;
-		min-width: 34px;
-		min-height: 34px;
-		flex: 0 0 34px;
-		flex-direction: row;
-		justify-content: center;
-		gap: 0;
-		padding: 0;
-		font-size: 12px;
-		text-align: center;
-	}
-
-	.sidebar .nav-button span {
-		display: none;
-	}
-
-	.sidebar .nav-button.active {
-		width: auto;
-		min-width: 74px;
-		max-width: 112px;
-		flex: 1 1 auto;
-		justify-content: flex-start;
-		gap: 7px;
-		padding: 0 9px;
-	}
-
-	.sidebar .nav-button.active span {
-		display: block;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	/* Collapsed rail keeps only the expand control; hide space switchers. */
-	.sidebar-collapsed .sidebar .nav {
-		display: none;
 	}
 }
 

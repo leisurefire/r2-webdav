@@ -73,7 +73,7 @@ const attributes = [
 	'transform',
 ];
 const providerLogo =
-	/^url\(["']?\/ai-providers\/(?:openai|anthropic|google|deepseek|xai|meta|mistral|qwen|cohere|perplexity|microsoft|amazon|zhipu|minimax|moonshot|yi|baichuan)\.svg["']?\)$/;
+	/^url\(["']?\/ai-providers\/(?:openai|anthropic|claude|google|gemini|deepseek|xai|meta|mistral|qwen|cohere|perplexity|microsoft|amazon|zhipu|minimax|moonshot|kimi|yi|baichuan)\.svg["']?\)$/;
 
 /** Popup documents only receive presentation markup, never scripts, links or owner business attributes. */
 export function sanitizeMenuMarkup(markup: string): DocumentFragment {

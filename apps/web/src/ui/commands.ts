@@ -1,7 +1,8 @@
 import { locale } from '../i18n';
+import { paintIcons } from './icons';
 import { navigate } from '../shell';
 import { createModalDialog, showModalDialog } from './dialogs';
-import { controlButtonMarkup, html, inputMarkup } from './markup';
+import { controlButtonMarkup, html, iconMarkup, inputMarkup } from './markup';
 import { desktopInvoke, isDesktop } from '../platform/desktop';
 import { initializeSettingsSync } from '../platform/desktopSettings';
 
@@ -324,32 +325,16 @@ function fuzzyMatch(value: string, query: string): boolean {
 	return true;
 }
 
+function keyName(part: string): string {
+	if (part === 'Mod') return isMac ? 'Cmd' : 'Ctrl';
+	if (part === 'Alt' && isMac) return 'Option';
+	return ({ PageUp: 'PgUp', PageDown: 'PgDn', Delete: 'Del' } as Record<string, string>)[part] ?? part;
+}
+
 export function formatShortcut(shortcut: string): string {
 	return shortcut
 		.split(' ')
-		.map((stroke) =>
-			stroke
-				.split('+')
-				.map((part) => {
-					if (part === 'Mod') return isMac ? '⌘' : 'Ctrl';
-					if (part === 'Alt') return isMac ? '⌥' : 'Alt';
-					if (part === 'Shift') return isMac ? '⇧' : 'Shift';
-					return (
-						(
-							{
-								ArrowLeft: '←',
-								ArrowRight: '→',
-								ArrowUp: '↑',
-								ArrowDown: '↓',
-								PageUp: 'PgUp',
-								PageDown: 'PgDn',
-								Delete: 'Del',
-							} as Record<string, string>
-						)[part] ?? part
-					);
-				})
-				.join(isMac ? '' : '+'),
-		)
+		.map((stroke) => stroke.split('+').map(keyName).join('+'))
 		.join('  ');
 }
 
@@ -366,7 +351,30 @@ function ariaShortcut(shortcut: string): string {
 }
 
 function shortcutMarkup(shortcuts: string[] = []): string {
-	return shortcuts.map((shortcut) => `<kbd>${html(formatShortcut(shortcut))}</kbd>`).join('');
+	const glyphs: Record<string, string> = {
+		ArrowUp: 'arrow-up',
+		ArrowDown: 'arrow-down',
+		ArrowLeft: 'arrow-left',
+		ArrowRight: 'arrow-right',
+		Enter: 'corner-down-left',
+		Cmd: 'command',
+		Option: 'option',
+	};
+	return shortcuts
+		.map((shortcut) => {
+			const keys = formatShortcut(shortcut);
+			const visual = keys
+				.split('  ')
+				.map((stroke) =>
+					stroke
+						.split('+')
+						.map((key) => (glyphs[key] ? iconMarkup(glyphs[key]) : html(key)))
+						.join('+'),
+				)
+				.join('  ');
+			return `<kbd aria-label="${html(keys)}">${visual}</kbd>`;
+		})
+		.join('');
 }
 
 async function runCommand(command: AppCommand): Promise<void> {
@@ -486,6 +494,7 @@ function openCommandList(kind: 'palette' | 'shortcuts'): void {
 					)
 					.join('')
 			: `<div class="command-empty">${locale === 'zh' ? '没有匹配的命令' : 'No matching commands'}</div>`;
+		paintIcons(results);
 		const items = [...results.querySelectorAll<HTMLButtonElement>('[data-command-result]')];
 		setActiveOption(items, items.length ? 0 : -1);
 		items.forEach((button) =>
@@ -570,6 +579,7 @@ export async function renderShortcutWindow(): Promise<void> {
 						)
 						.join('')
 				: `<p class="command-empty" role="status">${locale === 'zh' ? '没有匹配的快捷键' : 'No matching shortcuts'}</p>`;
+			paintIcons(results);
 		};
 		input.addEventListener('input', paint);
 		paint();

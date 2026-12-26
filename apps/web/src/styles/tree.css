@@ -80,7 +80,7 @@
 	position: relative;
 	min-width: 0;
 	margin-bottom: 0;
-	border-radius: 6px;
+	border-radius: var(--control-radius);
 	background: transparent;
 	transition:
 		background var(--motion-fast),
@@ -97,7 +97,7 @@
 	gap: 6px;
 	padding: 0 4px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: var(--control-radius);
 	background: transparent;
 	color: var(--muted);
 	font: inherit;
@@ -113,12 +113,17 @@
 	opacity: 0.5;
 }
 
-.collection-tree-row:hover,
+.collection-tree-row:hover {
+	background: var(--hover-bg);
+	color: var(--ink);
+}
+
 .collection-tree-row.active,
 .note-tree-special.active > .collection-tree-row,
 .note-folder-card.active > .collection-tree-row {
-	background: var(--hover-bg);
-	color: var(--ink);
+	background: var(--selection-bg);
+	color: var(--accent-text);
+	font-weight: 600;
 }
 
 .collection-tree-row.tree-path-highlight {
@@ -140,9 +145,7 @@
 }
 
 .note-tree-special > button:hover,
-.note-tree-special.active > button,
-.note-folder-card > button:first-child:hover,
-.note-folder-card.active > button:first-child {
+.note-folder-card > button:first-child:hover {
 	color: var(--ink);
 }
 
@@ -256,7 +259,7 @@
 
 .notes-tree-root.drag-over,
 .notes-tree.root-drag-over {
-	border-radius: 6px;
+	border-radius: var(--control-radius);
 	background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 

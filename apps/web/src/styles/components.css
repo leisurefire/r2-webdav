@@ -91,7 +91,7 @@
 }
 
 .nav-button.active::before {
-	background: var(--accent-soft);
+	background: var(--selection-bg);
 }
 
 html {
@@ -129,7 +129,7 @@ body {
 }
 
 ::selection {
-	background: rgb(35 131 226 / 0.32);
+	background: color-mix(in srgb, var(--accent-text) 27%, transparent);
 }
 
 :where(.ui-control, .ui-input) {
@@ -237,6 +237,16 @@ body {
 }
 
 /* Commands */
+.ui-control:focus-visible:not(:disabled) {
+	outline: 2px solid var(--accent-text);
+	outline-offset: -2px;
+	box-shadow: none;
+}
+
+.ui-control > .lucide {
+	flex: none;
+	stroke-width: var(--icon-stroke);
+}
 :where(.button, .row-action, .sidebar-toggle, .language-button) {
 	border-radius: var(--control-radius);
 	transition:
@@ -328,9 +338,9 @@ body {
 }
 
 :where(.button, .row-action, .sidebar-toggle) svg {
-	width: 16px;
-	height: 16px;
-	stroke-width: 1.8;
+	width: var(--icon-size);
+	height: var(--icon-size);
+	stroke-width: var(--icon-stroke);
 }
 
 .control-spinner {
@@ -519,36 +529,49 @@ input[type='checkbox'] {
 }
 
 /* Exclusive choices */
-.segment-control {
+.segment-icon {
+	display: none;
+	width: var(--icon-size);
+	height: var(--icon-size);
+}
+
+.segment-control,
+.collection-view-toggle {
 	display: inline-flex;
-	padding: 3px;
+	align-items: center;
+	padding: 2px;
+	gap: 2px;
 	border: 1px solid var(--line);
-	border-radius: var(--pill-radius);
+	border-radius: var(--control-radius);
 	background: var(--surface);
 }
 
-.segment-control button {
+.segment-control button,
+.collection-view-toggle .row-action {
 	height: var(--compact-control-height);
-	padding: 0 15px;
 	border: 0;
-	border-radius: var(--pill-radius);
+	border-radius: var(--inner-radius);
 	background: transparent;
 	color: var(--muted);
-	font-size: 13px;
+	font-size: var(--label-size);
 	transition:
-		background-color var(--motion-fast),
 		color var(--motion-fast),
-		box-shadow var(--motion-fast);
+		background var(--motion-fast);
 }
 
-.segment-control button:hover:not(:disabled) {
+.segment-control:not(.calendar-view-switch) button {
+	padding-inline: 14px;
+}
+
+:is(.segment-control, .collection-view-toggle) button:hover:not(:disabled) {
 	color: var(--ink);
+	background: var(--hover-bg);
 }
 
-.segment-control button.active,
-.segment-control button[aria-pressed='true'] {
+:is(.segment-control, .collection-view-toggle) button:is(.active, [aria-pressed='true']) {
 	background: var(--elevated-bg);
-	color: var(--ink);
+	color: var(--accent-text);
+	font-weight: 600;
 	box-shadow: var(--control-shadow);
 }
 
@@ -575,6 +598,34 @@ input[type='checkbox'] {
 :where(.nav-button, .collection-tree-row, .settings-tabs button).active {
 	background: var(--hover-bg);
 	color: var(--ink);
+}
+
+/* Breadcrumbs use the same hit area and visual hierarchy across workspaces. */
+.workspace-top-row:is(.collection-topbar, .notes-inner-toolbar) {
+	border-bottom: 1px solid var(--line);
+}
+
+.workspace-top-row :is(.crumb, .bookmark-path-item, .note-path-item) {
+	min-width: 0;
+	padding: 5px 7px;
+	border-radius: var(--inner-radius);
+	font-size: var(--label-size);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-top-row :is(.crumb, .bookmark-path-item, .note-path-item).current {
+	color: var(--ink);
+	background: transparent;
+	font-weight: 650;
+}
+
+:is(.breadcrumbs, .collection-path) > svg {
+	width: 14px;
+	height: 14px;
+	flex: none;
+	color: var(--quiet);
 }
 
 /* Floating surfaces and menus */
@@ -979,6 +1030,20 @@ dialog::backdrop {
 	width: 25px;
 	height: 25px;
 	stroke-width: 1.6;
+}
+
+.empty-state--fill > svg {
+	box-sizing: content-box;
+	padding: 14px;
+	border-radius: var(--overlay-radius);
+	background: var(--accent-soft);
+	color: var(--accent-text);
+}
+
+.empty-state--fill .empty-state-message {
+	color: var(--muted);
+	font-size: var(--label-size);
+	font-weight: 550;
 }
 
 .empty-state small {
