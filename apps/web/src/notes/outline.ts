@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import type { MarkdownHeading } from '../editor/markdownRenderer';
+import type { PositionedMarkdownHeading } from '../editor/markdownLiveHeadings';
 import { showEditorHighlight } from '../editor/editorHighlights';
 import { createButtonElement } from '../ui/elements';
 
@@ -8,12 +8,11 @@ export interface NoteOutlineOptions {
 	compose: HTMLElement;
 	view: EditorView;
 	locale: 'en' | 'zh';
-	headingPosition: (id: string) => number | null;
 	scrollToHeading: (id: string) => void;
 }
 
 export interface NoteOutlineHandle {
-	update: (headings: MarkdownHeading[]) => void;
+	update: (headings: PositionedMarkdownHeading[]) => void;
 	destroy: () => void;
 }
 
@@ -39,7 +38,24 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 		settleTimer = null;
 	};
 
-	const update = (headings: MarkdownHeading[]) => {
+	let anchors: PositionedMarkdownHeading[] | undefined;
+	let refreshActive = () => {};
+	const update = (headings: PositionedMarkdownHeading[]) => {
+		const previous = anchors;
+		anchors = headings;
+		// Text edits move anchors, but usually leave the labels and navigation DOM intact.
+		if (
+			previous &&
+			previous.length === headings.length &&
+			previous.every((item, index) => {
+				const next = headings[index];
+				return next.id === item.id && next.text === item.text && next.level === item.level;
+			})
+		) {
+			refreshActive();
+			return;
+		}
+		refreshActive = () => {};
 		destroyBindings();
 		const hasOutline = headings.length > 0;
 		compose.classList.toggle('has-outline', hasOutline);
@@ -62,21 +78,15 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 		panel.setAttribute('role', 'menu');
 		const markButtons: HTMLButtonElement[] = [];
 		const itemButtons: HTMLButtonElement[] = [];
-		const anchors = headings
-			.map((heading) => {
-				const from = options.headingPosition(heading.id);
-				return from === null ? null : { id: heading.id, from };
-			})
-			.filter((item): item is { id: string; from: number } => item !== null);
 		let lastActiveId: string | null = null;
 		let pinnedId: string | null = null;
 		let programmaticTop = 0;
 		let scrollSettled = true;
 
 		const setActive = (activeId: string | null) => {
+			if (activeId === lastActiveId) return;
 			for (const button of markButtons) button.classList.toggle('active', button.dataset.headingId === activeId);
 			for (const button of itemButtons) button.classList.toggle('active', button.dataset.headingId === activeId);
-			if (activeId === lastActiveId) return;
 			lastActiveId = activeId;
 			centerInScrollable(
 				rail,
@@ -87,16 +97,18 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 				itemButtons.find((button) => button.dataset.headingId === activeId),
 			);
 		};
-		const refreshActive = () => {
-			if (!anchors.length) return setActive(null);
+		refreshActive = () => {
+			if (!anchors?.length) return setActive(null);
 			if (pinnedId !== null) return setActive(pinnedId);
 			const viewportTop = scroller.scrollTop + 36;
-			let activeId = anchors[0]!.id;
-			for (const anchor of anchors) {
-				if (view.lineBlockAt(anchor.from).top <= viewportTop) activeId = anchor.id;
-				else break;
+			let low = 0;
+			let high = anchors.length;
+			while (low + 1 < high) {
+				const middle = (low + high) >>> 1;
+				if (view.lineBlockAt(anchors[middle].from).top <= viewportTop) low = middle;
+				else high = middle;
 			}
-			setActive(activeId);
+			setActive(anchors[low].id);
 		};
 		const pinSection = (id: string) => {
 			pinnedId = id;
@@ -110,8 +122,8 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 		const activate = (id: string, button: HTMLButtonElement, closePanel: boolean) => {
 			options.scrollToHeading(id);
 			pinSection(id);
-			const from = options.headingPosition(id);
-			if (from !== null) {
+			const from = anchors?.find((item) => item.id === id)?.from;
+			if (from !== undefined) {
 				const line = view.state.doc.lineAt(from);
 				showEditorHighlight(view, line.from, line.to, 'transient');
 			}

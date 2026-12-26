@@ -39,7 +39,7 @@ export function notePathMarkup(note: Note): string {
 	const title = note.title.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note');
 	const crumbs: string[] = [];
 	for (const folder of noteFolderPath(noteFolders, note.folderId)) {
-		if (crumbs.length) crumbs.push('<span class="note-path-separator" aria-hidden="true">/</span>');
+		if (crumbs.length) crumbs.push(iconMarkup('chevron-right', 'note-path-separator'));
 		crumbs.push(
 			controlButtonMarkup({
 				content: html(folder.name),
@@ -49,8 +49,10 @@ export function notePathMarkup(note: Note): string {
 			}),
 		);
 	}
-	if (crumbs.length) crumbs.push('<span class="note-path-separator" aria-hidden="true">/</span>');
-	crumbs.push(`<span class="note-path-item current" data-note-path-title title="${html(title)}">${html(title)}</span>`);
+	if (crumbs.length) crumbs.push(iconMarkup('chevron-right', 'note-path-separator'));
+	crumbs.push(
+		`<span class="note-path-item current" aria-current="page" data-note-path-title title="${html(title)}">${html(title)}</span>`,
+	);
 	return `<nav class="collection-path note-location note-head-path note-path" data-note-path-id="${html(note.id)}" aria-label="${locale === 'zh' ? '当前便签路径' : 'Current note path'}">${crumbs.join('')}</nav>`;
 }
 
@@ -765,13 +767,7 @@ export function bindNoteEditor(
 	let outlineController: NoteOutlineHandle | undefined;
 	void import('../editor/markdownLivePreview')
 		.then(
-			({
-				createMarkdownLivePreview,
-				setMarkdownEditorViewOptions,
-				scrollToMarkdownHeading,
-				markdownHeadingPosition,
-				openMarkdownSearch,
-			}) => {
+			({ createMarkdownLivePreview, setMarkdownEditorViewOptions, scrollToMarkdownHeading, openMarkdownSearch }) => {
 				if (!source.isConnected) return;
 				const viewPreferences = noteViewPreferences(selected.id);
 				const view = createMarkdownLivePreview(source, draftContent, {
@@ -820,7 +816,6 @@ export function bindNoteEditor(
 						compose,
 						view,
 						locale,
-						headingPosition: (id) => markdownHeadingPosition(view, id),
 						scrollToHeading: (id) => {
 							void scrollToMarkdownHeading(view, id);
 						},

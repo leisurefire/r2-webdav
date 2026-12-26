@@ -132,13 +132,23 @@ function rangeIndexOverlaps(index: RangeIndex, from: number, to: number): boolea
 	return candidate >= 0 && index.maxEnds[candidate] > from;
 }
 
+type ListLine = SourceRange & { depth: number; task?: { from: number; checked: boolean } };
+
 export function collectInlineFormatBlocks(
 	state: EditorState,
 	structuralBlocks: StructuralBlock[],
 	documentText = state.doc.toString(),
 ): InlineFormatBlock[] {
+	return scanInlineBlocks(state, documentText, createRangeIndex(structuralBlocks));
+}
+
+function scanInlineBlocks(
+	state: EditorState,
+	documentText: string,
+	structuralIndex: RangeIndex,
+	listLines?: ListLine[],
+): InlineFormatBlock[] {
 	const candidates: InlineFormatBlock[] = [];
-	const structuralIndex = createRangeIndex(structuralBlocks);
 	const add = (candidate: InlineFormatBlock) => {
 		if (candidate.to <= candidate.from || rangeIndexContains(structuralIndex, candidate.from, candidate.to)) return;
 		candidates.push(candidate);
@@ -156,11 +166,29 @@ export function collectInlineFormatBlocks(
 		const newline = documentText.indexOf('\n', lineOffset);
 		const lineEnd = newline < 0 ? documentText.length : newline;
 		const line = documentText.slice(lineOffset, lineEnd);
-		for (const range of collectInlineExcludedRanges(line))
+		// A structural widget owns all of its source, including list-like and math-like text.
+		if (line.length === 0 || rangeIndexContains(structuralIndex, lineOffset, lineEnd)) {
+			lineOffset = lineEnd + 1;
+			continue;
+		}
+		if (listLines) {
+			const prefix = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(line);
+			if (prefix) {
+				const indent = prefix[1].replace(/\t/g, '  ').length;
+				const task = /^\[([ xX])\]\s+/.exec(line.slice(prefix[0].length));
+				listLines.push({
+					from: lineOffset,
+					to: lineEnd,
+					depth: Math.min(8, Math.floor(indent / 2) + 1),
+					task: task ? { from: lineOffset + prefix[0].length, checked: task[1].toLowerCase() === 'x' } : undefined,
+				});
+			}
+		}
+		const excluded = collectInlineExcludedRanges(line);
+		for (const range of excluded) add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind });
+		for (const range of collectObsidianInlineRanges(line, excluded))
 			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind });
-		for (const range of collectObsidianInlineRanges(line))
-			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind });
-		for (const range of collectWikiLinkRanges(line))
+		for (const range of collectWikiLinkRanges(line, excluded))
 			add({ from: lineOffset + range.from, to: lineOffset + range.to, kind: range.kind, name: range.kind });
 		if (newline < 0) break;
 		lineOffset = newline + 1;
@@ -244,18 +272,20 @@ type DocumentDecorationAnalysis = {
 	inlineBlocks: InlineFormatBlock[];
 	inlineIndex: RangeIndex;
 	listItems: ContainingRangeIndex;
+	listLines: ListLine[];
 	headings: ContainingRangeIndex;
 	resolvedLinks: Map<string, ResolvedLink>;
 	selectionActivations: RangeSet<SelectionActivation>;
 };
 
 const documentAnalysisCache = new WeakMap<object, DocumentDecorationAnalysis>();
-const decorationActivationKeys = new WeakMap<object, string>();
+type Activation = { key: string; inline?: InlineFormatBlock };
+const decorationActivations = new WeakMap<EditorState, Activation>();
 
 class SelectionActivation extends RangeValue {
 	constructor(
 		readonly key: string,
-		readonly strict: boolean,
+		readonly inline?: InlineFormatBlock,
 	) {
 		super();
 	}
@@ -287,16 +317,18 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 	const quoteBlocks = collectUncoveredQuoteBlocks(state, structuralBlocks);
 	const blocks = [...structuralBlocks, ...quoteBlocks].sort((left, right) => left.from - right.from);
 	const blockIndex = createRangeIndex(blocks);
-	const inlineBlocks = collectInlineFormatBlocks(state, blocks, text);
+	const listLines: ListLine[] = [];
+	const inlineBlocks = scanInlineBlocks(state, text, blockIndex, listLines);
 	const inlineIndex = createRangeIndex(inlineBlocks);
 	const listItems: Array<{ from: number; to: number }> = [];
 	const headings: Array<{ from: number; to: number }> = [];
+	const references = new Map<string, LinkDefinition>();
 	const activationRanges: Array<ReturnType<SelectionActivation['range']>> = [];
-	const addActivation = (kind: string, from: number, to: number, strict = false) => {
-		if (to > from) activationRanges.push(new SelectionActivation(`${kind}:${from}:${to}`, strict).range(from, to));
+	const addActivation = (kind: string, from: number, to: number, inline?: InlineFormatBlock) => {
+		if (to > from) activationRanges.push(new SelectionActivation(`${kind}:${from}:${to}`, inline).range(from, to));
 	};
 	for (const block of blocks) addActivation('block', block.from, block.to);
-	for (const inline of inlineBlocks) addActivation('inline', inline.from, inline.to, true);
+	for (const inline of inlineBlocks) addActivation('inline', inline.from, inline.to, inline);
 	tree.iterate({
 		enter(node) {
 			if (node.name === 'ListItem') {
@@ -308,11 +340,6 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 				addActivation('heading', node.from, node.to);
 			}
 			if (node.name === 'HorizontalRule' || node.name === 'LinkReference') addActivation(node.name, node.from, node.to);
-		},
-	});
-	const references = new Map<string, LinkDefinition>();
-	tree.iterate({
-		enter(node) {
 			if (node.name !== 'LinkReference') return;
 			const label = node.node.getChild('LinkLabel');
 			const destination = node.node.getChild('URL');
@@ -326,22 +353,28 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 			return false;
 		},
 	});
+	const itemIndex = createContainingRangeIndex(listItems);
+	for (const line of listLines) {
+		if (line.task && !containingRange(itemIndex, line.task.from, Math.min(line.to, line.task.from + 4)))
+			addActivation('task', line.from, line.to);
+	}
 	const resolvedLinks = new Map<string, ResolvedLink>();
-	tree.iterate({
-		enter(node) {
-			if (node.name !== 'Link' || node.node.getChild('URL')) return;
-			const marks = node.node.getChildren('LinkMark');
-			const labelStart = marks[0]?.to ?? node.from + 1;
-			const labelEnd = marks[1]?.from ?? labelStart;
-			const label = state.sliceDoc(labelStart, labelEnd);
-			const referenceLabel = node.node.getChild('LinkLabel');
-			const key = normalizeReferenceLabel(
-				referenceLabel ? state.sliceDoc(referenceLabel.from + 1, referenceLabel.to - 1) || label : label,
-			);
-			const definition = references.get(key);
-			if (definition) resolvedLinks.set(`${node.from}:${node.to}`, { ...definition, label });
-		},
-	});
+	if (references.size)
+		tree.iterate({
+			enter(node) {
+				if (node.name !== 'Link' || node.node.getChild('URL')) return;
+				const marks = node.node.getChildren('LinkMark');
+				const labelStart = marks[0]?.to ?? node.from + 1;
+				const labelEnd = marks[1]?.from ?? labelStart;
+				const label = state.sliceDoc(labelStart, labelEnd);
+				const referenceLabel = node.node.getChild('LinkLabel');
+				const key = normalizeReferenceLabel(
+					referenceLabel ? state.sliceDoc(referenceLabel.from + 1, referenceLabel.to - 1) || label : label,
+				);
+				const definition = references.get(key);
+				if (definition) resolvedLinks.set(`${node.from}:${node.to}`, { ...definition, label });
+			},
+		});
 	const analysis = {
 		tree,
 		text,
@@ -349,7 +382,8 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 		blockIndex,
 		inlineBlocks,
 		inlineIndex,
-		listItems: createContainingRangeIndex(listItems),
+		listItems: itemIndex,
+		listLines,
 		headings: createContainingRangeIndex(headings),
 		resolvedLinks,
 		selectionActivations: RangeSet.of(activationRanges, true),
@@ -358,29 +392,82 @@ function analyzeDocument(state: EditorState): DocumentDecorationAnalysis {
 	return analysis;
 }
 
-function selectionActivationKey(state: EditorState, analysis: DocumentDecorationAnalysis): string {
+function selectionActivation(state: EditorState, analysis: DocumentDecorationAnalysis): Activation {
+	let inline: InlineFormatBlock | undefined;
 	const active = new Set<string>();
 	for (const selection of state.selection.ranges) {
 		const queryFrom = selection.empty ? Math.max(0, selection.from - 1) : selection.from;
 		const queryTo = selection.empty ? Math.min(state.doc.length, selection.to + 1) : selection.to;
 		analysis.selectionActivations.between(queryFrom, queryTo, (from, to, value) => {
 			const touches = selection.empty
-				? value.strict
+				? value.inline
 					? selection.from > from && selection.from < to
 					: selection.from >= from && selection.from <= to
 				: selection.from < to && selection.to > from;
-			if (touches) active.add(value.key);
+			if (touches) {
+				active.add(value.key);
+				inline = value.inline;
+			}
 		});
 	}
-	return [...active].sort().join('|');
+	return { key: [...active].sort().join('|'), inline: active.size === 1 ? inline : undefined };
+}
+
+function inlineDecoration(
+	inline: InlineFormatBlock,
+	text: string,
+	links: Map<string, ResolvedLink>,
+): Decoration | null {
+	const { from, to, kind } = inline;
+	const source = text.slice(from, to);
+	switch (kind) {
+		case 'comment':
+			return Decoration.replace({});
+		case 'math':
+			return Decoration.replace({ widget: new InlineMathWidget(source.slice(1, -1), from, to) });
+		case 'link':
+			return Decoration.replace({ widget: new LinkWidget(source, from, to, links.get(`${from}:${to}`)) });
+		case 'image':
+			return Decoration.replace({ widget: new ImageWidget(source, from, to) });
+		case 'wikilink':
+		case 'embed': {
+			const wiki = collectWikiLinkRanges(source)[0];
+			return wiki
+				? Decoration.replace({ widget: new WikiLinkWidget(source, from, to, { ...wiki, from: 0, to: source.length }) })
+				: null;
+		}
+		default:
+			return Decoration.replace({ widget: new InlineMarkdownWidget(source, from, to, kind) });
+	}
+}
+
+// Only isolated inline spans are independent. Headings, lists, blocks and multi-range
+// selections can affect several decorations and use the full builder.
+function moveInlinePreview(
+	decorations: DecorationSet,
+	previous: Activation,
+	next: Activation,
+	analysis: DocumentDecorationAnalysis,
+): DecorationSet {
+	const leaving = previous.inline;
+	const entering = next.inline;
+	const restored = leaving && inlineDecoration(leaving, analysis.text, analysis.resolvedLinks);
+	return decorations.update({
+		add: restored ? [restored.range(leaving!.from, leaving!.to)] : [],
+		...(entering && {
+			filterFrom: entering.from,
+			filterTo: entering.to,
+			filter: (from: number, to: number) => from !== entering.from || to !== entering.to,
+		}),
+	});
 }
 
 export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 	try {
-		const { tree, text, blocks, blockIndex, inlineBlocks, inlineIndex, listItems, headings, resolvedLinks } =
+		const { tree, text, blocks, blockIndex, inlineBlocks, inlineIndex, listItems, listLines, headings, resolvedLinks } =
 			analyzeDocument(state);
-		const decorations: { from: number; to: number; value: Decoration }[] = [];
-		const add = (from: number, to: number, value: Decoration) => decorations.push({ from, to, value });
+		const decorations: ReturnType<Decoration['range']>[] = [];
+		const add = (from: number, to: number, value: Decoration) => decorations.push(value.range(from, to));
 		for (const block of blocks) {
 			const touched = selectionTouchesRange(state, block.from, block.to);
 			if (!touched)
@@ -401,70 +488,18 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 		}
 		for (const inline of inlineBlocks) {
 			if (selectionTouchesInlineRange(state, inline.from, inline.to)) continue;
-			const source = text.slice(inline.from, inline.to);
-			if (inline.kind === 'comment') add(inline.from, inline.to, Decoration.replace({}));
-			else if (inline.kind === 'math')
-				add(
-					inline.from,
-					inline.to,
-					Decoration.replace({ widget: new InlineMathWidget(source.slice(1, -1), inline.from, inline.to) }),
-				);
-			else if (inline.kind === 'link')
-				add(
-					inline.from,
-					inline.to,
-					Decoration.replace({
-						widget: new LinkWidget(source, inline.from, inline.to, resolvedLinks.get(`${inline.from}:${inline.to}`)),
-					}),
-				);
-			else if (inline.kind === 'image')
-				add(inline.from, inline.to, Decoration.replace({ widget: new ImageWidget(source, inline.from, inline.to) }));
-			else if (inline.kind === 'wikilink' || inline.kind === 'embed') {
-				const wiki = collectWikiLinkRanges(source)[0];
-				if (wiki)
-					add(
-						inline.from,
-						inline.to,
-						Decoration.replace({
-							widget: new WikiLinkWidget(source, inline.from, inline.to, { ...wiki, from: 0, to: source.length }),
-						}),
-					);
-			} else
-				add(
-					inline.from,
-					inline.to,
-					Decoration.replace({ widget: new InlineMarkdownWidget(source, inline.from, inline.to, inline.kind) }),
-				);
+			const decoration = inlineDecoration(inline, text, resolvedLinks);
+			if (decoration) add(inline.from, inline.to, decoration);
 		}
-		let lineFrom = 0;
-		for (const lineText of state.doc.iterLines()) {
-			const lineTo = lineFrom + lineText.length;
-			if (rangeIndexContainsPoint(blockIndex, lineFrom)) {
-				lineFrom = lineTo + 1;
-				continue;
-			}
-			const listLine = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(lineText);
-			if (listLine) {
-				const indent = listLine[1]!.replace(/\t/g, '  ').length;
-				const depth = Math.min(8, Math.max(1, Math.floor(indent / 2) + 1));
-				add(lineFrom, lineFrom, Decoration.line({ class: `cm-live-list-line cm-live-list-depth-${depth}` }));
-			}
-			const task = /^(\s*(?:[-+*]|\d+[.)])\s+)\[([ xX])\]\s+/.exec(lineText);
-			if (task) {
-				const markerFrom = lineFrom + task[1].length;
-				const markerTo = markerFrom + 3;
-				const itemRange = containingRange(listItems, markerFrom, Math.min(lineTo, markerTo + 1)) ?? {
-					from: lineFrom,
-					to: lineTo,
-				};
-				if (!selectionTouchesRange(state, itemRange.from, itemRange.to))
-					add(
-						markerFrom,
-						markerTo,
-						Decoration.replace({ widget: new CheckboxWidget(task[2].toLowerCase() === 'x', markerFrom, markerTo) }),
-					);
-			}
-			lineFrom = lineTo + 1;
+		for (const line of listLines) {
+			if (rangeIndexContainsPoint(blockIndex, line.from)) continue;
+			add(line.from, line.from, Decoration.line({ class: `cm-live-list-line cm-live-list-depth-${line.depth}` }));
+			if (!line.task) continue;
+			const { from, checked } = line.task;
+			const to = from + 3;
+			const item = containingRange(listItems, from, Math.min(line.to, to + 1)) ?? line;
+			if (!selectionTouchesRange(state, item.from, item.to))
+				add(from, to, Decoration.replace({ widget: new CheckboxWidget(checked, from, to) }));
 		}
 		tree.iterate({
 			from: 0,
@@ -523,11 +558,8 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 				}
 			},
 		});
-		const result = Decoration.set(
-			decorations.map((item) => item.value.range(item.from, item.to)),
-			true,
-		);
-		decorationActivationKeys.set(result, selectionActivationKey(state, analyzeDocument(state)));
+		const result = Decoration.set(decorations, true);
+		decorationActivations.set(state, selectionActivation(state, analyzeDocument(state)));
 		return result;
 	} catch {
 		return Decoration.none;
@@ -539,11 +571,19 @@ export const livePreviewField = StateField.define<DecorationSet>({
 	update(decorations, transaction) {
 		if (transaction.docChanged || syntaxTree(transaction.startState) !== syntaxTree(transaction.state))
 			return buildLivePreviewDecorations(transaction.state);
-		if (!transaction.selection) return decorations;
-		const nextKey = selectionActivationKey(transaction.state, analyzeDocument(transaction.state));
-		return decorationActivationKeys.get(decorations) === nextKey
-			? decorations
-			: buildLivePreviewDecorations(transaction.state);
+		const previous = decorationActivations.get(transaction.startState);
+		if (!previous) return buildLivePreviewDecorations(transaction.state);
+		if (!transaction.selection) {
+			decorationActivations.set(transaction.state, previous);
+			return decorations;
+		}
+		const analysis = analyzeDocument(transaction.state);
+		const next = selectionActivation(transaction.state, analysis);
+		decorationActivations.set(transaction.state, next);
+		if (previous.key === next.key) return decorations;
+		if ((!previous.key || previous.inline) && (!next.key || next.inline))
+			return moveInlinePreview(decorations, previous, next, analysis);
+		return buildLivePreviewDecorations(transaction.state);
 	},
 	provide: (field) => EditorView.decorations.from(field),
 });

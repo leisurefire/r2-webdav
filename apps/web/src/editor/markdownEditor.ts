@@ -1,6 +1,6 @@
 import { defaultKeymap, deleteCharBackward, deleteCharForward, history, historyKeymap } from '@codemirror/commands';
 import { deleteMarkupBackward, insertNewlineContinueMarkup, markdown } from '@codemirror/lang-markdown';
-import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
@@ -11,8 +11,7 @@ import { parsedDeleteRange, type DeleteDirection } from './markdownDeletion';
 import { livePreviewField } from './markdownDecorations';
 import { continueStructuredMarkdownLine, indentStructuredMarkdownLine, toggleMarkdownWrap } from './markdownEditing';
 import { editorHighlightField, editorHighlightPointerHandler } from './editorHighlights';
-import type { MarkdownHeading } from './markdownHeadings';
-import { collectLiveMarkdownHeadings } from './markdownLiveHeadings';
+import { collectLiveMarkdownHeadings, type PositionedMarkdownHeading } from './markdownLiveHeadings';
 import { livePreviewMouseSelectionStyle } from './markdownPointer';
 import { markdownSearchExtensions } from './markdownSearch';
 
@@ -26,7 +25,7 @@ export const markdownLivePreviewHighlightStyle = HighlightStyle.define([
 
 export type MarkdownLivePreviewOptions = MarkdownClipboardOptions & {
 	onChange: (value: string, immediate: boolean) => void;
-	onHeadingsChange?: (headings: MarkdownHeading[]) => void;
+	onHeadingsChange?: (headings: PositionedMarkdownHeading[]) => void;
 	locale?: 'zh' | 'en';
 	livePreview?: boolean;
 	showLineNumbers?: boolean;
@@ -132,6 +131,9 @@ export function createMarkdownLivePreview(
 						(transaction) => transaction.isUserEvent('input.paste') || transaction.isUserEvent('delete.cut'),
 					);
 					options.onChange(update.state.doc.toString(), immediate);
+				}
+				// Background parsing of long documents can discover headings without a text edit.
+				if (update.docChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
 					options.onHeadingsChange?.(collectLiveMarkdownHeadings(update.state));
 				}
 			}),

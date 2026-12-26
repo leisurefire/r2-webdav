@@ -62,6 +62,7 @@ export function parseFrontmatterBlock(text: string): FrontmatterBlock | null {
 }
 
 function hasUnescapedPipe(line: string): boolean {
+	if (!line.includes('|')) return false;
 	let escaped = false;
 	for (const char of line) {
 		if (char === '|' && !escaped) return true;
@@ -73,10 +74,6 @@ function hasUnescapedPipe(line: string): boolean {
 
 function isTableLine(line: string): boolean {
 	return hasUnescapedPipe(line) && line.trim().length > 2;
-}
-
-function isTableSeparator(line: string): boolean {
-	return parseTableSeparator(line) !== null;
 }
 
 function parseTableSeparator(line: string): TableAlignment[] | null {
@@ -107,9 +104,8 @@ export function collectStructuralBlocks(text: string): StructuralBlock[] {
 		const line = lines[lineIndex];
 		const trimmed = line.trim();
 		const openingFence = /^ {0,3}(`{3,}|~{3,})(?:[^`~]*)$/.exec(line);
-		const closingFence = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
-
 		if (fence) {
+			const closingFence = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
 			if (closingFence && closingFence[1][0] === fence.marker && closingFence[1].length >= fence.length) {
 				blocks.push({ from: fence.from, to: offset + line.length, kind: 'fence' });
 				fence = null;
@@ -167,14 +163,14 @@ export function collectStructuralBlocks(text: string): StructuralBlock[] {
 			blocks.push({ ...table, kind: 'table' });
 			table = null;
 		}
-		if (
-			table === null &&
-			isTableLine(line) &&
-			isTableSeparator(lines[lineIndex + 1] ?? '') &&
-			splitTableRow(line).length === splitTableRow(lines[lineIndex + 1] ?? '').length
-		)
-			table = { from: offset, to: offset + line.length };
-		else if (table !== null && isTableLine(line)) table.to = offset + line.length;
+		if (isTableLine(line)) {
+			if (table) table.to = offset + line.length;
+			else {
+				const separator = parseTableSeparator(lines[lineIndex + 1] ?? '');
+				if (separator && splitTableRow(line).length === separator.length)
+					table = { from: offset, to: offset + line.length };
+			}
+		}
 		offset += line.length + 1;
 	}
 
@@ -313,6 +309,7 @@ export function indentMarkdownListLine(line: string, direction: 'indent' | 'outd
 }
 
 export function collectInlineExcludedRanges(line: string): InlineRange[] {
+	if (!line.includes('`') && !line.includes('$')) return [];
 	const ranges: InlineRange[] = [];
 	let index = 0;
 	while (index < line.length) {
@@ -367,13 +364,18 @@ function closingDelimiter(line: string, delimiter: string, from: number): number
 	return -1;
 }
 
-export function collectObsidianInlineRanges(line: string): ObsidianInlineRange[] {
-	const excluded = collectInlineExcludedRanges(line);
+export function collectObsidianInlineRanges(
+	line: string,
+	excluded = collectInlineExcludedRanges(line),
+): ObsidianInlineRange[] {
+	if (!line.includes('==') && !line.includes('%%')) return [];
 	const ranges: ObsidianInlineRange[] = [];
 	let index = 0;
+	let span = 0;
 	while (index < line.length) {
-		const excludedRange = excluded.find((range) => index >= range.from && index < range.to);
-		if (excludedRange) {
+		while (span < excluded.length && excluded[span].to <= index) span++;
+		const excludedRange = excluded[span];
+		if (excludedRange && index >= excludedRange.from) {
 			index = excludedRange.to;
 			continue;
 		}
@@ -403,13 +405,15 @@ export function collectObsidianInlineRanges(line: string): ObsidianInlineRange[]
 }
 
 /** Collect Obsidian-style wiki links and embeds outside code/math spans. */
-export function collectWikiLinkRanges(line: string): WikiLinkRange[] {
-	const excluded = collectInlineExcludedRanges(line);
+export function collectWikiLinkRanges(line: string, excluded = collectInlineExcludedRanges(line)): WikiLinkRange[] {
+	if (!line.includes('[[')) return [];
 	const ranges: WikiLinkRange[] = [];
 	let index = 0;
+	let span = 0;
 	while (index < line.length) {
-		const excludedRange = excluded.find((range) => index >= range.from && index < range.to);
-		if (excludedRange) {
+		while (span < excluded.length && excluded[span].to <= index) span++;
+		const excludedRange = excluded[span];
+		if (excludedRange && index >= excludedRange.from) {
 			index = excludedRange.to;
 			continue;
 		}

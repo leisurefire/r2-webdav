@@ -50,6 +50,10 @@ describe.skipIf(import.meta.env.MODE !== 'benchmark')(
 				if (moved.field(livePreviewField) !== initialDecorations) throw new Error('decorations were rebuilt');
 				return moved;
 			});
+			const syntaxPosition = documentSource.indexOf('**bold') + 3;
+			const enterFormat = measure('selection entering bold text', 100, () =>
+				initialAtPlainText.update({ selection: { anchor: syntaxPosition } }).state.field(livePreviewField),
+			);
 			const documentEdit = measure('single-character document edit', 50, () =>
 				initial.update({ changes: { from: editPosition, insert: 'x' } }).state.field(livePreviewField),
 			);
@@ -57,6 +61,7 @@ describe.skipIf(import.meta.env.MODE !== 'benchmark')(
 			expect(selectionMove).toBeLessThan(initialRender);
 			expect(selectionMove).toBeLessThan(forcedDecorationRebuild);
 			expect(initialRender).toBeGreaterThan(0);
+			expect(enterFormat).toBeGreaterThan(0);
 			expect(documentEdit).toBeGreaterThan(0);
 		});
 	},
