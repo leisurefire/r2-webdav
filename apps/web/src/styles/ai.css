@@ -1228,16 +1228,17 @@
 .note-ai-quick-actions {
 	width: 100%;
 	display: grid;
-	gap: 1px;
+	gap: 4px;
+	justify-items: start;
 }
 
 .note-ai-quick-actions button {
-	width: 100%;
-	min-height: 32px;
+	max-width: 100%;
+	min-height: var(--control-height);
 	display: flex;
 	align-items: center;
-	gap: 9px;
-	padding: 5px 7px;
+	gap: 10px;
+	padding: 8px 12px;
 	border: 0;
 	border-radius: var(--control-radius);
 	background: transparent;

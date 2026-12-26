@@ -2062,7 +2062,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 .note-actions-tools {
 	display: flex;
 	align-items: center;
-	gap: 3px;
+	gap: 5px;
 	flex: none;
 }
 

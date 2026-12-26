@@ -258,18 +258,19 @@ body {
 }
 
 .button {
-	height: var(--control-height);
+	height: auto;
 	min-height: var(--control-height);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 7px;
-	padding-inline: 12px;
+	gap: 8px;
+	padding: 8px 15px;
+	line-height: 1.4;
 	border: 1px solid var(--control-border);
 	background: var(--elevated-bg);
 	color: var(--ink);
 	box-shadow: var(--control-shadow);
-	font-size: 13px;
+	font-size: var(--label-size);
 	font-weight: 550;
 	white-space: nowrap;
 }
@@ -560,7 +561,7 @@ input[type='checkbox'] {
 }
 
 .segment-control:not(.calendar-view-switch) button {
-	padding-inline: 14px;
+	padding: 4px 12px;
 }
 
 :is(.segment-control, .collection-view-toggle) button:hover:not(:disabled) {
@@ -977,7 +978,7 @@ dialog::backdrop {
 .shared-dialog-form .dialog-actions {
 	flex: none;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 10px;
 	margin: 0;
 	padding: 16px 24px;
 	border-top: 1px solid var(--line);
@@ -986,9 +987,10 @@ dialog::backdrop {
 
 .shared-dialog-form .dialog-actions .button {
 	min-width: 88px;
+	flex: 0 1 auto;
 	height: auto;
 	min-height: var(--control-height);
-	padding-block: 7px;
+	padding-block: 8px;
 	line-height: 1.4;
 	white-space: normal;
 	overflow-wrap: anywhere;
