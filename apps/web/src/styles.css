@@ -2339,29 +2339,6 @@ button {
 		padding: 0;
 	}
 
-	.calendar-app .calendar-toolbar {
-		min-height: 100px;
-		display: grid;
-		grid-template-columns: 32px minmax(0, 1fr);
-		grid-template-rows: 40px 34px;
-		padding: 8px 10px;
-		gap: 4px 6px;
-	}
-
-	.calendar-heading {
-		grid-column: 2;
-		grid-row: 1;
-		align-self: center;
-	}
-
-	.calendar-toolbar-actions {
-		width: 100%;
-		grid-column: 1 / -1;
-		grid-row: 2;
-		align-self: center;
-		gap: 5px;
-	}
-
 	.calendar-app .calendar-toolbar h2 {
 		width: auto;
 		margin: 0;
@@ -2374,18 +2351,6 @@ button {
 	.calendar-toolbar-spacer,
 	.calendar-app .sync-status {
 		display: none;
-	}
-
-	.calendar-view-switch {
-		min-width: 0;
-		flex: 1;
-		height: 30px;
-	}
-
-	.calendar-view-switch button {
-		flex: 1;
-		height: 24px;
-		padding-inline: 8px;
 	}
 
 	.calendar-toolbar > .calendar-sidebar-button,

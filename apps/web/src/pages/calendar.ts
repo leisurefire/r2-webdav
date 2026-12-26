@@ -690,6 +690,11 @@ function bindSurface(calendar: CalendarSummary): void {
 			if ((event.target as HTMLElement).closest('button')) return;
 			calendarCursor = new Date(`${cell.dataset.day}T00:00:00`);
 			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
+			if (cell.classList.contains('outside') && matchMedia(MOBILE_VIEWPORT_QUERY).matches) {
+				void renderCalendar();
+				return;
+			}
+			updateCalendarToolbar();
 			cells.forEach((day) => {
 				const selected = day === cell;
 				day.classList.toggle('selected', selected);
@@ -885,9 +890,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 		}),
 	);
 	context.querySelector('[data-cal-new]')?.addEventListener('click', () => {
-		const start = new Date(calendarCursor);
-		start.setHours(9, 0, 0, 0);
-		runAfterCalendarSidebar(() => void openAndRefresh(calendar, undefined, start));
+		runAfterCalendarSidebar(createCalendarEvent);
 	});
 	context.querySelector('[data-cal-refresh]')?.addEventListener('click', () => {
 		invalidateCalendarCache();
@@ -1032,6 +1035,33 @@ function navigateCalendar(direction: -1 | 1): void {
 	void renderCalendar();
 }
 
+// Only page the month grid. Leave vertical scrolling, pinch zoom and event taps to the browser.
+function bindMonthSwipe(stage: HTMLElement, layout: MediaQueryList): void {
+	let start: PointerEvent | undefined;
+	stage.addEventListener('pointerdown', (event) => {
+		const target = event.target as Element;
+		start =
+			layout.matches &&
+			event.pointerType === 'touch' &&
+			event.isPrimary &&
+			target.closest('#month-grid') &&
+			!target.closest('button')
+				? event
+				: undefined;
+	});
+	stage.addEventListener('pointercancel', () => {
+		start = undefined;
+	});
+	stage.addEventListener('pointerup', (event) => {
+		const origin = start;
+		start = undefined;
+		if (!origin || origin.pointerId !== event.pointerId || calendarView !== 'month' || !layout.matches) return;
+		const dx = event.clientX - origin.clientX;
+		const dy = event.clientY - origin.clientY;
+		if (Math.abs(dx) >= 56 && Math.abs(dx) > 2 * Math.abs(dy)) navigateCalendar(dx < 0 ? 1 : -1);
+	});
+}
+
 function moveCalendarSelection(days: number): void {
 	calendarCursor = addDays(calendarCursor, days);
 	miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
@@ -1102,10 +1132,30 @@ function buildCalendarShell(): void {
 		label: zh ? 'AI 调整日程' : 'Plan with AI',
 		attributes: { 'data-calendar-ai': true },
 	});
-	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}<div class="calendar-nav">${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today', 'data-command-id': 'calendar.today' } })}${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev', 'data-command-id': 'calendar.previous' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next', 'data-command-id': 'calendar.next' } })}</div>${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div></div>`;
+	const navigation = `<div class="calendar-nav">${iconButtonMarkup({ icon: 'chevron-left', label: zh ? '上一段' : 'Previous', attributes: { id: 'cal-prev', 'data-command-id': 'calendar.previous' } })}${buttonMarkup({ label: zh ? '今天' : 'Today', attributes: { id: 'cal-today', 'data-command-id': 'calendar.today' } })}${iconButtonMarkup({ icon: 'chevron-right', label: zh ? '下一段' : 'Next', attributes: { id: 'cal-next', 'data-command-id': 'calendar.next' } })}</div>`;
+	const createButton = buttonMarkup({
+		label: zh ? '新建日程' : 'New event',
+		icon: 'plus',
+		tone: 'primary',
+		attributes: { 'data-calendar-create': true, 'data-command-id': 'calendar.create' },
+	});
+	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: zh ? '打开日历侧栏' : 'Open calendar sidebar', className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: zh ? '已缓存' : 'Cached', id: 'calendar-sync' })}${viewSwitch}${navigation}${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div><footer class="calendar-touch-actions">${createButton}</footer></div>`;
 	const ownerRoot = content.querySelector<HTMLElement>('.calendar-app')!;
 	calendarOwnerRoot = ownerRoot;
+	const touchLayout = matchMedia(MOBILE_VIEWPORT_QUERY);
+	bindMonthSwipe(ownerRoot.querySelector<HTMLElement>('#calendar-view')!, touchLayout);
+	const dates = ownerRoot.querySelector<HTMLElement>('.calendar-nav')!;
+	const touchActions = ownerRoot.querySelector<HTMLElement>('.calendar-touch-actions')!;
+	const assistant = ownerRoot.querySelector<HTMLElement>('[data-calendar-ai]')!;
+	const placeNavigation = () => {
+		if (touchLayout.matches) touchActions.prepend(dates);
+		else assistant.before(dates);
+	};
+	placeNavigation();
+	touchLayout.addEventListener?.('change', placeNavigation);
+	touchActions.querySelector('[data-calendar-create]')?.addEventListener('click', createCalendarEvent);
 	onDisconnect(ownerRoot, () => {
+		touchLayout.removeEventListener?.('change', placeNavigation);
 		if (calendarOwnerRoot !== ownerRoot) return;
 		calendarOwnerRoot = null;
 		teardownCalendarResources();
@@ -1285,10 +1335,11 @@ for (const view of ['month', 'week', 'day', 'agenda'] as const) {
 for (const days of [-7, -1, 1, 7]) {
 	document.addEventListener(`truespace:command:calendar-move-${days}`, () => moveCalendarSelection(days));
 }
-document.addEventListener('truespace:command:calendar-create', () => {
+function createCalendarEvent() {
 	const calendar = selectedCalendars()[0] ?? calendarCache.calendars?.[0];
 	if (!calendar) return;
 	const start = new Date(calendarCursor);
 	start.setHours(9, 0, 0, 0);
 	void openAndRefresh(calendar, undefined, start);
-});
+}
+document.addEventListener('truespace:command:calendar-create', createCalendarEvent);

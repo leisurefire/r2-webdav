@@ -43,6 +43,31 @@ afterEach(() => {
 	Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
 });
 
+it('keeps one date navigator across phone and desktop and creates on the tapped day', async () => {
+	const viewport = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+	vi.stubGlobal('matchMedia', () => viewport);
+	history.replaceState({}, '', '/calendar');
+	document.body.innerHTML = '<div id="page-content"><main id="calendar-view"></main></div>';
+	calendarCursor.setFullYear(2027, 8, 1);
+	vi.spyOn(api, 'calendars').mockResolvedValue([calendar]);
+	vi.spyOn(api, 'events').mockResolvedValue([]);
+	await renderCalendar(true);
+	document.querySelector<HTMLButtonElement>('[data-calendar-view="month"]')!.click();
+	const touch = document.querySelector('.calendar-touch-actions')!;
+	const today = touch.querySelector('#cal-today');
+	expect(today).toBeTruthy();
+	document.querySelector<HTMLElement>('[data-day="2027-09-12"]')!.click();
+	touch.querySelector<HTMLButtonElement>('[data-calendar-create]')!.click();
+	await vi.waitFor(() =>
+		expect(document.querySelector<HTMLInputElement>('#event-start')?.value).toBe('2027-09-12T09:00'),
+	);
+	document.querySelector<HTMLDialogElement>('dialog')!.close();
+	viewport.matches = false;
+	viewport.addEventListener.mock.calls.find(([type]) => type === 'change')![1]();
+	expect(document.querySelector('.calendar-toolbar #cal-today')).toBe(today);
+	expect(document.querySelectorAll('#cal-today')).toHaveLength(1);
+});
+
 it('pages a dense agenda without dropping repeated daily occurrences', async () => {
 	history.replaceState({}, '', '/calendar');
 	document.body.innerHTML = '<div id="page-content"></div>';
