@@ -4,10 +4,39 @@ import {
 	calendarGridNavigationDate,
 	chinaCalendarDay,
 	isoWeekNumber,
+	lunarDate,
+	lunarDatePreview,
+	lunarRangeLabel,
 	startOfCalendarWeek,
 } from './calendarDates';
 
 describe('calendar date helpers', () => {
+	it('uses numbered Chinese lunar months, leap months and stem-branch years in English', () => {
+		const winter = new Date(2026, 11, 12);
+		expect(lunarDate(winter, 'zh').full).toBe('农历冬月初四');
+		expect(lunarDate(winter, 'en').full).toBe('Lunar month 11, day 4');
+		expect(lunarDatePreview(winter, 'en')).toContain('Bing-Wu (Year of the Horse)');
+		expect(lunarDatePreview(new Date(2026, 1, 16), 'en')).toContain('Yi-Si (Year of the Snake)');
+		expect(lunarDate(new Date(2025, 6, 25), 'en')).toMatchObject({
+			short: 'Leap month 6',
+			full: 'Leap lunar month 6, day 1',
+		});
+		expect(lunarRangeLabel(new Date(2025, 6, 24), new Date(2025, 6, 26), 'en', true)).toBe(
+			'Lunar month 6 to leap month 6',
+		);
+		expect(lunarRangeLabel(new Date(2026, 11, 1), new Date(2026, 11, 31), 'en', true)).toBe('Lunar months 10–11');
+		expect(lunarRangeLabel(new Date(2026, 1, 16), new Date(2026, 1, 17), 'en', false)).toBe(
+			'Lunar month 12, day 29 – month 1, day 1',
+		);
+	});
+
+	it('localizes seasonal and festival names while preserving Chinese observances', () => {
+		expect(lunarDate(new Date(2026, 11, 22), 'en').short).toBe('Winter Solstice');
+		expect(lunarDate(new Date(2026, 1, 17), 'en').short).toBe('Spring Festival');
+		expect(lunarDate(new Date(2026, 1, 17), 'zh').full).toBe('农历正月初一 · 春节');
+		expect(lunarDate(new Date(2026, 8, 25), 'en').short).toBe('Mid-Autumn Festival');
+		expect(lunarDate(new Date(2026, 11, 25), 'en').short).toBe('Christmas Day');
+	});
 	it('starts weeks on Monday by default or Sunday when configured', () => {
 		const wednesday = new Date(2026, 7, 12);
 		expect(startOfCalendarWeek(wednesday, 1).getDate()).toBe(10);

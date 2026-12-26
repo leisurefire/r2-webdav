@@ -1,4 +1,41 @@
 /* Calendar-specific identity and interval affordances. */
+.calendar-heading > small,
+.week-day-head small {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.week-day-head strong {
+	flex: none;
+}
+
+/* On small desktop cells the hidden add button should not truncate English terms. */
+@media (min-width: 761px) {
+	.month-view:lang(en) .day-meta {
+		position: relative;
+	}
+
+	.month-view:lang(en) .day-quick-add {
+		position: absolute;
+		left: 0;
+	}
+
+	.month-view:lang(en) .lunar-day {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-height: 12px;
+		text-align: right;
+		white-space: normal;
+	}
+
+	.month-view:lang(en) .day-cell:is(:hover, :focus-within) .lunar-day {
+		max-width: calc(100% - 54px);
+	}
+}
+
 .event-chip.continues-before {
 	border-left-style: dashed;
 	border-top-left-radius: 2px;

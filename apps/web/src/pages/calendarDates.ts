@@ -1,4 +1,4 @@
-import { Solar } from 'lunar-typescript';
+import { type Lunar, Solar } from 'lunar-typescript';
 
 export type CalendarWeekStart = 0 | 1;
 
@@ -31,22 +31,143 @@ export function inputDate(value: string): string {
 	return local.toISOString().slice(0, 16);
 }
 
-export function lunarDate(date: Date): { short: string; full: string } {
+// The calendar library returns Chinese names even when the UI is in English.
+const englishObservances: Record<string, string> = {
+	立春: 'Start of Spring',
+	雨水: 'Rain Water',
+	惊蛰: 'Awakening of Insects',
+	春分: 'Spring Equinox',
+	清明: 'Qingming',
+	谷雨: 'Grain Rain',
+	立夏: 'Start of Summer',
+	小满: 'Grain Buds',
+	芒种: 'Grain in Ear',
+	夏至: 'Summer Solstice',
+	小暑: 'Minor Heat',
+	大暑: 'Major Heat',
+	立秋: 'Start of Autumn',
+	处暑: 'End of Heat',
+	白露: 'White Dew',
+	秋分: 'Autumn Equinox',
+	寒露: 'Cold Dew',
+	霜降: 'First Frost',
+	立冬: 'Start of Winter',
+	小雪: 'Minor Snow',
+	大雪: 'Major Snow',
+	冬至: 'Winter Solstice',
+	小寒: 'Minor Cold',
+	大寒: 'Major Cold',
+	春节: 'Spring Festival',
+	元宵节: 'Lantern Festival',
+	龙头节: 'Longtaitou Festival',
+	端午节: 'Dragon Boat Festival',
+	七夕节: 'Qixi Festival',
+	中秋节: 'Mid-Autumn Festival',
+	重阳节: 'Double Ninth Festival',
+	腊八节: 'Laba Festival',
+	除夕: "Lunar New Year's Eve",
+	元旦节: "New Year's Day",
+	情人节: "Valentine's Day",
+	妇女节: "International Women's Day",
+	植树节: 'Arbor Day',
+	消费者权益日: 'World Consumer Rights Day',
+	愚人节: "April Fools' Day",
+	劳动节: 'Labour Day',
+	青年节: 'Youth Day',
+	儿童节: "Children's Day",
+	建党节: 'CPC Founding Day',
+	建军节: 'Army Day',
+	教师节: "Teachers' Day",
+	国庆节: 'National Day',
+	万圣节前夜: 'Halloween',
+	万圣节: "All Saints' Day",
+	平安夜: 'Christmas Eve',
+	圣诞节: 'Christmas Day',
+	全国中小学生安全教育日: 'National School Safety Education Day',
+	母亲节: "Mother's Day",
+	全国助残日: 'National Disability Awareness Day',
+	父亲节: "Father's Day",
+	全民国防教育日: 'National Defense Education Day',
+	世界住房日: 'World Habitat Day',
+	感恩节: 'Thanksgiving',
+};
+
+const stems = ['Jia', 'Yi', 'Bing', 'Ding', 'Wu', 'Ji', 'Geng', 'Xin', 'Ren', 'Gui'];
+const branches = ['Zi', 'Chou', 'Yin', 'Mao', 'Chen', 'Si', 'Wu', 'Wei', 'Shen', 'You', 'Xu', 'Hai'];
+const animals = ['Rat', 'Ox', 'Tiger', 'Rabbit', 'Dragon', 'Snake', 'Horse', 'Goat', 'Monkey', 'Rooster', 'Dog', 'Pig'];
+
+function lunarMonth(month: number): string {
+	return month < 0 ? `Leap month ${-month}` : `Month ${month}`;
+}
+
+function englishLunarMonth(month: number): string {
+	return month < 0 ? `Leap lunar month ${-month}` : `Lunar month ${month}`;
+}
+
+function observances(lunar: Lunar): string[] {
+	return [...lunar.getSolar().getFestivals(), ...lunar.getFestivals(), lunar.getJieQi()];
+}
+
+function chineseLunarDay(lunar: Lunar): string {
+	const label = observances(lunar).find(Boolean);
+	return lunar.getDayInChinese() + (label ? ` · ${label}` : '');
+}
+
+export function lunarDate(date: Date, locale: 'en' | 'zh' = 'zh'): { short: string; full: string } {
 	const solar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
 	const lunar = solar.getLunar();
-	const festival = [...solar.getFestivals(), ...lunar.getFestivals()][0];
-	const jieQi = lunar.getJieQi();
+	const names = observances(lunar);
+	if (locale === 'en') {
+		const month = lunarMonth(lunar.getMonth());
+		const day = `Day ${lunar.getDay()}`;
+		const labels = names.map((name) => englishObservances[name]).filter(Boolean);
+		return {
+			short: labels[0] ?? (lunar.getDay() === 1 ? month : day),
+			full: [`${englishLunarMonth(lunar.getMonth())}, day ${lunar.getDay()}`, ...labels].join(' · '),
+		};
+	}
+	const label = names.find(Boolean);
 	const day = lunar.getDayInChinese();
 	const month = `${lunar.getMonthInChinese()}月`;
 	return {
-		short: festival || jieQi || (lunar.getDay() === 1 ? month : day),
-		full: `农历${month}${day}${festival ? ` · ${festival}` : jieQi ? ` · ${jieQi}` : ''}`,
+		short: label || (lunar.getDay() === 1 ? month : day),
+		full: `农历${month}${day}${label ? ` · ${label}` : ''}`,
 	};
 }
 
-export function lunarMonthName(date: Date): string {
+export function lunarDatePreview(date: Date, locale: 'en' | 'zh'): string {
 	const lunar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar();
-	return `${lunar.getMonthInChinese()}月`;
+	const term = lunar.getJieQi();
+	if (locale === 'zh')
+		return `农历 · ${lunar.getYearInGanZhi()}年 ${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}${term ? ` · ${term}` : ''}`;
+	const branch = lunar.getYearZhiIndex();
+	const year = `${stems[lunar.getYearGanIndex()]}-${branches[branch]} (Year of the ${animals[branch]})`;
+	return [`${englishLunarMonth(lunar.getMonth())}, day ${lunar.getDay()}`, year, englishObservances[term]]
+		.filter(Boolean)
+		.join(' · ');
+}
+
+export function lunarRangeLabel(start: Date, end: Date, locale: 'en' | 'zh', monthsOnly: boolean): string {
+	const from = Solar.fromYmd(start.getFullYear(), start.getMonth() + 1, start.getDate()).getLunar();
+	const to = Solar.fromYmd(end.getFullYear(), end.getMonth() + 1, end.getDate()).getLunar();
+	const sameMonth = from.getYear() === to.getYear() && from.getMonth() === to.getMonth();
+	if (locale === 'zh') {
+		const firstMonth = `${from.getMonthInChinese()}月`;
+		const lastMonth = `${to.getMonthInChinese()}月`;
+		if (!monthsOnly)
+			return `农历${firstMonth}${chineseLunarDay(from)} – ${sameMonth ? '' : lastMonth}${chineseLunarDay(to)}`;
+		return sameMonth ? `农历${firstMonth}` : `农历${firstMonth} – ${lastMonth}`;
+	}
+	const first = englishLunarMonth(from.getMonth());
+	const last = lunarMonth(to.getMonth()).toLowerCase();
+	if (monthsOnly) {
+		if (sameMonth) return first;
+		if (from.getMonth() > 0 && to.getMonth() > from.getMonth())
+			return `Lunar months ${from.getMonth()}–${to.getMonth()}`;
+		return `${first} to ${last}`;
+	}
+	if (sameMonth) return `${first}, days ${from.getDay()}–${to.getDay()}`;
+	return `${first}, day ${from.getDay()} – ${last}, day ${to.getDay()}`;
 }
 
 export function calendarDateRangeLabel(start: Date, end: Date, locale: 'en' | 'zh'): string {

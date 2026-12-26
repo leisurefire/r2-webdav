@@ -21,7 +21,7 @@ import {
 	MAX_EVENT_LOCATION_CHARACTERS,
 	MAX_EVENT_TITLE_CHARACTERS,
 } from '../calendarValidation';
-import { inputDate } from './calendarDates';
+import { inputDate, lunarDatePreview } from './calendarDates';
 import { normalizeAllDayRange } from './calendarLayout';
 
 export async function eventDialog(
@@ -77,7 +77,6 @@ export async function eventDialog(
 						save: '保存',
 						invalidLunar: '所选农历日期不存在',
 						datePreview: '对应日期',
-						lunarPreview: '农历',
 					}
 				: {
 						newEvent: 'New event',
@@ -105,7 +104,6 @@ export async function eventDialog(
 						save: 'Save',
 						invalidLunar: 'The selected lunar date does not exist',
 						datePreview: 'Converted date',
-						lunarPreview: 'Lunar date',
 					};
 		const monthNames =
 			locale === 'zh'
@@ -282,10 +280,7 @@ export async function eventDialog(
 			const solarValue = dialog.querySelector<HTMLInputElement>('#event-start')!.value;
 			const solarDate = new Date(solarValue);
 			const solarPreview = dialog.querySelector<HTMLElement>('#event-solar-preview span')!;
-			if (Number.isFinite(solarDate.getTime())) {
-				const lunar = Solar.fromYmd(solarDate.getFullYear(), solarDate.getMonth() + 1, solarDate.getDate()).getLunar();
-				solarPreview.textContent = `${copy.lunarPreview} · ${lunar.getYearInGanZhi()}年 ${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}${lunar.getJieQi() ? ` · ${lunar.getJieQi()}` : ''}`;
-			}
+			solarPreview.textContent = Number.isFinite(solarDate.getTime()) ? lunarDatePreview(solarDate, locale) : '';
 			const year = Number(dialog.querySelector<HTMLInputElement>('#event-lunar-year')!.value);
 			const month = Number(dialog.querySelector<HTMLSelectElement>('#event-lunar-month')!.value);
 			const day = Number(dialog.querySelector<HTMLSelectElement>('#event-lunar-day')!.value);

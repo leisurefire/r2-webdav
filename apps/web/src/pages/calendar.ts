@@ -30,7 +30,7 @@ import {
 	chinaCalendarDay,
 	isoWeekNumber,
 	lunarDate,
-	lunarMonthName,
+	lunarRangeLabel,
 	startOfCalendarWeek,
 	type CalendarWeekStart,
 } from './calendarDates';
@@ -511,7 +511,7 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 		(_, offset) => {
 			const date = addDays(start, offset);
 			const key = localDateKey(date);
-			const lunar = lunarDate(date);
+			const lunar = showLunar ? lunarDate(date, locale) : null;
 			const holiday = showChinaHolidays ? chinaCalendarDay(date) : null;
 			const dayEvents = events.filter((event) => eventOccursOnDay(event, date));
 			const selected = key === localDateKey(calendarCursor);
@@ -523,7 +523,7 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 			});
 			const accessibleLabel = [
 				dateLabel,
-				showLunar ? lunar.full : '',
+				lunar?.full,
 				holiday ? (locale === 'zh' ? holiday.nameZh : holiday.nameEn) : '',
 				locale === 'zh'
 					? `${dayEvents.length} 项日程`
@@ -545,7 +545,7 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 							attributes: { 'data-agenda-day': key },
 						})
 					: '';
-			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" aria-rowindex="${Math.floor(offset / 7) + 1}" aria-colindex="${(offset % 7) + 1}" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}" aria-label="${html(accessibleLabel)}"${key === today ? ' aria-current="date"' : ''}><div class="day-meta" title="${html(lunar.full)}"><span class="day-number">${date.getDate()}</span>${showLunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}${quickAdd}</div><div class="day-events">${holidayMarkup(date)}${dayEvents
+			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" aria-rowindex="${Math.floor(offset / 7) + 1}" aria-colindex="${(offset % 7) + 1}" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}" aria-label="${html(accessibleLabel)}"${key === today ? ' aria-current="date"' : ''}><div class="day-meta" ${lunar ? `title="${html(lunar.full)}"` : ''}><span class="day-number">${date.getDate()}</span>${lunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}${quickAdd}</div><div class="day-events">${holidayMarkup(date)}${dayEvents
 				.slice(0, 4)
 				.map((event) => eventButton(event, calendar, false, date))
 				.join('')}${more}</div></div>`;
@@ -569,9 +569,10 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 	const timed = events.filter((event) => !event.allDay);
 	return `<div class="calendar time-view ${dayCount === 1 ? 'day-view' : 'week-view'}" style="--calendar-day-count:${dayCount}"><div class="week-header-viewport"><div class="week-days-head"><div class="week-time-zone">${Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}</div>${days
 		.map((date) => {
-			const lunar = lunarDate(date);
+			const lunar = showLunar ? lunarDate(date, locale) : null;
 			return controlButtonMarkup({
-				content: `<span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${showLunar ? `<small>${html(lunar.short)}</small>` : ''}`,
+				content: `<span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${lunar ? `<small>${html(lunar.short)}</small>` : ''}`,
+				title: lunar?.full,
 				className: `week-day-head ${localDateKey(date) === today ? 'today' : ''}`,
 				attributes: { 'data-focus-day': localDateKey(date) },
 			});
@@ -643,8 +644,8 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEv
 	return `<div class="calendar agenda-view"><div class="agenda-list">${days
 		.map((date) => {
 			const key = localDateKey(date);
-			const lunar = lunarDate(date);
-			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'long', month: 'long' })}</span></time>${showLunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${(
+			const lunar = showLunar ? lunarDate(date, locale) : null;
+			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'long', month: 'long' })}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${(
 				groups.get(key) ?? []
 			)
 				.map((event) =>
@@ -878,7 +879,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 	context.innerHTML = workspaceSidebarMarkup({
 		label: zh ? '日历' : 'Calendar',
 		tools,
-		body: `<div id="calendar-picker"></div><div class="calendar-source-list"><p>${zh ? '我的日历' : 'My calendars'}</p>${sourceMarkup}<label>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-toggle', checked: showLunar } })}<span class="calendar-source-icon">${iconMarkup('moon-star')}</span><strong>${zh ? '农历与节气' : 'Lunar dates'}</strong></label><label title="${zh ? `已校验 ${CHINA_HOLIDAY_YEARS.join('、')} 年数据` : `Verified data for ${CHINA_HOLIDAY_YEARS.join(', ')}`} ${zh ? '年' : ''}">${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-holiday-toggle', checked: showChinaHolidays } })}<span class="calendar-source-icon holiday">${iconMarkup('flag')}</span><strong>${zh ? `中国节假日 · ${CHINA_HOLIDAY_YEARS.join('、')}` : `China public holidays · ${CHINA_HOLIDAY_YEARS.join(', ')}`}</strong></label></div><section class="calendar-up-next"><h3>${zh ? '即将开始' : 'Up next'}</h3><div class="recent-events calendar-agenda-tree">${recentMarkup}</div></section>`,
+		body: `<div id="calendar-picker"></div><div class="calendar-source-list"><p>${zh ? '我的日历' : 'My calendars'}</p>${sourceMarkup}<label>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-toggle', checked: showLunar } })}<span class="calendar-source-icon">${iconMarkup('moon-star')}</span><strong>${zh ? '农历与节气' : 'Lunar dates & solar terms'}</strong></label><label title="${zh ? `已校验 ${CHINA_HOLIDAY_YEARS.join('、')} 年数据` : `Verified data for ${CHINA_HOLIDAY_YEARS.join(', ')}`} ${zh ? '年' : ''}">${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-holiday-toggle', checked: showChinaHolidays } })}<span class="calendar-source-icon holiday">${iconMarkup('flag')}</span><strong>${zh ? `中国节假日 · ${CHINA_HOLIDAY_YEARS.join('、')}` : `China public holidays · ${CHINA_HOLIDAY_YEARS.join(', ')}`}</strong></label></div><section class="calendar-up-next"><h3>${zh ? '即将开始' : 'Up next'}</h3><div class="recent-events calendar-agenda-tree">${recentMarkup}</div></section>`,
 		treeClass: 'calendar-sidebar-content',
 		treeAttributes: { 'data-bottom-sheet-scroll': true },
 	});
@@ -974,10 +975,7 @@ function titleForCursor(): string {
 
 function lunarTitleForCursor(): string {
 	if (!showLunar) return '';
-	if (calendarView === 'day') {
-		const full = lunarDate(calendarCursor).full;
-		return locale === 'zh' ? full : `Lunar ${full.replace(/^农历/, '')}`;
-	}
+	if (calendarView === 'day') return lunarDate(calendarCursor, locale).full;
 	let start: Date;
 	let end: Date;
 	if (calendarView === 'month') {
@@ -990,18 +988,7 @@ function lunarTitleForCursor(): string {
 		start = calendarCursor;
 		end = addDays(calendarCursor, 30);
 	}
-	const firstMonth = lunarMonthName(start);
-	const lastMonth = lunarMonthName(end);
-	if (calendarView === 'week' || calendarView === 'agenda') {
-		const first = lunarDate(start).full.replace(/^农历/, '');
-		const lastFull = lunarDate(end).full.replace(/^农历/, '');
-		const last =
-			firstMonth === lastMonth && lastFull.startsWith(lastMonth) ? lastFull.slice(lastMonth.length) : lastFull;
-		const range = `${first} – ${last}`;
-		return locale === 'zh' ? `农历${range}` : `Lunar ${range}`;
-	}
-	const range = firstMonth === lastMonth ? firstMonth : `${firstMonth} – ${lastMonth}`;
-	return locale === 'zh' ? `农历${range}` : `Lunar ${range}`;
+	return lunarRangeLabel(start, end, locale, calendarView === 'month');
 }
 
 function updateCalendarToolbar(): void {
@@ -1011,6 +998,7 @@ function updateCalendarToolbar(): void {
 	if (title) title.textContent = titleForCursor();
 	if (lunar) {
 		lunar.textContent = lunarTitleForCursor();
+		lunar.title = lunar.textContent;
 		lunar.hidden = !lunar.textContent;
 	}
 	if (week) {
