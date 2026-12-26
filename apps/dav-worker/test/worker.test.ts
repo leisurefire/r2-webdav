@@ -1103,6 +1103,44 @@ describe('authentication and file API', () => {
 });
 
 describe('AI history safety', () => {
+	it('keeps response contracts separate from user content and limits selection and calendar context', async () => {
+		const token = await login();
+		const captured: Array<{ role: string; content: string }[]> = [];
+		const upstream = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+			captured.push(JSON.parse(String(init?.body)).messages);
+			return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+		});
+		try {
+			for (const action of ['summarize', 'polish', 'rewrite', 'generate', 'calendar']) {
+				const response = await pagesAi(token, '', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						model: 'test-model',
+						action,
+						text: 'USER_PAYLOAD',
+						context: 'CONTEXT_PAYLOAD',
+						instruction: 'USER_INSTRUCTION',
+					}),
+				});
+				expect(response.status).toBe(200);
+				await response.text();
+				const [system, user] = captured.at(-1)!;
+				expect(system.role).toBe('system');
+				expect(system.content).not.toMatch(/PAYLOAD|USER_INSTRUCTION/);
+				expect(user.role).toBe('user');
+				expect(user.content).toContain('USER_PAYLOAD');
+				if (action === 'calendar') {
+					expect(system.content).toContain('empty operations array');
+					expect(user.content).toContain('Calendar context:\nCONTEXT_PAYLOAD');
+				} else if (action === 'generate') expect(user.content).toContain('Note background:\nCONTEXT_PAYLOAD');
+				else expect(user.content).not.toContain('CONTEXT_PAYLOAD');
+			}
+		} finally {
+			upstream.mockRestore();
+		}
+	});
+
 	it('preserves concurrent whole-column chat updates with compare-and-swap retries', async () => {
 		const token = await login();
 		const created = await pagesNotes(token, '', {

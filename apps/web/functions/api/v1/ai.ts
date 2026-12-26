@@ -6,6 +6,7 @@ import {
 	type ApiErrorCode,
 	type ApiResponse,
 } from '@r2-webdav/shared-types';
+import { aiSystemPrompt, type AiTask } from '../../_shared/aiPrompts';
 import { authenticatedUser, cookieMutationAllowed, withSessionHeaders } from '../../_shared/session';
 
 interface Env {
@@ -720,14 +721,6 @@ export const onRequest = withSessionHeaders<Env>(async ({ request, env, waitUnti
 		const model = input.model.trim();
 		const action = input.action;
 		const text = input.text;
-		const language =
-			action === 'calendar'
-				? 'Use the same language as the user request for titles and the summary. Return JSON only.'
-				: action === 'chat'
-					? 'Use the same language as the user request. Follow the response envelope exactly.'
-					: action === 'rewrite'
-						? 'Use the same language as the user text. Do not wrap the whole answer in code fences.'
-						: 'Use the same language as the user text. Return Markdown only, without code fences or commentary.';
 		const selectionAction = action === 'summarize' || action === 'polish' || action === 'rewrite';
 		let chatHistory = '';
 		let noteId: string | undefined;
@@ -745,55 +738,11 @@ export const onRequest = withSessionHeaders<Env>(async ({ request, env, waitUnti
 			chatHistory = boundedChatHistory(messages);
 		}
 		const chatEdit = action === 'chat' && input.mode === 'edit';
-		const task =
-			action === 'calendar'
-				? [
-						'Plan calendar changes from the user request and the supplied calendar context.',
-						'Return exactly one JSON object and no Markdown fences: {"summary":"short explanation","operations":[...]}.',
-						'Each operation is one of:',
-						'{"action":"create","event":{"title":"...","start":"ISO-8601 with timezone","end":"ISO-8601 with timezone","allDay":false,"location":"","description":""}}',
-						'{"action":"update","uid":"exact UID from context","changes":{"title":"...","start":"ISO-8601 with timezone","end":"ISO-8601 with timezone","allDay":false,"location":"","description":""}}',
-						'{"action":"delete","uid":"exact UID from context"}.',
-						'Use only the fields that need changing. Never invent a UID for update or delete. Never modify more than 20 events.',
-						'If the request is ambiguous or cannot be completed from context, return an empty operations array and explain what is missing in summary.',
-						'Interpret relative dates from the Current time and Time zone in the context. End must always be later than start.',
-					].join(' ')
-				: action === 'chat'
-					? chatEdit
-						? [
-								'Classify the request as either an edit or a question.',
-								'For an edit, begin with exactly [[R2_EDIT]] on its own line. Then return one or more SEARCH/REPLACE blocks in this exact form:',
-								'<<<<<<< SEARCH\nexact text copied verbatim from Editable Markdown\n=======\nreplacement Markdown\n>>>>>>> REPLACE',
-								'Use the smallest unique passage needed for each edit. Every SEARCH must be copied exactly from Editable Markdown, without line numbers. Use multiple non-overlapping blocks for separate passages. Never omit unrelated text by putting a partial document in a replacement.',
-								'For a question or any request that does not modify the note, begin with exactly [[R2_ANSWER]] on its own line, then answer briefly in Markdown.',
-								'Only answers use citations. Every factual claim taken from the note must end with [[cite:START-END]] using the numbered context. Never add citations inside edit patches.',
-								'If the context does not contain the answer or an edit cannot be expressed safely, return an answer and explain that directly.',
-							].join(' ')
-						: [
-								'Begin with exactly [[R2_ANSWER]] on its own line.',
-								'Answer the user question using the supplied note context.',
-								'Do not propose or perform edits to the note.',
-								'Every factual claim taken from the note must end with one or more citations in the exact form [[cite:START-END]], using the provided line numbers.',
-								'Use the smallest line range that supports the claim. Never invent a line number.',
-								'If the context does not contain the answer, say so directly.',
-							].join(' ')
-					: input.action === 'summarize'
-						? 'Summarize ONLY the selected text below. Do not use or invent content outside that selection. Return only the summary body.'
-						: input.action === 'polish'
-							? 'Polish ONLY the selected text below while preserving meaning and Markdown structure. Do not expand to other document content. Return only the polished Markdown.'
-							: input.action === 'rewrite'
-								? [
-										'Edit ONLY the selected text below according to the instruction.',
-										'Do not rewrite or include content outside the selection.',
-										'First line: one short plain-language sentence (no Markdown heading) describing what you changed.',
-										'Then a blank line.',
-										'Then the full rewritten Markdown for the selection only.',
-									].join(' ')
-								: 'Write a useful Markdown note from the request. Start with a single H1 heading (# Title), then a blank line, then the body.';
+		const system = aiSystemPrompt(action as AiTask, chatEdit);
 		const requestPart = selectionAction ? `Selected text:\n${text}` : `Request:\n${text}`;
-		const baseParts = [task, language, input.instruction ? `Instruction: ${input.instruction}` : ''].filter(Boolean);
+		const baseParts = input.instruction ? [`Instruction: ${input.instruction}`] : [];
 		const baseLength = baseParts.reduce((total, part) => total + part.length, 0) + baseParts.length * 2;
-		let remaining = Math.max(0, MAX_PROMPT_CHARS - baseLength - requestPart.length - 2);
+		let remaining = Math.max(0, MAX_PROMPT_CHARS - system.length - baseLength - requestPart.length - 2);
 		const contextParts: string[] = [];
 		const appendContext = (label: string, value: string | undefined, keepTail = false) => {
 			if (!value || remaining <= label.length + 3) return;
@@ -806,7 +755,11 @@ export const onRequest = withSessionHeaders<Env>(async ({ request, env, waitUnti
 			remaining -= part.length + 2;
 		};
 		if (chatEdit) appendContext('Editable Markdown (exact, unnumbered):', input.editableContext as string | undefined);
-		if (!selectionAction) appendContext('Numbered note context:', input.context as string | undefined);
+		if (!selectionAction) {
+			const label =
+				action === 'calendar' ? 'Calendar context:' : action === 'chat' ? 'Numbered note context:' : 'Note background:';
+			appendContext(label, input.context as string | undefined);
+		}
 		appendContext('Earlier conversation:', chatHistory || undefined, true);
 		const prompt = [...baseParts, ...contextParts, requestPart].join('\n\n');
 		const retryAfter = await consumeGenerationQuota(env.NOTES_DB, owner);
@@ -825,15 +778,9 @@ export const onRequest = withSessionHeaders<Env>(async ({ request, env, waitUnti
 			body: JSON.stringify({
 				model,
 				stream: true,
-				temperature: input.action === 'calendar' ? 0.1 : 0.35,
+				temperature: action === 'calendar' || chatEdit ? 0.1 : 0.35,
 				messages: [
-					{
-						role: 'system',
-						content:
-							input.action === 'calendar'
-								? 'You are a careful calendar planning engine. You propose structured operations but never claim they were applied.'
-								: 'You are a careful Markdown editor inside a personal notes app.',
-					},
+					{ role: 'system', content: system },
 					{ role: 'user', content: prompt },
 				],
 			}),

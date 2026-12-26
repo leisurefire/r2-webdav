@@ -12,7 +12,7 @@ vi.stubGlobal('document', {
 	querySelector: () => null,
 	addEventListener: () => undefined,
 });
-const { calendarAiContext, parseCalendarAiPlan } = await import('./calendarAi');
+const { calendarAiContext, calendarAiSnapshot, parseCalendarAiPlan } = await import('./calendarAi');
 
 const event: CalendarEvent = {
 	uid: 'existing-1',
@@ -24,6 +24,42 @@ const event: CalendarEvent = {
 };
 
 describe('parseCalendarAiPlan', () => {
+	it('only accepts actions on UIDs that were actually sent, and prioritizes nearby dates', () => {
+		const old = Array.from({ length: 125 }, (_, index) => ({
+			...event,
+			uid: 'old-' + index,
+			start: '1999-01-01T00:00:00Z',
+		}));
+		const current = { ...event, start: new Date().toISOString() };
+		const snapshot = calendarAiSnapshot([...old, current], {
+			id: 'default',
+			displayName: 'Calendar',
+			color: '#000',
+			ctag: '1',
+		});
+		expect(snapshot.events).toContain(current);
+		expect(snapshot.events.length).toBe(120);
+		const omitted = old.find((item) => !snapshot.events.includes(item))!;
+		expect(() =>
+			parseCalendarAiPlan(
+				JSON.stringify({ operations: [{ action: 'delete', uid: omitted.uid }] }),
+				snapshot.events,
+				'default',
+			),
+		).toThrow(/not in the calendar/);
+	});
+
+	it('rejects unzoned dates and unsupported or empty changes', () => {
+		for (const changes of [{ start: '2026-08-10T07:30' }, { recurrence: 'yearly' }, {}]) {
+			expect(() =>
+				parseCalendarAiPlan(
+					JSON.stringify({ operations: [{ action: 'update', uid: event.uid, changes }] }),
+					[event],
+					'default',
+				),
+			).toThrow();
+		}
+	});
 	it('limits context and mutations to the target calendar even when cached UIDs overlap', () => {
 		const foreign = { ...event, calendarId: 'work', title: 'Private work event', uid: 'work-only' };
 		const context = calendarAiContext([event, foreign], {

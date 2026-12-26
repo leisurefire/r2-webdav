@@ -37,7 +37,11 @@ function jsonObjectFromAnswer(answer: string): Record<string, unknown> {
 }
 
 function normalizedDate(value: unknown, field: string): string {
-	if (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))
+	if (
+		typeof value !== 'string' ||
+		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ||
+		!Number.isFinite(Date.parse(value))
+	)
 		throw new Error(`${field} must be a valid date.`);
 	return new Date(value).toISOString();
 }
@@ -56,6 +60,7 @@ function optionalEventText(value: unknown, field: 'location' | 'description', ma
 
 function createEvent(value: unknown, calendarId: string): CalendarEvent {
 	if (!isRecord(value)) throw new Error('A create operation requires an event.');
+	if ('allDay' in value && typeof value.allDay !== 'boolean') throw new Error('allDay must be true or false.');
 	const title = typeof value.title === 'string' ? value.title.trim() : '';
 	if (!title || title.length > 200) throw new Error('Every new event needs a valid title.');
 	const event: CalendarEvent = {
@@ -76,6 +81,8 @@ function createEvent(value: unknown, calendarId: string): CalendarEvent {
 
 function updateEvent(value: unknown, existing: CalendarEvent): CalendarEvent {
 	if (!isRecord(value)) throw new Error('An update operation requires changes.');
+	if (!Object.keys(value).length || Object.keys(value).some((key) => !mutableFields.some((field) => field === key)))
+		throw new Error('Unsupported or empty event changes.');
 	const seriesStart = existing.seriesStart ?? existing.start;
 	const occurrenceDuration = Math.max(1, Date.parse(existing.end) - Date.parse(existing.start));
 	const event: CalendarEvent = {
@@ -142,20 +149,25 @@ export function parseCalendarAiPlan(
 	};
 }
 
-export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSummary): string {
+export function calendarAiSnapshot(events: CalendarEvent[], calendar: CalendarSummary) {
+	const included = new Set<string>();
+	const now = Date.now();
 	const header = [
-		`Current time: ${new Date().toISOString()}`,
+		`Current time: ${new Date(now).toISOString()}`,
 		`Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
 		`Calendar: ${calendar.displayName.slice(0, 512)} (${calendar.id.slice(0, 512)})`,
+		'Coverage: cached events only, up to 120 nearest to current time. Missing events do not imply availability.',
 		'Existing events JSON:',
 	].join('\n');
 	let rows = '[';
 	for (const event of events
-		.filter((event) => event.calendarId === calendar.id)
-		.sort((left, right) => left.start.localeCompare(right.start))
+		.filter((event) => event.calendarId === calendar.id && event.uid.length <= 512)
+		.sort((left, right) => Math.abs(Date.parse(left.start) - now) - Math.abs(Date.parse(right.start) - now))
 		.slice(0, 120)) {
 		const encoded = JSON.stringify({
-			uid: event.uid.slice(0, 512),
+			uid: event.uid,
+			recurrence: event.recurrence,
+			seriesStart: event.seriesStart,
 			title: event.title.slice(0, 1_000),
 			start: event.start.slice(0, 64),
 			end: event.end.slice(0, 64),
@@ -167,8 +179,30 @@ export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSum
 		const separator = rows.length === 1 ? '' : ',';
 		if (header.length + 1 + rows.length + separator.length + encoded.length + 1 > MAX_AI_CONTEXT_CHARACTERS) break;
 		rows += separator + encoded;
+		included.add(event.uid);
 	}
-	return `${header}\n${rows}]`;
+	// Preserve every resource sharing a UID so validation still rejects ambiguous targets.
+	return {
+		context: `${header}\n${rows}]`,
+		events: events.filter((event) => event.calendarId === calendar.id && included.has(event.uid)),
+	};
+}
+
+export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSummary): string {
+	return calendarAiSnapshot(events, calendar).context;
+}
+
+function eventDetails(event: CalendarEvent): string {
+	const zh = locale === 'zh';
+	const format = new Intl.DateTimeFormat(zh ? 'zh-CN' : 'en', {
+		dateStyle: 'medium',
+		timeStyle: event.allDay ? undefined : 'short',
+	});
+	const end = new Date(Date.parse(event.end) - (event.allDay ? 1 : 0));
+	const span = format.formatRange(new Date(event.start), end);
+	return [event.allDay ? (zh ? '全天' : 'All day') : '', span, event.location, event.description]
+		.filter(Boolean)
+		.join(' · ');
 }
 
 function operationMarkup(operation: CalendarAiOperation): string {
@@ -185,13 +219,15 @@ function operationMarkup(operation: CalendarAiOperation): string {
 					? '删除'
 					: 'Delete';
 	const event = operation.event;
-	const date = new Date(event.start).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en', {
-		month: 'short',
-		day: 'numeric',
-		hour: event.allDay ? undefined : '2-digit',
-		minute: event.allDay ? undefined : '2-digit',
-	});
-	return `<article class="calendar-ai-operation calendar-ai-operation--${operation.action}"><span class="calendar-ai-op-icon"><i data-lucide="${operation.action === 'create' ? 'plus' : operation.action === 'update' ? 'pencil' : 'trash-2'}"></i></span><div><span class="calendar-ai-op-kind">${copy}</span><strong>${html(event.title)}</strong><small>${html(date)}${event.location ? ` · ${html(event.location)}` : ''}</small></div></article>`;
+	const before =
+		operation.action === 'update'
+			? `<small>${locale === 'zh' ? '原日程' : 'Before'} · ${html(operation.before.title)} · ${html(eventDetails(operation.before))}</small>`
+			: '';
+	const series =
+		operation.action !== 'create' && (event.seriesStart || event.recurrence === 'yearly')
+			? `<small class="calendar-series-warning">${locale === 'zh' ? '将影响整个重复系列' : 'Affects the entire series'}</small>`
+			: '';
+	return `<article class="calendar-ai-operation calendar-ai-operation--${operation.action}"><span class="calendar-ai-op-icon"><i data-lucide="${operation.action === 'create' ? 'plus' : operation.action === 'update' ? 'pencil' : 'trash-2'}"></i></span><div><span class="calendar-ai-op-kind">${copy}</span><strong>${html(event.title)}</strong>${before}<small>${operation.action === 'update' ? (locale === 'zh' ? '修改后 · ' : 'After · ') : ''}${html(eventDetails(event))}</small>${series}</div></article>`;
 }
 
 async function applyPlan(
@@ -268,15 +304,26 @@ export async function openCalendarAi(
 	};
 	activeCalendarAiClose = close;
 	sheet = mountBottomSheet(panel, close);
-	refreshIcons();
+	refreshIcons(panel);
 	const prompt = panel.querySelector<HTMLTextAreaElement>('#calendar-ai-prompt')!;
 	const result = panel.querySelector<HTMLElement>('#calendar-ai-result')!;
 	const generate = panel.querySelector<HTMLButtonElement>('[data-ai-generate]')!;
 	const apply = panel.querySelector<HTMLButtonElement>('[data-ai-apply]')!;
 	let plan: CalendarAiPlan | null = null;
+	const resetPreview = () => {
+		if (!plan && !controller) return;
+		controller?.abort();
+		controller = null;
+		plan = null;
+		apply.disabled = true;
+		generate.disabled = false;
+		result.textContent = zh ? '要求已更改，请重新生成预览。' : 'Request changed. Generate a new preview.';
+	};
+	prompt.addEventListener('input', resetPreview);
 	panel.querySelector('[data-ai-close]')?.addEventListener('click', () => sheet?.requestClose());
 	panel.querySelectorAll<HTMLButtonElement>('[data-ai-suggestion]').forEach((button) =>
 		button.addEventListener('click', () => {
+			resetPreview();
 			prompt.value = button.dataset.aiSuggestion ?? '';
 			prompt.focus();
 		}),
@@ -295,27 +342,32 @@ export async function openCalendarAi(
 		controller = requestController;
 		try {
 			let answer = '';
+			const snapshot = calendarAiSnapshot(events, calendar);
+			apply.textContent = zh ? '确认并应用' : 'Confirm and apply';
 			await api.ai(
 				{
 					model: aiModelForAction('calendar'),
 					action: 'calendar',
 					text: request,
-					context: calendarAiContext(events, calendar),
+					context: snapshot.context,
 				},
 				(token) => (answer += token),
 				requestController.signal,
 			);
-			plan = parseCalendarAiPlan(answer, events, calendar.id);
-			result.innerHTML = `<div class="calendar-ai-summary"><i data-lucide="sparkles"></i><p>${html(plan.summary || (zh ? '日程修改计划已生成。' : 'Your calendar plan is ready.'))}</p></div>${plan.operations.length ? `<div class="calendar-ai-operations">${plan.operations.map(operationMarkup).join('')}</div>` : `<div class="calendar-ai-empty"><i data-lucide="message-circle-question"></i><p>${zh ? '没有可安全执行的修改，请补充更明确的时间或日程名称。' : 'There are no safe changes to apply. Add a clearer time or event name.'}</p></div>`}`;
+			if (controller !== requestController || closed) return;
+			plan = parseCalendarAiPlan(answer, snapshot.events, calendar.id);
+			result.innerHTML = `<div class="calendar-ai-summary"><i data-lucide="sparkles"></i><p>${html(plan.summary || (zh ? '日程修改计划已生成。' : 'Your calendar plan is ready.'))}</p></div>${plan.operations.length ? `<div class="calendar-ai-operations">${plan.operations.map(operationMarkup).join('')}</div>` : plan.summary ? '' : `<div class="calendar-ai-empty"><i data-lucide="message-circle-question"></i><p>${zh ? '没有可安全执行的修改，请补充更明确的时间或日程名称。' : 'There are no safe changes to apply. Add a clearer time or event name.'}</p></div>`}`;
 			apply.disabled = plan.operations.length === 0;
-			refreshIcons();
+			refreshIcons(panel);
 		} catch (error) {
 			if (requestController.signal.aborted) return;
 			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${zh ? '无法生成可靠的修改' : 'Could not create a reliable plan'}</strong><p>${html(errorMessage(error))}</p></div></div>`;
-			refreshIcons();
+			refreshIcons(panel);
 		} finally {
-			if (controller === requestController) controller = null;
-			generate.disabled = false;
+			if (controller === requestController) {
+				controller = null;
+				generate.disabled = false;
+			}
 		}
 	});
 	apply.addEventListener('click', async () => {
@@ -324,7 +376,9 @@ export async function openCalendarAi(
 		generate.disabled = true;
 		apply.textContent = zh ? '正在应用…' : 'Applying…';
 		try {
-			const outcome = await applyPlan(calendar, plan);
+			const confirmed = plan;
+			plan = null;
+			const outcome = await applyPlan(calendar, confirmed);
 			await onApplied();
 			if (outcome.failed > 0) {
 				toast(

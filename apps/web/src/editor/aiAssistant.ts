@@ -63,22 +63,22 @@ const FORMAT_BUTTONS: Array<{ id: string; marker: string; icon: string; zh: stri
 	{ id: 'formula', marker: '$', icon: 'sigma', zh: '公式', en: 'Formula' },
 ];
 
-const SUMMARIZE_INSTRUCTION_ZH = '请用简洁的 Markdown 总结选中内容，保留关键信息；可用要点列表。只返回总结正文。';
+const SUMMARIZE_INSTRUCTION_ZH = '概括所选内容的结论、关键依据和尚未确定的事项。只写原文能支持的内容，标注出处。';
 const SUMMARIZE_INSTRUCTION_EN =
-	'Summarize the selection concisely in Markdown. Keep key facts; use a short bullet list when helpful. Return only the summary body.';
+	'Summarize conclusions, supporting evidence and open questions from the selection. Cite the relevant lines.';
 
 const POLISH_INSTRUCTIONS = {
 	formal: {
-		zh: '请将选中文本润色为更正式、书面的表达，保持原意与 Markdown 结构。只返回润色后的正文。',
-		en: 'Polish into a more formal, professional tone while preserving meaning and Markdown structure. Return only the polished body.',
+		zh: '请将选中文本润色为更正式、书面的表达，保持原意与 Markdown 结构。仅修改需要调整的句子，保留专有名词、数字和链接。',
+		en: 'Polish into a more formal, professional tone while preserving meaning and Markdown structure. Edit only where needed. Keep names, figures and links intact.',
 	},
 	concise: {
-		zh: '请将选中文本润色得更简洁精炼，去掉冗余，保持原意与 Markdown 结构。只返回润色后的正文。',
-		en: 'Polish to be more concise and remove redundancy while preserving meaning and Markdown structure. Return only the polished body.',
+		zh: '请将选中文本润色得更简洁精炼，去掉冗余，保持原意与 Markdown 结构。仅修改需要调整的句子，保留专有名词、数字和链接。',
+		en: 'Polish to be more concise and remove redundancy while preserving meaning and Markdown structure. Edit only where needed. Keep names, figures and links intact.',
 	},
 	witty: {
-		zh: '请将选中文本润色得更轻松风趣，增强可读性，保持原意与 Markdown 结构。只返回润色后的正文。',
-		en: 'Polish with a lighter, witty tone while preserving meaning and Markdown structure. Return only the polished body.',
+		zh: '请将选中文本润色得更轻松风趣，增强可读性，保持原意与 Markdown 结构。仅修改需要调整的句子，保留专有名词、数字和链接。',
+		en: 'Polish with a lighter, witty tone while preserving meaning and Markdown structure. Edit only where needed. Keep names, figures and links intact.',
 	},
 } as const;
 
@@ -498,7 +498,7 @@ export function bindMarkdownAiAssistant(
 		autosize();
 		input.addEventListener('keydown', (event) => {
 			event.stopPropagation();
-			if (event.key === 'Enter' && !event.shiftKey) {
+			if (event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
 				event.preventDefault();
 				void generate();
 			}

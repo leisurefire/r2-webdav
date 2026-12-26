@@ -252,18 +252,21 @@ export function bindNoteContextChat(
 		const contextLabel = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
 		const contextKey = `${selection.from}:${selection.to}:${documentLength}:${contextText.slice(0, 80)}`;
 		chatRange = hasSelection ? { from: selection.from, to: selection.to } : { from: 0, to: documentLength };
-		const quickAction = (prompt: string, mode: 'ask' | 'edit', label: string) =>
+		const quickAction = (prompt: string, mode: 'ask' | 'edit', label: string, icon: string) =>
 			controlButtonMarkup({
-				content: `${iconMarkup('sparkles')}<span>${label}</span>`,
+				content: `${iconMarkup(icon)}<span>${html(label)}</span>`,
 				attributes: { 'data-chat-quick': prompt, 'data-chat-quick-mode': mode },
 			});
 		const welcomeHtml = () => `<section class="note-ai-chat-welcome">
 			<span class="note-ai-welcome-mark"><i data-lucide="sparkles"></i></span>
-			<h2>${t('听候差遣', 'At your service')}</h2>
+			<h2>${hasSelection ? t('处理选中内容', 'Work with the selection') : t('处理当前便签', 'Work with this note')}</h2>
 			<div class="note-ai-quick-actions">
-				${quickAction(t('请总结当前便签，提炼核心内容、关键信息和待办事项。', 'Summarize this note, extracting its main ideas, key information, and action items.'), 'ask', t('总结便签', 'Summarize note'))}
-				${quickAction(t('请沿着当前便签的行文脉络继续创作，保持现有语气、结构与 Markdown 格式。', 'Continue writing from the current note while preserving its tone, structure, and Markdown formatting.'), 'edit', t('继续创作', 'Continue writing'))}
-				${quickAction(t('请分析当前文本的语法、用词和句式，修正发现的问题；不要改动没有问题的内容，并保持 Markdown 结构。', 'Analyze the text for grammar, wording, and sentence structure. Correct only the issues you find and preserve the Markdown structure.'), 'edit', t('语法分析', 'Grammar analysis'))}
+				${quickAction(t('用一句话概括主旨，再列出关键依据和未决问题，标明出处。', 'State the main point in one sentence, then list evidence and open questions with sources.'), 'ask', t('总结要点', 'Summarize'), 'list-collapse')}
+				${quickAction(t('提取尚未完成的待办，按任务、负责人、截止时间列出。缺失字段写“未注明”，没有待办时直接说明。', 'List outstanding tasks, owners and deadlines. Mark missing values as unspecified. Say if there are no tasks.'), 'ask', t('提取待办', 'Extract tasks'), 'list-checks')}
+				${quickAction(t('核对日期、数字、术语和前后结论，列出有依据的矛盾及各自出处。没有发现时直接说明。', 'Check dates, figures, terminology and conclusions for contradictions. Cite both passages or say none were found.'), 'ask', t('检查前后矛盾', 'Check consistency'), 'book-open')}
+				${quickAction(t('按现有内容整理 Markdown 标题和层级，保留全部事实、链接和代码，避免改写原句。', 'Organize the existing content under Markdown headings. Retain all facts, links, code and original wording.'), 'edit', t('整理结构', 'Organize sections'), 'list-tree')}
+				${quickAction(t('只修正错别字、语法和标点，保留作者的语气与 Markdown 格式。', 'Correct spelling, grammar and punctuation only. Preserve voice and Markdown formatting.'), 'edit', t('校对文字', 'Proofread'), 'spell-check')}
+				${quickAction(t('接着末尾写一段，沿用当前语气与格式，避免重复或虚构具体数据。', 'Append one paragraph in the same voice and format without repeating text or inventing figures.'), 'edit', t('继续创作', 'Continue writing'), 'pencil-line')}
 			</div>
 		</section>`;
 		let sessions: NoteChatSession[] = [];
@@ -677,9 +680,20 @@ export function bindNoteContextChat(
 			bar.querySelector('[data-review-below]')?.addEventListener('click', insertChatBelow);
 			bar.querySelector('[data-review-accept]')?.addEventListener('click', acceptChatReview);
 		};
-		/** Re-read the submitted range in edit mode so each turn builds on the current document. */
-		const refreshEditContext = (): boolean => {
+		/** Re-read the submitted range for questions and edits so each turn builds on the current document. */
+		const refreshContext = (editing: boolean): boolean => {
 			if (!reviewIsCurrent()) return false;
+			if (review && !editing) {
+				options.onError(
+					new Error(
+						t(
+							'请先确认或撤销当前修改，再询问正文。',
+							'Accept or revert the pending changes before asking about the note.',
+						),
+					),
+				);
+				return false;
+			}
 			if (review) acceptChatReview();
 			if (hasSelection && view.state.doc !== contextDocument) {
 				options.onError(
@@ -706,7 +720,10 @@ export function bindNoteContextChat(
 			contextText = built.editableContext;
 			numberedContext = built.numberedContext;
 			contextTruncated = built.truncated;
-			if (contextTruncated) {
+			const chip = openedPanel.querySelector('.note-ai-context-chip span');
+			if (chip)
+				chip.textContent = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
+			if (editing && contextTruncated) {
 				options.onError(
 					new Error(
 						t(
@@ -716,13 +733,13 @@ export function bindNoteContextChat(
 					),
 				);
 			}
-			return !contextTruncated;
+			return !editing || !contextTruncated;
 		};
 		const submit = async () => {
 			const question = input.value.trim();
 			if (!question || controller || historyLoading || !isOpen()) return;
 			const requestMode = chatMode;
-			if (requestMode === 'edit' && !refreshEditContext()) return;
+			if (!refreshContext(requestMode === 'edit')) return;
 			input.value = '';
 			input.style.height = '';
 			// Drop the empty-state prompts as soon as a real turn starts.
@@ -938,7 +955,7 @@ export function bindNoteContextChat(
 			}
 		});
 		input.addEventListener('keydown', (event) => {
-			if (event.key === 'Enter' && !event.shiftKey) {
+			if (event.key === 'Enter' && !event.isComposing && !event.shiftKey) {
 				event.preventDefault();
 				void submit();
 			}
