@@ -52,8 +52,15 @@ export function actionCardMarkup(options: ActionCardOptions): string {
 	});
 }
 
+/** Negative offsets give the indicator a full trail even on its first frame. */
+export const spinnerMarkup = `<svg class="activity-indicator" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">${Array.from(
+	{ length: 8 },
+	(_, i) =>
+		`<rect x="10.6" y="0.5" width="2.8" height="6.5" rx="1.4" transform="rotate(${i * 45} 12 12)" style="--phase:${i / 8 - 1}"/>`,
+).join('')}</svg>`;
+
 export function loadingStateMarkup(label: string, compact = false): string {
-	return `<div class="${classNames('true-loading', compact && 'compact')}" role="status" aria-label="${html(label)}"><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="true-loading-line"></span><span class="visually-hidden">${html(label)}</span></div>`;
+	return `<div class="${classNames('true-loading', compact && 'compact')}" role="status" aria-label="${html(label)}">${spinnerMarkup}<span class="visually-hidden">${html(label)}</span></div>`;
 }
 
 export interface IconButtonOptions {

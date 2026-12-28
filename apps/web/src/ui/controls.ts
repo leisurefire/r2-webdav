@@ -1,4 +1,4 @@
-import { createElement, LoaderCircle } from 'lucide';
+import { spinnerMarkup } from './markup';
 
 interface BusyControlState {
 	depth: number;
@@ -44,11 +44,10 @@ export function setControlsBusy(controls: Iterable<HTMLButtonElement>, busy: boo
 			if (current) current.depth += 1;
 			else {
 				const icon = control.querySelector('svg, i[data-lucide]');
-				const spinner = createElement(LoaderCircle);
+				const template = document.createElement('template');
+				template.innerHTML = spinnerMarkup;
+				const spinner = template.content.querySelector('svg')!;
 				spinner.classList.add('control-spinner');
-				spinner.setAttribute('width', '16');
-				spinner.setAttribute('height', '16');
-				spinner.setAttribute('aria-hidden', 'true');
 				busyControlStates.set(control, { depth: 1, disabled: control.disabled, icon, spinner });
 				// Keep the original node and its position so labels and listeners survive.
 				if (icon) icon.replaceWith(spinner);

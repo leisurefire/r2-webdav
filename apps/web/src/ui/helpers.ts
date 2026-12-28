@@ -7,6 +7,7 @@ import {
 	markupAttributes,
 	optionMarkup,
 	selectMarkup,
+	spinnerMarkup,
 } from './markup';
 import { buildNoteFolderTree, flattenNoteFolderTree, noteFolderPath } from '../notes/folderTree';
 import { locale } from '../i18n';
@@ -141,8 +142,7 @@ export function workspaceSidebarMarkup(options: WorkspaceSidebarOptions): string
 }
 
 export function treeLeadingMarkup(icon: string, expanded: boolean, loading = false): string {
-	if (loading)
-		return '<span class="note-tree-leading" aria-hidden="true"><i class="note-tree-loader" data-lucide="loader-circle"></i></span>';
+	if (loading) return `<span class="note-tree-leading" aria-hidden="true">${spinnerMarkup}</span>`;
 	return `<span class="note-tree-leading" aria-hidden="true"><i class="tree-folder-icon" data-lucide="${html(icon)}"></i><i class="tree-caret-icon" data-lucide="${expanded ? 'chevron-down' : 'chevron-right'}"></i></span>`;
 }
 

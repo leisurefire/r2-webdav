@@ -274,10 +274,6 @@
 	grid-area: 1 / 1;
 }
 
-.note-tree-leading .note-tree-loader {
-	animation: control-spin var(--motion-spinner) infinite;
-}
-
 /* Keep the hierarchy stable while a folder changes between open and closed. */
 .note-folder-card > .collection-tree-row .tree-folder-icon {
 	display: none;

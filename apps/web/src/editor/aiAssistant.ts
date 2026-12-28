@@ -18,7 +18,15 @@ import { normalizeAiMarkdown, splitAiTitle, splitRewriteSummary } from './aiPars
 import { paintAiIcons as paintIcons } from './aiUi';
 import { onDisconnect } from '../ui/lifecycle';
 import { createButtonElement } from '../ui/elements';
-import { buttonMarkup, controlButtonMarkup, html, iconButtonMarkup, iconMarkup, textareaMarkup } from '../ui/markup';
+import {
+	buttonMarkup,
+	controlButtonMarkup,
+	html,
+	iconButtonMarkup,
+	iconMarkup,
+	spinnerMarkup,
+	textareaMarkup,
+} from '../ui/markup';
 import { COMPACT_MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { createStreamRenderBatch } from './streamRenderBatch';
 import { boundedDocumentContext } from './aiContext';
@@ -391,8 +399,7 @@ export function bindMarkdownAiAssistant(
 			result = '';
 			streamText = '';
 			setStage('busy');
-			resultNode.innerHTML = `<div class="ai-thinking"><i data-lucide="sparkles"></i><span>${t('正在生成…', 'Writing…')}</span></div>`;
-			paintIcons(resultNode);
+			resultNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${t('正在生成…', 'Writing…')}</span></div>`;
 			// Rewrite: keep a stable loading state (no token streaming in the panel).
 			const streamIntoPanel = action !== 'rewrite';
 			const streamRender = streamIntoPanel

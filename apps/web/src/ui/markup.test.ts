@@ -12,6 +12,7 @@ import {
 	html,
 	iconButtonMarkup,
 	inputMarkup,
+	loadingStateMarkup,
 	markupAttributes,
 	menuItemMarkup,
 	navigationButtonMarkup,
@@ -23,6 +24,14 @@ import {
 } from './markup';
 
 describe('shared UI markup', () => {
+	it.each([false, true])('keeps an accessible status for the activity indicator (compact: %s)', (compact) => {
+		const markup = loadingStateMarkup('Files & notes', compact);
+		expect(markup).toContain('role="status" aria-label="Files &amp; notes"');
+		expect(markup).toContain('class="activity-indicator"');
+		expect(markup).toContain('aria-hidden="true"');
+		expect(markup.includes('true-loading compact')).toBe(compact);
+	});
+
 	it('preserves an attribute label unless an explicit control label replaces it', () => {
 		expect(controlButtonMarkup({ content: '', attributes: { 'aria-label': 'Untitled note' } })).toContain(
 			'aria-label="Untitled note"',

@@ -4,18 +4,6 @@
 	--ai-panel-bg: var(--elevated-bg);
 }
 
-@keyframes ai-thinking-pulse {
-	0%,
-	100% {
-		opacity: 0.55;
-		transform: scale(0.96);
-	}
-	50% {
-		opacity: 1;
-		transform: scale(1.04);
-	}
-}
-
 .ai-shimmer-border {
 	position: relative;
 	border: 1px solid var(--line);
@@ -149,13 +137,6 @@
 	color: var(--muted);
 	font-size: 13px;
 	padding: 8px 0;
-}
-
-.ai-thinking svg {
-	width: 15px;
-	height: 15px;
-	color: var(--accent);
-	animation: ai-thinking-pulse var(--motion-pulse) infinite;
 }
 
 .ai-error {
@@ -599,12 +580,6 @@
 	.note-ai-chat-panel.bottom-sheet.is-keyboard-open .note-ai-chat-welcome h2 {
 		margin-bottom: 8px;
 		font-size: 16px;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.ai-thinking svg {
-		animation: none;
 	}
 }
 

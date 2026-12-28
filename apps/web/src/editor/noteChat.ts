@@ -25,6 +25,7 @@ import {
 	iconMarkup,
 	optionMarkup,
 	selectMarkup,
+	spinnerMarkup,
 	textareaMarkup,
 } from '../ui/markup';
 import {
@@ -752,9 +753,8 @@ export function bindNoteContextChat(
 			userNode.textContent = question;
 			const answerNode = document.createElement('div');
 			answerNode.className = 'note-ai-chat-message assistant';
-			answerNode.innerHTML = `<div class="ai-thinking"><i data-lucide="sparkles"></i><span>${requestMode === 'edit' ? t('正在修改…', 'Editing…') : t('正在查找原文…', 'Reading the note…')}</span></div>`;
+			answerNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${requestMode === 'edit' ? t('正在修改…', 'Editing…') : t('正在查找原文…', 'Reading the note…')}</span></div>`;
 			messagesNode.append(userNode, answerNode);
-			paintIcons(answerNode);
 			messagesNode.scrollTop = messagesNode.scrollHeight;
 			const requestController = new AbortController();
 			const requestSession = session;

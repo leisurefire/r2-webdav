@@ -4,7 +4,7 @@ import { aiModelForAction, api, MAX_AI_CONTEXT_CHARACTERS } from '../api/client'
 import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
-import { buttonMarkup, controlButtonMarkup, iconButtonMarkup, textareaMarkup } from '../ui/markup';
+import { buttonMarkup, controlButtonMarkup, iconButtonMarkup, spinnerMarkup, textareaMarkup } from '../ui/markup';
 
 export type CalendarAiOperation =
 	| { action: 'create'; event: CalendarEvent }
@@ -337,7 +337,7 @@ export async function openCalendarAi(
 		generate.disabled = true;
 		apply.disabled = true;
 		plan = null;
-		result.innerHTML = `<div class="calendar-ai-loading"><span></span><p>${zh ? '正在理解日程与时间范围…' : 'Reading your schedule and time range…'}</p></div>`;
+		result.innerHTML = `<div class="calendar-ai-loading" role="status">${spinnerMarkup}<p>${zh ? '正在理解日程与时间范围…' : 'Reading your schedule and time range…'}</p></div>`;
 		const requestController = new AbortController();
 		controller = requestController;
 		try {

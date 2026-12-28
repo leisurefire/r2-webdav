@@ -344,15 +344,62 @@ body {
 	stroke-width: var(--icon-stroke);
 }
 
-.control-spinner {
-	flex-shrink: 0;
-	animation: control-spin var(--motion-spinner) infinite;
+.activity-indicator {
+	display: block;
+	flex: none;
 }
 
-@keyframes control-spin {
-	to {
-		transform: rotate(360deg);
+.activity-indicator rect {
+	opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.activity-indicator rect {
+		animation: activity-fade var(--motion-spinner) linear infinite;
+		animation-delay: calc(var(--phase) * var(--motion-spinner));
 	}
+}
+
+@keyframes activity-fade {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	42% {
+		opacity: 0.38;
+	}
+	75%,
+	87.5% {
+		opacity: 0.18;
+	}
+}
+
+.true-loading {
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	width: 72px;
+	height: 72px;
+}
+
+.content > .true-loading:only-child {
+	width: 100%;
+	height: 100%;
+}
+
+.true-loading .activity-indicator {
+	width: 32px;
+	height: 32px;
+}
+
+.true-loading.compact {
+	width: 32px;
+	height: 28px;
+}
+
+.true-loading.compact .activity-indicator {
+	width: 18px;
+	height: 18px;
 }
 
 /* Fields and enhanced selects */
@@ -1151,12 +1198,10 @@ dialog::backdrop {
 		--motion-base: 0.01ms linear;
 		--motion-slow: 0.01ms linear;
 		--motion-emphasis: 0.01ms linear;
-		--motion-spinner: 0.01ms linear;
 		--motion-pulse: 0.01ms linear;
 	}
 
 	.ui-modal[open],
-	.control-spinner,
 	.action-menu.open .action-menu-popover,
 	.account-popover:not([hidden]),
 	.toast {

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { ChevronRight, createElement, LoaderCircle } from 'lucide';
+import { ChevronRight, createElement } from 'lucide';
 import { expect, it } from 'vitest';
 import { setControlsBusy, withControlsBusy } from './controls';
 
@@ -12,7 +12,8 @@ it('replaces the rendered action icon with a loader and restores the same nodes 
 	control.append(label, icon);
 	setControlsBusy([control], true);
 	const spinner = control.querySelector('svg')!;
-	expect(spinner.innerHTML).toBe(createElement(LoaderCircle).innerHTML);
+	expect(spinner.getAttribute('fill')).toBe('currentColor');
+	expect(spinner.querySelectorAll('rect')).toHaveLength(8);
 	expect(spinner.classList.contains('control-spinner')).toBe(true);
 	expect(spinner.getAttribute('aria-hidden')).toBe('true');
 	expect(control.firstChild).toBe(label);

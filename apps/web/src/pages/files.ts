@@ -42,6 +42,7 @@ import {
 	treeLeadingMarkup,
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
+import { spinnerMarkup } from '../ui/markup';
 import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
@@ -244,9 +245,8 @@ export function openFileDirectory(path: string, expand = true): void {
 		const leading = row.querySelector<HTMLElement>('.note-tree-leading');
 		const original = leading?.innerHTML ?? '';
 		if (leading) {
-			leading.innerHTML = '<i class="note-tree-loader" data-lucide="loader-circle"></i>';
+			leading.innerHTML = spinnerMarkup;
 			row.classList.add('loading');
-			refreshIcons();
 		}
 		directoryLoadCleanup = () => {
 			fileTreeLoadingPaths.delete(path);
