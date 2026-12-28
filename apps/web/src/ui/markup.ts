@@ -31,8 +31,8 @@ export function markupAttributes(attributes: Record<string, MarkupAttributeValue
 }
 
 /** Shared identity for the application shell and entry surfaces. */
-export function brandMarkup(options: { className?: string; logoClassName?: string } = {}): string {
-	return `<span class="${html(classNames('ui-brand', options.className))}"><img class="${html(classNames('brand-logo', options.logoClassName))}" src="/favicon.png" alt="" width="24" height="24"><span class="brand-full">TrueSpace</span></span>`;
+export function brandMarkup(options: { className?: string; compact?: boolean } = {}): string {
+	return `<span class="${html(classNames('ui-brand', options.className))}"><img class="${html(classNames('brand-logo', options.compact && 'shell-brand-logo'))}" src="${options.compact ? '/truespace-mark.svg' : '/truespace.svg'}" alt="" width="24" height="24"><span class="brand-full">TrueSpace</span></span>`;
 }
 
 export interface ActionCardOptions {

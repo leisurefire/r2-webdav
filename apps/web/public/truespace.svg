@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>TrueSpace</title>
+  <defs>
+    <clipPath id="outline"><path d="M100 0.58 C130.27 0.58 159.98 16.53 184.2 35 C219.11 61.62 245.75 104.13 245.75 148 C245.75 161.34 242.82 172.85 234.4 186 C224.97 200.74 218.04 208.44 205.3 218 C186.39 232.18 179.96 233.77 158 240.8 C142.3 245.82 107.58 250.76 91 250.76 C74.91 250.76 45.52 247.32 28.7 230.5 C14.24 216.04 13.1 197.72 13.1 183 C13.1 160.58 15.8 142.72 19.8 120.5 C25.48 88.94 25.75 86.01 36.6 55 C41.03 42.36 48 26.34 56.6 17 C66.77 5.96 85.23 0.58 100 0.58Z"/></clipPath>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="13" y1="114" x2="236" y2="173">
+      <stop offset="0" stop-color="#565659"/>
+      <stop offset="0.32" stop-color="#404043"/>
+      <stop offset="0.87" stop-color="#3e3e41"/>
+      <stop offset="1" stop-color="#48484b"/>
+    </linearGradient>
+    <radialGradient id="crown" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(185 28) rotate(15) scale(151 158)">
+      <stop offset="0" stop-color="#545457"/>
+      <stop offset="0.4" stop-color="#666668"/>
+      <stop offset="0.67" stop-color="#8d8b8e"/>
+      <stop offset="0.82" stop-color="#b8b6b8"/>
+      <stop offset="1" stop-color="#c5c3c4"/>
+    </radialGradient>
+    <linearGradient id="sheen" gradientUnits="userSpaceOnUse" x1="205" y1="60" x2="205" y2="166">
+      <stop offset="0" stop-color="#5b5b5f" stop-opacity="0"/>
+      <stop offset="0.73" stop-color="#5f6064" stop-opacity="0.83"/>
+      <stop offset="1" stop-color="#47474a" stop-opacity="1"/>
+    </linearGradient>
+    <radialGradient id="side" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(98 47) rotate(-3) scale(125 198)">
+      <stop offset="0" stop-color="#2d2d2f"/>
+      <stop offset="0.25" stop-color="#3d3d3f"/>
+      <stop offset="0.5" stop-color="#4a4a4c"/>
+      <stop offset="0.77" stop-color="#4c4c4e"/>
+      <stop offset="0.89" stop-color="#4b4b4e"/>
+      <stop offset="1" stop-color="#323336"/>
+    </radialGradient>
+    <radialGradient id="sideLight" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(88 181) rotate(12) scale(93 89)">
+      <stop offset="0" stop-color="#b6b5b8"/>
+      <stop offset="0.3" stop-color="#a6a3a6" stop-opacity="0.92"/>
+      <stop offset="0.65" stop-color="#908e91" stop-opacity="0.42"/>
+      <stop offset="0.84" stop-color="#a1a0a2" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#95959a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sweep" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(206 123) rotate(34) scale(89 83)">
+      <stop offset="0" stop-color="#3c3d3f"/>
+      <stop offset="0.29" stop-color="#414244"/>
+      <stop offset="0.6" stop-color="#706f71"/>
+      <stop offset="0.9" stop-color="#929093"/>
+      <stop offset="1" stop-color="#918f92"/>
+    </radialGradient>
+    <radialGradient id="valley" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(105 52) rotate(22) scale(108 104)">
+      <stop offset="0" stop-color="#333336"/>
+      <stop offset="0.32" stop-color="#48494b" stop-opacity="1"/>
+      <stop offset="0.62" stop-color="#414244" stop-opacity="0.93"/>
+      <stop offset="1" stop-color="#3b3c40" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="turn" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(49 181) rotate(-10) scale(67 94)">
+      <stop offset="0" stop-color="#38393c"/>
+      <stop offset="0.23" stop-color="#2b2c2e"/>
+      <stop offset="0.58" stop-color="#48484b" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#69686b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="foot" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(125 183) rotate(-12) scale(100 62)">
+      <stop offset="0" stop-color="#b6b4b7" stop-opacity="0.85"/>
+      <stop offset="0.42" stop-color="#a6a4a6" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#616063" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="center" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(140 155) rotate(7) scale(81 154)">
+      <stop offset="0" stop-color="#f1eff0"/>
+      <stop offset="0.28" stop-color="#eeeced"/>
+      <stop offset="0.51" stop-color="#e6e3e4"/>
+      <stop offset="0.71" stop-color="#dad8d9"/>
+      <stop offset="1" stop-color="#c4c1c2"/>
+    </radialGradient>
+    <radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(148 87) rotate(-35) scale(32 55)">
+      <stop offset="0" stop-color="#f3f1f2" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#f1f0f0" stop-opacity="0"/>
+    </radialGradient>
+    <path id="cap" d="M12.9 180 C16.2 149.3 22.9 99.6 32.6 72.4 C39.1 54.1 49.1 45.6 71.8 45.6 C111.2 45.6 149 81.6 201.8 111.1 C232 128 241.5 131.6 241.5 152.1 C241.5 158 240.1 164 239.4 166 Q247 177 265 183 V-5H0V180Z"/>
+    <path id="ribbon" d="M103.5 72 C97 99 83.1 137.5 67 168 C56.2 188.4 50 199.1 50 213.7 C50 230.4 60.8 242.6 82.2 242.6 C116.9 242.6 198.9 215 226.6 185.4 C236.1 175.2 241.5 162.9 241.5 152.1 C241.5 108 178 17 121 41 L115 75Z"/>
+    <path id="inset" d="M103.4 72.4 C104.89 66.46 106.89 63.1 112.6 63.1 C121.02 63.1 143.27 81.57 158 96.3 C175.62 113.92 195.9 142.99 195.9 157 C195.9 170.54 182.04 173.51 175.4 175.7 C158.27 181.35 95.9 198.35 83.4 199.1 C72.64 199.75 66.2 195.34 66.2 184.4 C66.2 174.19 74.95 156.11 80.4 144 C88.3 126.44 98.95 90.21 103.4 72.4Z"/>
+  </defs>
+  <g clip-path="url(#outline)">
+    <path fill="url(#edge)" d="M0 0H256V256H0Z"/>
+    <path fill="url(#side)" d="M0 0H135L100 138 82 242.5 Q62 243 43 255H0Z"/>
+    <path fill="url(#sideLight)" d="M0 0H135L100 138 82 242.5 Q62 243 43 255H0Z"/>
+    <use href="#ribbon" fill="url(#sweep)"/>
+    <use href="#ribbon" fill="url(#valley)"/>
+    <use href="#ribbon" fill="url(#turn)"/>
+    <use href="#ribbon" fill="url(#foot)"/>
+    <path d="M103.5 72 C97 99 83.1 137.5 67 168 C56.2 188.4 50 199.1 50 213.7 C50 230.4 60.8 242.6 82.2 242.6 C116.9 242.6 198.9 215 226.6 185.4 C236.1 175.2 241.5 162.9 241.5 152.1" fill="none" stroke="#f6f5f8" stroke-opacity=".05" stroke-width="1.2"/>
+    <use href="#cap" fill="url(#crown)"/>
+    <use href="#cap" fill="url(#sheen)"/>
+    <path d="M12.9 180 C16.2 149.3 22.9 99.6 32.6 72.4 C39.1 54.1 49.1 45.6 71.8 45.6 C111.2 45.6 149 81.6 201.8 111.1 C232 128 241.5 131.6 241.5 152.1" fill="none" stroke="#efeff1" stroke-opacity=".19" stroke-width="1.3"/>
+    <use href="#inset" fill="url(#center)"/>
+    <use href="#inset" fill="url(#glint)"/>
+    <path d="M100 0.58 C130.27 0.58 159.98 16.53 184.2 35 C219.11 61.62 245.75 104.13 245.75 148 C245.75 161.34 242.82 172.85 234.4 186 C224.97 200.74 218.04 208.44 205.3 218 C186.39 232.18 179.96 233.77 158 240.8 C142.3 245.82 107.58 250.76 91 250.76 C74.91 250.76 45.52 247.32 28.7 230.5 C14.24 216.04 13.1 197.72 13.1 183 C13.1 160.58 15.8 142.72 19.8 120.5 C25.48 88.94 25.75 86.01 36.6 55 C41.03 42.36 48 26.34 56.6 17 C66.77 5.96 85.23 0.58 100 0.58Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1.2"/>
+  </g>
+</svg>

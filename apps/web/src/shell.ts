@@ -107,7 +107,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			? '折叠侧栏'
 			: 'Collapse sidebar';
 	const brandMenuButton = controlButtonMarkup({
-		content: `${brandMarkup({ logoClassName: 'shell-brand-logo' })}${iconMarkup('chevron-down', 'brand-chevron')}`,
+		content: `${brandMarkup({ compact: true })}${iconMarkup('chevron-down', 'brand-chevron')}`,
 		className: 'brand brand-menu-button',
 		label: `TrueSpace · ${accountMenuLabel}`,
 		attributes: {
