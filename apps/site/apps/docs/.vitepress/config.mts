@@ -48,6 +48,7 @@ export default defineConfig<ThemeConfig>({
 	},
 	head: [
 		['link', { rel: 'icon', type: 'image/png', href: `${siteBase || ''}/assets/images/logo.png` }],
+		['link', { rel: 'icon', type: 'image/svg+xml', href: `${siteBase || ''}/assets/images/truespace-mark.svg` }],
 		['meta', { name: 'color-scheme', content: 'light dark' }],
 		['meta', { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' }],
 		['meta', { name: 'theme-color', content: '#191919', media: '(prefers-color-scheme: dark)' }],
