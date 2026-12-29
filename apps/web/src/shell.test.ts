@@ -81,7 +81,9 @@ it('formats a delayed unauthorized response without logging out a newer session'
 	const pushState = vi.spyOn(history, 'pushState');
 	const { ApiError } = await import('./api/client');
 	const { errorMessage } = await import('./shell');
-	expect(errorMessage(new ApiError('Expired old session', 401, 'UNAUTHORIZED'))).toBe('Expired old session');
+	expect(errorMessage(new ApiError('Expired old session', 401, 'UNAUTHORIZED'))).toBe(
+		'Your session expired. Sign in again.',
+	);
 	expect(stored.get('r2_session_token')).toBe('new-session-token');
 	expect(pushState).not.toHaveBeenCalled();
 });

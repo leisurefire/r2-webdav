@@ -1,3 +1,4 @@
+import { errorMessage } from '../i18n/errors';
 import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -840,7 +841,7 @@ export function bindNoteContextChat(
 					input.value = question;
 					void submit();
 				});
-				options.onError(error);
+				options.onError(new Error(errorMessage(error, 'ai')));
 			} finally {
 				if (controller === requestController) {
 					controller = null;

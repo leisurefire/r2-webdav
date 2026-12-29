@@ -611,7 +611,12 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 						}
 						if (!verified) migration = { noteId: crypto.randomUUID(), created: false };
 					}
-					if (!verified) throw new Error('Unable to verify the migrated note; the source file was kept.');
+					if (!verified)
+						throw new Error(
+							locale === 'zh'
+								? '未能确认便签已迁移，原文件已保留。'
+								: 'Unable to verify the migrated note. The source file was kept.',
+						);
 					migration.created = true;
 					trySetLocalStorage(migrationKey, JSON.stringify(migration));
 					try {

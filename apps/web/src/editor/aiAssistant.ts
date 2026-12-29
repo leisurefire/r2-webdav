@@ -1,3 +1,4 @@
+import { errorMessage } from '../i18n/errors';
 import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -486,7 +487,7 @@ export function bindMarkdownAiAssistant(
 				editButton.hidden = false;
 				paintIcons(resultNode);
 				resultNode.querySelector('[data-ai-retry]')?.addEventListener('click', () => void generate());
-				onError(error);
+				onError(new Error(errorMessage(error, 'ai')));
 			}
 		};
 

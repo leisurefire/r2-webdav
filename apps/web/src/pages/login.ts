@@ -44,7 +44,7 @@ export function renderLogin(): void {
 			});
 		} catch (reason) {
 			if (form.isConnected) {
-				error.innerHTML = errorBannerMarkup(errorMessage(reason));
+				error.innerHTML = errorBannerMarkup(errorMessage(reason, trigger === testAccount ? 'testLogin' : 'login'));
 				error.focus();
 			}
 		} finally {

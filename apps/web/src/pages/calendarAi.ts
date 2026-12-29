@@ -1,3 +1,4 @@
+import { CalendarPlanError, calendarErrorMessage } from '../i18n/calendarErrors';
 import { dateFormatter } from '../i18n/format';
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/ai.css';
@@ -31,9 +32,14 @@ function jsonObjectFromAnswer(answer: string): Record<string, unknown> {
 		.replace(/\s*```$/, '');
 	const start = unfenced.indexOf('{');
 	const end = unfenced.lastIndexOf('}');
-	if (start < 0 || end <= start) throw new Error('The model did not return a calendar plan.');
-	const value = JSON.parse(unfenced.slice(start, end + 1)) as unknown;
-	if (!isRecord(value)) throw new Error('The calendar plan is not a JSON object.');
+	if (start < 0 || end <= start) throw new CalendarPlanError('invalid', 'The model did not return a calendar plan.');
+	let value: unknown;
+	try {
+		value = JSON.parse(unfenced.slice(start, end + 1));
+	} catch {
+		throw new CalendarPlanError('invalid', 'Invalid calendar JSON.');
+	}
+	if (!isRecord(value)) throw new CalendarPlanError('invalid', 'The calendar plan is not a JSON object.');
 	return value;
 }
 
@@ -43,27 +49,30 @@ function normalizedDate(value: unknown, field: string): string {
 		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ||
 		!Number.isFinite(Date.parse(value))
 	)
-		throw new Error(`${field} must be a valid date.`);
+		throw new CalendarPlanError('date', `${field} must be a valid date.`);
 	return new Date(value).toISOString();
 }
 
 function validateRange(event: Pick<CalendarEvent, 'start' | 'end'>): void {
-	if (Date.parse(event.end) <= Date.parse(event.start)) throw new Error('Every event must end after it starts.');
+	if (Date.parse(event.end) <= Date.parse(event.start))
+		throw new CalendarPlanError('range', 'Every event must end after it starts.');
 }
 
 function optionalEventText(value: unknown, field: 'location' | 'description', maxLength: number): string | undefined {
 	if (value === undefined) return undefined;
-	if (typeof value !== 'string') throw new Error(`${field} must be text.`);
+	if (typeof value !== 'string') throw new CalendarPlanError('invalid', `${field} must be text.`);
 	const normalized = value.trim();
-	if (normalized.length > maxLength) throw new Error(`${field} cannot exceed ${maxLength} characters.`);
+	if (normalized.length > maxLength)
+		throw new CalendarPlanError('details', `${field} cannot exceed ${maxLength} characters.`);
 	return normalized || undefined;
 }
 
 function createEvent(value: unknown, calendarId: string): CalendarEvent {
-	if (!isRecord(value)) throw new Error('A create operation requires an event.');
-	if ('allDay' in value && typeof value.allDay !== 'boolean') throw new Error('allDay must be true or false.');
+	if (!isRecord(value)) throw new CalendarPlanError('invalid', 'A create operation requires an event.');
+	if ('allDay' in value && typeof value.allDay !== 'boolean')
+		throw new CalendarPlanError('invalid', 'allDay must be true or false.');
 	const title = typeof value.title === 'string' ? value.title.trim() : '';
-	if (!title || title.length > 200) throw new Error('Every new event needs a valid title.');
+	if (!title || title.length > 200) throw new CalendarPlanError('title', 'Every new event needs a valid title.');
 	const event: CalendarEvent = {
 		uid: crypto.randomUUID(),
 		title,
@@ -81,9 +90,9 @@ function createEvent(value: unknown, calendarId: string): CalendarEvent {
 }
 
 function updateEvent(value: unknown, existing: CalendarEvent): CalendarEvent {
-	if (!isRecord(value)) throw new Error('An update operation requires changes.');
+	if (!isRecord(value)) throw new CalendarPlanError('invalid', 'An update operation requires changes.');
 	if (!Object.keys(value).length || Object.keys(value).some((key) => !mutableFields.some((field) => field === key)))
-		throw new Error('Unsupported or empty event changes.');
+		throw new CalendarPlanError('unsupported', 'Unsupported or empty event changes.');
 	const seriesStart = existing.seriesStart ?? existing.start;
 	const occurrenceDuration = Math.max(1, Date.parse(existing.end) - Date.parse(existing.start));
 	const event: CalendarEvent = {
@@ -95,12 +104,13 @@ function updateEvent(value: unknown, existing: CalendarEvent): CalendarEvent {
 		if (!(field in value)) continue;
 		if (field === 'start' || field === 'end') event[field] = normalizedDate(value[field], field);
 		else if (field === 'allDay') {
-			if (typeof value[field] !== 'boolean') throw new Error('allDay must be true or false.');
+			if (typeof value[field] !== 'boolean') throw new CalendarPlanError('invalid', 'allDay must be true or false.');
 			event[field] = value[field];
 		} else if (field === 'title') {
-			if (typeof value[field] !== 'string' || !value[field].trim()) throw new Error('An event title cannot be empty.');
+			if (typeof value[field] !== 'string' || !value[field].trim())
+				throw new CalendarPlanError('title', 'An event title cannot be empty.');
 			const title = value[field].trim();
-			if (title.length > 200) throw new Error('An event title cannot exceed 200 characters.');
+			if (title.length > 200) throw new CalendarPlanError('title', 'An event title cannot exceed 200 characters.');
 			event[field] = title;
 		} else {
 			event[field] = optionalEventText(value[field], field, field === 'location' ? 500 : 20_000);
@@ -117,8 +127,10 @@ export function parseCalendarAiPlan(
 	calendarId: string,
 ): CalendarAiPlan {
 	const value = jsonObjectFromAnswer(answer);
-	if (!Array.isArray(value.operations)) throw new Error('The model response has no operations list.');
-	if (value.operations.length > 20) throw new Error('A plan can change at most 20 events at once.');
+	if (!Array.isArray(value.operations))
+		throw new CalendarPlanError('invalid', 'The model response has no operations list.');
+	if (value.operations.length > 20)
+		throw new CalendarPlanError('limit', 'A plan can change at most 20 events at once.');
 	const existingByUid = new Map<string, CalendarEvent>();
 	const ambiguousUids = new Set<string>();
 	for (const event of existingEvents) {
@@ -130,19 +142,23 @@ export function parseCalendarAiPlan(
 	}
 	const touched = new Set<string>();
 	const operations: CalendarAiOperation[] = value.operations.map((candidate) => {
-		if (!isRecord(candidate) || typeof candidate.action !== 'string') throw new Error('Invalid calendar operation.');
+		if (!isRecord(candidate) || typeof candidate.action !== 'string')
+			throw new CalendarPlanError('invalid', 'Invalid calendar operation.');
 		if (candidate.action === 'create') return { action: 'create', event: createEvent(candidate.event, calendarId) };
 		const uid = typeof candidate.uid === 'string' ? candidate.uid : '';
-		if (ambiguousUids.has(uid)) throw new Error('An event UID is ambiguous across multiple calendar resources.');
+		if (ambiguousUids.has(uid))
+			throw new CalendarPlanError('ambiguous', 'An event UID is ambiguous across multiple calendar resources.');
 		const existing = existingByUid.get(uid);
-		if (!uid || !existing) throw new Error('An update or delete referenced an event that is not in the calendar.');
-		if (touched.has(uid)) throw new Error('A plan cannot update or delete the same event twice.');
+		if (!uid || !existing)
+			throw new CalendarPlanError('unknown', 'An update or delete referenced an event that is not in the calendar.');
+		if (touched.has(uid))
+			throw new CalendarPlanError('duplicate', 'A plan cannot update or delete the same event twice.');
 		touched.add(uid);
 		if (candidate.action === 'delete') return { action: 'delete', uid, event: existing };
 		if (candidate.action === 'update') {
 			return { action: 'update', uid, before: existing, event: updateEvent(candidate.changes, existing) };
 		}
-		throw new Error('The model proposed an unsupported calendar action.');
+		throw new CalendarPlanError('unsupported', 'The model proposed an unsupported calendar action.');
 	});
 	return {
 		summary: typeof value.summary === 'string' ? value.summary.trim().slice(0, 1000) : '',
@@ -362,7 +378,7 @@ export async function openCalendarAi(
 			refreshIcons(panel);
 		} catch (error) {
 			if (requestController.signal.aborted) return;
-			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${zh ? '无法生成可靠的修改' : 'Could not create a reliable plan'}</strong><p>${html(errorMessage(error))}</p></div></div>`;
+			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${zh ? '无法生成可靠的修改' : 'Could not create a reliable plan'}</strong><p>${html(calendarErrorMessage(error))}</p></div></div>`;
 			refreshIcons(panel);
 		} finally {
 			if (controller === requestController) {
@@ -380,7 +396,24 @@ export async function openCalendarAi(
 			const confirmed = plan;
 			plan = null;
 			const outcome = await applyPlan(calendar, confirmed);
-			await onApplied();
+			try {
+				await onApplied();
+			} catch {
+				toast(
+					zh
+						? `已应用 ${outcome.applied} 项，失败 ${outcome.failed} 项。未能刷新日历，请手动刷新。`
+						: `Applied ${outcome.applied}. Failed: ${outcome.failed}. Refresh the calendar to see the latest changes.`,
+				);
+				close();
+				return;
+			}
+			if (outcome.applied === 0) {
+				toast(
+					zh ? '日程修改全部失败，请刷新日历后重试。' : 'No changes were saved. Refresh the calendar and try again.',
+				);
+				apply.textContent = zh ? '应用失败' : 'Apply failed';
+				return;
+			}
 			if (outcome.failed > 0) {
 				toast(
 					zh
@@ -390,7 +423,15 @@ export async function openCalendarAi(
 				apply.textContent = zh ? '应用未完全成功' : 'Partially applied';
 				return;
 			}
-			toast(zh ? `已应用 ${outcome.applied} 项日程修改` : `Applied ${outcome.applied} calendar changes`);
+			toast(
+				outcome.applied === 1
+					? zh
+						? '已应用 1 项日程修改'
+						: 'Applied 1 calendar change'
+					: zh
+						? `已应用 ${outcome.applied} 项日程修改`
+						: `Applied ${outcome.applied} calendar changes`,
+			);
 			close();
 		} catch (error) {
 			toast(errorMessage(error));

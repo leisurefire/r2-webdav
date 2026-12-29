@@ -1,8 +1,9 @@
+import { errorMessage } from './i18n/errors';
 import { isDesktop, openProductSite } from './platform/desktop';
 import { showDesktopMenu } from './platform/desktopMenus';
 import { paintIcons } from './ui/icons';
 import { openConfirmDialog } from './ui/dialogs';
-import { api, ApiError } from './api/client';
+import { api } from './api/client';
 import { isTestSession } from './api/localTestAccount';
 import { locale, t } from './i18n';
 import {
@@ -68,18 +69,7 @@ export function toast(message: string): void {
 	showNextToast();
 }
 
-export function errorMessage(error: unknown): string {
-	const message = error instanceof Error ? error.message : 'Something went wrong';
-	if (
-		(error instanceof ApiError && error.code === 'NETWORK_ERROR') ||
-		/failed to fetch|network request failed|networkerror|load failed/i.test(message)
-	) {
-		return locale === 'zh'
-			? '网络请求失败，请检查网络连接后重试。'
-			: 'Network request failed. Check your connection and try again.';
-	}
-	return message;
-}
+export { errorMessage };
 
 export function loadingMarkup(compact = false): string {
 	return loadingStateMarkup(t('loading'), compact);

@@ -15,7 +15,7 @@ import {
 import { installDesktopChrome } from './platform/desktopChrome';
 import { initializeSettingsSync, isSettingsWindow, parseSettingsTab } from './platform/desktopSettings';
 import { handleDesktopSessionEnd, hasSession, listenForSessionLifecycle } from './api/client';
-import { confirmAction, pageFromPath, registerBeforeLogout, registerRender, shell } from './shell';
+import { errorMessage, confirmAction, pageFromPath, registerBeforeLogout, registerRender, shell } from './shell';
 import { locale } from './i18n';
 import { installViewportSync } from './ui/viewport';
 import { clearAccountLocalData } from './utils/storage';
@@ -132,7 +132,7 @@ void initializeApplication()
 		console.error('Application startup failed', error);
 		const message = document.createElement('p');
 		message.setAttribute('role', 'alert');
-		message.textContent = error instanceof Error ? error.message : 'TrueSpace could not start';
+		message.textContent = errorMessage(error, 'startup');
 		document.querySelector('#app')?.replaceChildren(message);
 	})
 	.finally(showDesktop);
