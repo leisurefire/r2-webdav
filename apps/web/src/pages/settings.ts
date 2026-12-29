@@ -1,4 +1,5 @@
-import { formatDateTime } from '../i18n/format';
+import { settingsText } from '../i18n/settings';
+import { formatYears, formatDateTime } from '../i18n/format';
 import type { DeviceSession } from '@r2-webdav/shared-types';
 import { Trash2 } from 'lucide';
 import {
@@ -50,32 +51,28 @@ export function disposeSettings(): void {
 	settingsCleanup = undefined;
 }
 
-const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
-	{ id: 'connection', icon: 'cloud', zh: '连接', en: 'Connection' },
-	{ id: 'language', icon: 'languages', zh: '语言', en: 'Language' },
-	{ id: 'calendar', icon: 'calendar-days', zh: '日历', en: 'Calendar' },
-	{ id: 'ai', icon: 'sparkles', zh: 'AI 助手', en: 'AI assistant' },
-	{ id: 'devices', icon: 'laptop', zh: '设备', en: 'Devices' },
-	{ id: 'about', icon: 'info', zh: '关于', en: 'About' },
+const tabs: Array<{ id: SettingsTab; icon: string; key: MessageKey }> = [
+	{ id: 'connection', icon: 'cloud', key: 'settingsConnection' },
+	{ id: 'language', icon: 'languages', key: 'settingsLanguage' },
+	{ id: 'calendar', icon: 'calendar-days', key: 'calendar' },
+	{ id: 'ai', icon: 'sparkles', key: 'settingsAi' },
+	{ id: 'devices', icon: 'laptop', key: 'devices' },
+	{ id: 'about', icon: 'info', key: 'about' },
 ];
 
-const aiActions: Array<{ id: AiAction; key: MessageKey | null; zh: string; en: string }> = [
-	{ id: 'calendar', key: null, zh: '日程规划', en: 'Calendar planning' },
-	{ id: 'chat', key: null, zh: '便签问答', en: 'Note Q&A' },
-	{ id: 'generate', key: 'aiActionGenerate', zh: '写作', en: 'Writing' },
-	{ id: 'summarize', key: 'aiActionSummarize', zh: '总结', en: 'Summarize' },
-	{ id: 'polish', key: 'aiActionPolish', zh: '润色', en: 'Polish' },
-	{ id: 'rewrite', key: 'aiActionRewrite', zh: '修改', en: 'Edit with AI' },
+const aiActions: Array<{ id: AiAction; key: MessageKey }> = [
+	{ id: 'calendar', key: 'aiActionCalendar' },
+	{ id: 'chat', key: 'aiActionChat' },
+	{ id: 'generate', key: 'aiActionGenerate' },
+	{ id: 'summarize', key: 'aiActionSummarize' },
+	{ id: 'polish', key: 'aiActionPolish' },
+	{ id: 'rewrite', key: 'aiActionRewrite' },
 ];
-
-function label(zh: string, en: string): string {
-	return locale === 'zh' ? zh : en;
-}
 
 function aiModelField(action: (typeof aiActions)[number], models: string[]): string {
 	const current = aiModelForAction(action.id);
 	const known = models.includes(current);
-	const actionLabel = action.key ? t(action.key) : label(action.zh, action.en);
+	const actionLabel = t(action.key);
 	return formFieldMarkup({
 		label: actionLabel,
 		controlId: `ai-model-${action.id}`,
@@ -83,13 +80,13 @@ function aiModelField(action: (typeof aiActions)[number], models: string[]): str
 		control: `${selectMarkup({
 			className: 'input',
 			attributes: { id: `ai-model-${action.id}`, 'data-ai-model-select': action.id },
-			options: `${models.map((model) => optionMarkup({ value: model, label: model, selected: model === current })).join('')}${optionMarkup({ value: '__custom__', label: label('自定义模型 ID…', 'Custom model ID…'), selected: !known })}`,
+			options: `${models.map((model) => optionMarkup({ value: model, label: model, selected: model === current })).join('')}${optionMarkup({ value: '__custom__', label: settingsText('customModel'), selected: !known })}`,
 		})}${inputMarkup({
 			className: 'input settings-custom-model',
 			value: known ? '' : current,
 			attributes: {
 				'data-ai-model-custom': action.id,
-				placeholder: label('输入模型 ID', 'Enter model ID'),
+				placeholder: settingsText('modelId'),
 				autocomplete: 'off',
 				spellcheck: 'false',
 				hidden: known,
@@ -130,7 +127,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 	const settingsTabs = tabs
 		.map((tab) =>
 			controlButtonMarkup({
-				content: `${iconMarkup(tab.icon)}<span>${label(tab.zh, tab.en)}</span>`,
+				content: `${iconMarkup(tab.icon)}<span>${t(tab.key)}</span>`,
 				className: tab.id === initialTab ? 'active' : undefined,
 				attributes: {
 					role: 'tab',
@@ -150,36 +147,36 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 	const weekOptions = [
 		optionMarkup({
 			value: 'monday',
-			label: label('周一开始 · 周日结束', 'Monday – Sunday'),
+			label: settingsText('monday'),
 			selected: calendarWeekStart === 'monday',
 		}),
 		optionMarkup({
 			value: 'sunday',
-			label: label('周日开始 · 周六结束', 'Sunday – Saturday'),
+			label: settingsText('sunday'),
 			selected: calendarWeekStart === 'sunday',
 		}),
 	].join('');
 	dialog.innerHTML = `<div class="settings-modal-shell">
-		${standalone ? '' : iconButtonMarkup({ icon: 'x', label: label('关闭', 'Close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
+		${standalone ? '' : iconButtonMarkup({ icon: 'x', label: settingsText('close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
 			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
 			<div class="settings-panels">
-		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${label('用于第三方客户端连接 TrueSpace。', 'Use these endpoints to connect third-party clients.')}</p></header>
+		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${settingsText('connectionHint')}</p></header>
 					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/`, attributes: { id: 'settings-webdav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
 					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/caldav/`, attributes: { id: 'settings-caldav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
 				</section>
 				<section role="tabpanel" id="settings-panel-language" aria-labelledby="settings-tab-language" data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: selectMarkup({ options: languageOptions, className: 'input', attributes: { id: 'language-select' } }) })}</section>
-				<section role="tabpanel" id="settings-panel-calendar" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${label('日历', 'Calendar')}</h2><p>${label('设置每周的排列方式和日期附加信息。', 'Choose how weeks and additional calendar information are displayed.')}</p></header>
-					${formFieldMarkup({ label: label('一周的起始与结束', 'Start and end of week'), controlId: 'calendar-week-start', control: selectMarkup({ options: weekOptions, className: 'input', attributes: { id: 'calendar-week-start' } }), description: label('周视图和月历会按所选范围排列，周数按 ISO 标准显示。', 'Week and month views use this range; week numbers use ISO numbering.') })}
-					<div class="settings-calendar-group"><h3>${label('展示的历法', 'Displayed calendars')}</h3><label class="settings-toggle-row"><span>${iconMarkup('moon-star')}<span><strong>${label('农历', 'Chinese lunar calendar')}</strong><small>${label('显示农历日期、传统节日和节气。', 'Show lunar dates, traditional festivals, and solar terms.')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-setting', checked: calendarLunar } })}</label></div>
-					<div class="settings-calendar-group"><h3>${label('节假日', 'Public holidays')}</h3><label class="settings-toggle-row"><span>${iconMarkup('flag')}<span><strong>${label(`${CHINA_HOLIDAY_YEARS.join('、')} 年中国节假日`, `China public holidays ${CHINA_HOLIDAY_YEARS.join(', ')}`)}</strong><small>${label('仅在已校验年份中标记国务院公布的放假与调休上班日期。', 'Mark official days off and adjusted workdays for verified years only.')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-china-holidays-setting', checked: calendarChinaHolidays } })}</label></div>
+				<section role="tabpanel" id="settings-panel-calendar" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${settingsText('calendar')}</h2><p>${settingsText('calendarHint')}</p></header>
+					${formFieldMarkup({ label: settingsText('weekRange'), controlId: 'calendar-week-start', control: selectMarkup({ options: weekOptions, className: 'input', attributes: { id: 'calendar-week-start' } }), description: settingsText('weekHint') })}
+					<div class="settings-calendar-group"><h3>${settingsText('displayed')}</h3><label class="settings-toggle-row"><span>${iconMarkup('moon-star')}<span><strong>${settingsText('lunar')}</strong><small>${settingsText('lunarHint')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-setting', checked: calendarLunar } })}</label></div>
+					<div class="settings-calendar-group"><h3>${settingsText('holidays')}</h3><label class="settings-toggle-row"><span>${iconMarkup('flag')}<span><strong>${settingsText('holidayYears', { years: formatYears(CHINA_HOLIDAY_YEARS) })}</strong><small>${settingsText('holidayHint')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-china-holidays-setting', checked: calendarChinaHolidays } })}</label></div>
 				</section>
-				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${label('可以从服务商刷新模型列表，也可以直接输入模型 ID。', 'Refresh the model list from the provider or enter a model ID manually.')}</p></header>
-					<p class="muted" data-ai-privacy-notice>${label('Notes/Calendar AI 会把你提交的选区和上下文发送到固定的第三方上游 newapi.127631.xyz。部署者应评估内容隐私以及 API_KEY 暴露与滥用风险。', 'Notes/Calendar AI sends the selection and context you submit to the fixed third-party upstream newapi.127631.xyz. Deployers should assess content privacy and API_KEY exposure or abuse risks.')}</p>
+				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${settingsText('modelsHint')}</p></header>
+					<p class="muted" data-ai-privacy-notice>${settingsText('aiDisclosure')}</p>
 					<div class="settings-ai-grid"></div>
 					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
 				</section>
-				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${label('设备管理', 'Devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
+				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${settingsText('devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
 				<section role="tabpanel" id="settings-panel-about" aria-labelledby="settings-tab-about" data-settings-panel="about" hidden>${aboutMarkup()}</section>
 			</div>
 		</div>
@@ -221,8 +218,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			if (disposed || !dialog.isConnected) return;
 			devicesLoaded = true;
 			host.innerHTML =
-				devices.map(deviceMarkup).join('') ||
-				emptyStateMarkup(label('没有已登录设备', 'No signed-in devices'), { compact: true });
+				devices.map(deviceMarkup).join('') || emptyStateMarkup(settingsText('noDevices'), { compact: true });
 			refreshIcons();
 			host.querySelectorAll<HTMLButtonElement>('[data-revoke]').forEach((button) => {
 				button.addEventListener('click', async () => {
@@ -342,7 +338,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			const isCustom = !models.includes(current);
 			select.replaceChildren(
 				...models.map((model) => new Option(model, model, false, model === current)),
-				new Option(label('自定义模型 ID…', 'Custom model ID…'), '__custom__', false, isCustom),
+				new Option(settingsText('customModel'), '__custom__', false, isCustom),
 			);
 			if (custom) {
 				custom.hidden = !isCustom;
@@ -368,11 +364,11 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			});
 			const dropdown = enhanceSelect(select, {
 				searchable: true,
-				searchPlaceholder: label('搜索模型…', 'Search models…'),
+				searchPlaceholder: settingsText('searchModels'),
 				getActions: (option) =>
 					option.value === '__custom__'
 						? []
-						: [{ id: 'remove', label: label('移除模型', 'Remove model'), icon: Trash2, danger: true }],
+						: [{ id: 'remove', label: settingsText('removeModel'), icon: Trash2, danger: true }],
 				onAction: (_action, option) => {
 					models = models.filter((model) => model !== option.value);
 					saveAvailableAiModels(models);
@@ -399,7 +395,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 		try {
 			const remoteModels = await api.aiModels();
 			if (disposed) return;
-			if (!remoteModels.length) throw new Error(label('服务未返回可用模型', 'No models returned by the provider'));
+			if (!remoteModels.length) throw new Error(settingsText('noModels'));
 			saveAvailableAiModels(remoteModels);
 			models = availableAiModels();
 			refreshModelSelects();

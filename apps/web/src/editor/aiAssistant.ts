@@ -1,3 +1,4 @@
+import { assistantMessages } from '../i18n/assistant';
 import { errorMessage } from '../i18n/errors';
 import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
@@ -100,8 +101,8 @@ export function bindMarkdownAiAssistant(
 	locale: Locale,
 	options: MarkdownAiOptions,
 ): MarkdownAiHandle {
-	const zh = locale === 'zh';
-	const t = (zhText: string, enText: string): string => (zh ? zhText : enText);
+	const summarizeInstructions = { zh: SUMMARIZE_INSTRUCTION_ZH, en: SUMMARIZE_INSTRUCTION_EN };
+	const assistantText = assistantMessages(locale);
 	const onError = options.onError;
 	const editorRoot = host.closest<HTMLElement>('.note-editor');
 	let chatReady: Promise<void>;
@@ -168,37 +169,35 @@ export function bindMarkdownAiAssistant(
 		let expectedDocument = view.state.doc;
 		const documentIsCurrent = () => {
 			if (view.state.doc === expectedDocument) return true;
-			onError(
-				new Error(t('正文已被修改，请关闭面板后重新生成。', 'The note changed. Close the panel and generate again.')),
-			);
+			onError(new Error(assistantText('changed')));
 			return false;
 		};
 		panel.className = 'ai-panel';
 		const actionLabel = {
-			generate: t('AI 写作', 'Write with AI'),
-			summarize: t('AI 总结', 'Summarize'),
-			polish: t('AI 润色', 'Polish'),
-			rewrite: t('AI 修改', 'Edit with AI'),
-			chat: t('询问 AI', 'Ask AI'),
-			calendar: t('AI 日程', 'Calendar AI'),
+			generate: assistantText('write'),
+			summarize: assistantText('summarize'),
+			polish: assistantText('polish'),
+			rewrite: assistantText('rewrite'),
+			chat: assistantText('ask'),
+			calendar: assistantText('calendar'),
 		}[action];
 		panel.innerHTML = `<div class="ai-panel-shell ai-shimmer-border">
 			<header class="ai-panel-head">
 				<span class="ai-mark"><i data-lucide="sparkles"></i></span>
 				<span class="ai-panel-title">${actionLabel}</span>
 				<span class="toolbar-spacer"></span>
-				${iconButtonMarkup({ icon: 'x', label: t('关闭', 'Close'), attributes: { 'data-ai-close': true } })}
+				${iconButtonMarkup({ icon: 'x', label: assistantText('close'), attributes: { 'data-ai-close': true } })}
 			</header>
 			<div class="ai-instruction-row" data-ai-form>
-				${textareaMarkup({ className: 'ai-instruction', attributes: { 'data-ai-instruction': true, rows: 1, 'aria-label': t('告诉 AI 你想写什么', 'Tell AI what you want'), placeholder: t('告诉 AI 你想做什么…', 'Tell AI what to do…') } })}
-				${iconButtonMarkup({ icon: 'arrow-up', label: t('生成', 'Generate'), className: 'ai-send' })}
+				${textareaMarkup({ className: 'ai-instruction', attributes: { 'data-ai-instruction': true, rows: 1, 'aria-label': assistantText('instructions'), placeholder: assistantText('placeholder') } })}
+				${iconButtonMarkup({ icon: 'arrow-up', label: assistantText('generate'), className: 'ai-send' })}
 			</div>
 			<div class="ai-result" data-ai-result hidden></div>
 			<footer class="ai-panel-actions" data-ai-actions hidden>
-				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('重新编辑要求', 'Edit request'), attributes: { 'data-ai-edit': true } })}
-				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert change'), attributes: { 'data-ai-revert': true, hidden: true } })}
-				${buttonMarkup({ label: t('在下面插入', 'Insert below'), title: t('保留原文并在下方插入 AI 结果', 'Keep the selection and insert the AI result below'), attributes: { 'data-ai-insert-below': true, hidden: true } })}
-				${iconButtonMarkup({ icon: 'message-circle', label: t('在侧栏中打开对话', 'Open conversation in sidebar'), attributes: { 'data-ai-open-chat': true, hidden: true } })}
+				${iconButtonMarkup({ icon: 'rotate-ccw', label: assistantText('editPrompt'), attributes: { 'data-ai-edit': true } })}
+				${iconButtonMarkup({ icon: 'rotate-ccw', label: assistantText('revert'), attributes: { 'data-ai-revert': true, hidden: true } })}
+				${buttonMarkup({ label: assistantText('insertBelow'), title: assistantText('keepSelection'), attributes: { 'data-ai-insert-below': true, hidden: true } })}
+				${iconButtonMarkup({ icon: 'message-circle', label: assistantText('openChat'), attributes: { 'data-ai-open-chat': true, hidden: true } })}
 				<span class="toolbar-spacer"></span>
 				${buttonMarkup({ label: '', tone: 'primary', attributes: { 'data-ai-main': true, 'aria-live': 'polite' } })}
 			</footer>
@@ -271,7 +270,7 @@ export function bindMarkdownAiAssistant(
 				{
 					role: 'assistant' as const,
 					content: assistant,
-					thinking: t('思考完毕，已完成本次处理。', 'Thinking complete. This request has been processed.'),
+					thinking: assistantText('thoughtComplete'),
 				},
 			];
 			spaceSession = spaceSession
@@ -327,10 +326,10 @@ export function bindMarkdownAiAssistant(
 			panel?.classList.toggle('busy', next === 'busy');
 			if (next === 'busy') {
 				mainButton.disabled = false;
-				mainButton.innerHTML = `<i data-lucide="square"></i><span>${t('终止', 'Stop')}</span>`;
+				mainButton.innerHTML = `<i data-lucide="square"></i><span>${assistantText('stop')}</span>`;
 			} else if (next === 'done') {
 				mainButton.disabled = false;
-				mainButton.innerHTML = `<i data-lucide="check"></i><span>${action === 'generate' || action === 'summarize' ? t('在下方插入', 'Insert below') : t('接受', 'Accept')}</span>`;
+				mainButton.innerHTML = `<i data-lucide="check"></i><span>${action === 'generate' || action === 'summarize' ? assistantText('insert') : assistantText('accept')}</span>`;
 			}
 			paintIcons(actionsNode);
 			// Stage changes alter panel height (result + actions); re-anchor above/below the caret.
@@ -384,14 +383,7 @@ export function bindMarkdownAiAssistant(
 			const request = selectionAction ? selectedText : input.value.trim() || requestText;
 			if (!request.trim()) return;
 			if (selectionAction && request.length > MAX_AI_TEXT_CHARACTERS) {
-				onError(
-					new Error(
-						t(
-							`所选内容超过 ${formatNumber(MAX_AI_TEXT_CHARACTERS, undefined, locale)} 个字符，请缩小选择范围。`,
-							`The selection exceeds ${formatNumber(MAX_AI_TEXT_CHARACTERS, undefined, locale)} characters. Select a smaller range.`,
-						),
-					),
-				);
+				onError(new Error(assistantText('limit', { limit: formatNumber(MAX_AI_TEXT_CHARACTERS, undefined, locale) })));
 				return;
 			}
 			controller?.abort();
@@ -401,7 +393,7 @@ export function bindMarkdownAiAssistant(
 			result = '';
 			streamText = '';
 			setStage('busy');
-			resultNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${t('正在生成…', 'Writing…')}</span></div>`;
+			resultNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${assistantText('writing')}</span></div>`;
 			// Rewrite: keep a stable loading state (no token streaming in the panel).
 			const streamIntoPanel = action !== 'rewrite';
 			const streamRender = streamIntoPanel
@@ -444,10 +436,10 @@ export function bindMarkdownAiAssistant(
 				result = normalizeAiMarkdown(streamText);
 				if (action === 'rewrite') {
 					const split = splitRewriteSummary(result);
-					note = split.summary || t('已按照你的要求完成修改，请查看。', 'Edits applied as requested.');
+					note = split.summary || assistantText('edited');
 					result = split.body || result;
 				}
-				if (!result) throw new Error(t('AI 没有返回内容', 'AI returned no content'));
+				if (!result) throw new Error(assistantText('noContent'));
 				saveSpaceSession(result);
 				if (action === 'polish' || action === 'rewrite') {
 					// Prefer the frozen selection snapshot so a wider live range cannot leak in.
@@ -474,7 +466,7 @@ export function bindMarkdownAiAssistant(
 							kind: segment.kind,
 						})),
 					);
-					resultNode.innerHTML = `<div class="ai-review-note">${html(note || t('已按照你的要求完成修改，请查看。', 'Edits applied as requested.'))}</div>`;
+					resultNode.innerHTML = `<div class="ai-review-note">${html(note || assistantText('edited'))}</div>`;
 				} else {
 					showResult(result);
 				}
@@ -482,7 +474,7 @@ export function bindMarkdownAiAssistant(
 			} catch (error) {
 				streamRender?.cancel();
 				if (!isCurrentRequest()) return;
-				resultNode.innerHTML = `<div class="ai-error"><span>${t('生成失败', 'Generation failed.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
+				resultNode.innerHTML = `<div class="ai-error"><span>${assistantText('generationFailed')}</span>${buttonMarkup({ label: assistantText('retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
 				setStage('done');
 				editButton.hidden = false;
 				paintIcons(resultNode);
@@ -650,7 +642,7 @@ export function bindMarkdownAiAssistant(
 				? { ...spaceSession.latestChange, status: 'reverted', updatedAt: new Date().toISOString() }
 				: null;
 			updateSpaceChange(spaceChange);
-			resultNode.innerHTML = `<div class="ai-review-note">${t('更改已撤销', 'Change reverted')}</div>`;
+			resultNode.innerHTML = `<div class="ai-review-note">${assistantText('reverted')}</div>`;
 			review = null;
 			revertButton.hidden = true;
 			mainButton.disabled = true;
@@ -746,8 +738,8 @@ export function bindMarkdownAiAssistant(
 		const formatButtons = FORMAT_BUTTONS.map((button) =>
 			controlButtonMarkup({
 				content: iconMarkup(button.icon),
-				title: t(button.zh, button.en),
-				label: t(button.zh, button.en),
+				title: button[locale],
+				label: button[locale],
 				attributes: { 'data-format': button.id, 'data-marker': button.marker, 'aria-pressed': false },
 			}),
 		).join('');
@@ -755,9 +747,9 @@ export function bindMarkdownAiAssistant(
 			${formatButtons}
 			<span class="ai-menu-divider"></span>
 			<span class="ai-menu-badge"><i data-lucide="sparkles"></i></span>
-			${controlButtonMarkup({ content: t('总结', 'Summarize'), attributes: { 'data-action': 'summarize' } })}
-			${controlButtonMarkup({ content: t('润色', 'Polish'), attributes: { 'data-action': 'polish', 'aria-haspopup': 'menu', 'aria-expanded': false } })}
-			${controlButtonMarkup({ content: t('修改', 'Edit'), attributes: { 'data-action': 'rewrite' } })}`;
+			${controlButtonMarkup({ content: assistantText('summarizeShort'), attributes: { 'data-action': 'summarize' } })}
+			${controlButtonMarkup({ content: assistantText('polishShort'), attributes: { 'data-action': 'polish', 'aria-haspopup': 'menu', 'aria-expanded': false } })}
+			${controlButtonMarkup({ content: assistantText('edit'), attributes: { 'data-action': 'rewrite' } })}`;
 		if (coords) {
 			toolbar.style.left = `${Math.max(8, Math.min(coords.left, innerWidth - 340))}px`;
 			toolbar.style.top = `${Math.max(8, coords.top - 48)}px`;
@@ -786,7 +778,7 @@ export function bindMarkdownAiAssistant(
 				const action = button.dataset.action as AiAction;
 				if (action === 'summarize') {
 					removePolishMenu();
-					openChatAction(zh ? SUMMARIZE_INSTRUCTION_ZH : SUMMARIZE_INSTRUCTION_EN, 'ask');
+					openChatAction(summarizeInstructions[locale], 'ask');
 					return;
 				}
 				if (action === 'polish') {
@@ -809,15 +801,15 @@ export function bindMarkdownAiAssistant(
 					menu.style.top = `${Math.min(innerHeight - 140, rect.bottom + 6)}px`;
 					menu.innerHTML = [
 						controlButtonMarkup({
-							content: t('正式', 'Formal'),
+							content: assistantText('formal'),
 							attributes: { role: 'menuitem', 'data-polish': 'formal' },
 						}),
 						controlButtonMarkup({
-							content: t('简洁', 'Concise'),
+							content: assistantText('concise'),
 							attributes: { role: 'menuitem', 'data-polish': 'concise' },
 						}),
 						controlButtonMarkup({
-							content: t('风趣', 'Witty'),
+							content: assistantText('witty'),
 							attributes: { role: 'menuitem', 'data-polish': 'witty' },
 						}),
 					].join('');
@@ -828,7 +820,7 @@ export function bindMarkdownAiAssistant(
 							menuEvent.preventDefault();
 							menuEvent.stopPropagation();
 							const style = item.dataset.polish as PolishStyle;
-							const prompt = POLISH_INSTRUCTIONS[style][zh ? 'zh' : 'en'];
+							const prompt = POLISH_INSTRUCTIONS[style][locale];
 							removePolishMenu();
 							if (!selection) return;
 							openChatAction(prompt);
@@ -884,7 +876,7 @@ export function bindMarkdownAiAssistant(
 
 	// Empty-document prompt: placeholder text plus a space shortcut that opens the AI panel.
 	const emptyPrompt = createButtonElement({ className: 'ai-empty-prompt' });
-	emptyPrompt.innerHTML = `${iconMarkup('sparkles')}<span>${t('开始创作', 'Start writing')}</span><span class="ai-empty-shortcut">${t('，或按空格键唤起 AI 输入框', ', or press Space to ask AI')}</span>`;
+	emptyPrompt.innerHTML = `${iconMarkup('sparkles')}<span>${assistantText('startWriting')}</span><span class="ai-empty-shortcut">${assistantText('spaceHint')}</span>`;
 	host.append(emptyPrompt);
 	paintIcons(emptyPrompt);
 	syncEmptyPrompt = () => emptyPrompt.classList.toggle('visible', view.state.doc.length === 0 && !panel);
@@ -930,15 +922,15 @@ export function bindMarkdownAiAssistant(
 				event.preventDefault();
 				const range = view.state.selection.main;
 				if (range.empty) {
-					onError(new Error(t('请先选择要处理的内容', 'Select text first')));
+					onError(new Error(assistantText('selectFirst')));
 					view.focus();
 					return;
 				}
 				const action = button.dataset.mobileAiAction as 'summarize' | 'polish' | 'rewrite';
 				if (action === 'summarize') {
-					openChatAction(zh ? SUMMARIZE_INSTRUCTION_ZH : SUMMARIZE_INSTRUCTION_EN, 'ask');
+					openChatAction(summarizeInstructions[locale], 'ask');
 				} else if (action === 'polish') {
-					openChatAction(POLISH_INSTRUCTIONS.formal[zh ? 'zh' : 'en']);
+					openChatAction(POLISH_INSTRUCTIONS.formal[locale]);
 				} else {
 					openChatAction();
 				}

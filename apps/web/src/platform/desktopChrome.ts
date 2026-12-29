@@ -1,5 +1,6 @@
+import { workspaceText } from '../i18n/workspace';
 import { isDesktop } from './desktop';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 
 const dragSurfaces = '.sidebar-head, .workspace-top-row, #desktop-window-bar';
 const interactive =
@@ -18,15 +19,9 @@ export async function installDesktopChrome(kind: 'main' | 'settings' | 'shortcut
 	const bar = document.createElement('header');
 	bar.id = 'desktop-window-bar';
 	const updateTitle = () => {
-		bar.setAttribute('aria-label', locale === 'zh' ? '窗口' : 'Window');
+		bar.setAttribute('aria-label', workspaceText('window'));
 		bar.textContent =
-			kind === 'settings'
-				? t('settings')
-				: kind === 'shortcuts'
-					? locale === 'zh'
-						? '快捷键'
-						: 'Keyboard shortcuts'
-					: 'TrueSpace';
+			kind === 'settings' ? t('settings') : kind === 'shortcuts' ? workspaceText('shortcuts') : 'TrueSpace';
 	};
 	updateTitle();
 	document.addEventListener('truespace:locale-changed', updateTitle);

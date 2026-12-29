@@ -1,3 +1,4 @@
+import { workspaceText } from '../i18n/workspace';
 import { locale } from '../i18n';
 import { paintIcons } from './icons';
 import { navigate } from '../shell';
@@ -273,7 +274,7 @@ let chord: { stroke: string; expires: number } | null = null;
 let installed = false;
 
 function copy(value: { zh: string; en: string }): string {
-	return locale === 'zh' ? value.zh : value.en;
+	return value[locale];
 }
 
 function isEditable(target: EventTarget | null): boolean {
@@ -368,7 +369,7 @@ function shortcutMarkup(shortcuts: string[] = []): string {
 }
 
 function shortcutReferenceMarkup(title: string): string {
-	const placeholder = locale === 'zh' ? '搜索快捷键…' : 'Search shortcuts…';
+	const placeholder = workspaceText('shortcutSearch');
 	return `<label class="command-search"><span class="visually-hidden">${placeholder}</span>${inputMarkup({ type: 'search', attributes: { placeholder } })}</label><div class="command-results" role="region" aria-label="${title}" tabindex="0"></div>`;
 }
 
@@ -396,7 +397,7 @@ function bindShortcutReference(root: HTMLElement, source: AppCommand[]): void {
 							`<div class="command-result"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></div>`,
 					)
 					.join('')
-			: `<p class="command-empty" role="status">${locale === 'zh' ? '没有匹配的快捷键' : 'No matching shortcuts'}</p>`;
+			: `<p class="command-empty" role="status">${workspaceText('noShortcuts')}</p>`;
 		paintIcons(results);
 	};
 	input.addEventListener('input', paint);
@@ -414,7 +415,7 @@ export function openShortcutHelp(): void {
 		existing.close();
 		return;
 	}
-	const title = locale === 'zh' ? '快捷键' : 'Keyboard shortcuts';
+	const title = workspaceText('shortcuts');
 	const dialog = createModalDialog('medium', 'command-dialog');
 	dialog.setAttribute('aria-label', title);
 	dialog.innerHTML = `<div class="command-shell"><header><strong>${title}</strong><kbd>Esc</kbd></header>${shortcutReferenceMarkup(title)}</div>`;
@@ -431,7 +432,7 @@ export async function renderShortcutWindow(): Promise<void> {
 	const current = getCurrentWindow();
 	const root = document.querySelector<HTMLElement>('#app')!;
 	const paintWindow = () => {
-		const title = locale === 'zh' ? '快捷键' : 'Keyboard shortcuts';
+		const title = workspaceText('shortcuts');
 		document.title = `${title} · TrueSpace`;
 		const bar = document.querySelector('#desktop-window-bar');
 		if (bar) bar.textContent = title;

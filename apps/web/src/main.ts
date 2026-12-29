@@ -1,3 +1,4 @@
+import { workspaceText } from './i18n/workspace';
 import './styles.css';
 import './styles/tokens.css';
 import './styles/components.css';
@@ -16,7 +17,6 @@ import { installDesktopChrome } from './platform/desktopChrome';
 import { initializeSettingsSync, isSettingsWindow, parseSettingsTab } from './platform/desktopSettings';
 import { handleDesktopSessionEnd, hasSession, listenForSessionLifecycle } from './api/client';
 import { errorMessage, confirmAction, pageFromPath, registerBeforeLogout, registerRender, shell } from './shell';
-import { locale } from './i18n';
 import { installViewportSync } from './ui/viewport';
 import { clearAccountLocalData } from './utils/storage';
 import { installSessionEndHandling } from './sessionLifecycle';
@@ -116,13 +116,7 @@ async function initializeApplication(): Promise<void> {
 	await installDesktopCloseGuard(async () => {
 		await flushAllNoteCommits();
 		if (!hasUnsyncedNoteChanges()) return true;
-		return confirmAction(
-			locale === 'zh' ? '仍有未同步的便签' : 'Notes have not finished syncing',
-			locale === 'zh'
-				? '部分便签尚未同步。关闭后可尝试从本地草稿恢复，仍要关闭吗？'
-				: 'Some notes have not synced. Local drafts may be available on restart. Close the window?',
-			locale === 'zh' ? '关闭' : 'Close',
-		);
+		return confirmAction(workspaceText('unsyncedTitle'), workspaceText('unsyncedWarning'), workspaceText('close'));
 	});
 	await render();
 }

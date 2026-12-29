@@ -1,3 +1,4 @@
+import { outlineMessages } from '../i18n/outline';
 import type { EditorView } from '@codemirror/view';
 import type { PositionedMarkdownHeading } from '../editor/markdownLiveHeadings';
 import { showEditorHighlight } from '../editor/editorHighlights';
@@ -72,7 +73,7 @@ export function mountNoteOutline(options: NoteOutlineOptions): NoteOutlineHandle
 		const rail = document.createElement('div');
 		rail.className = 'note-outline-rail';
 		rail.setAttribute('role', 'navigation');
-		rail.setAttribute('aria-label', options.locale === 'zh' ? '章节位置' : 'Section positions');
+		rail.setAttribute('aria-label', outlineMessages(options.locale)('positions'));
 		const panel = document.createElement('div');
 		panel.className = 'note-outline-panel';
 		panel.setAttribute('role', 'menu');

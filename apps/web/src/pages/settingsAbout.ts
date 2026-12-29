@@ -1,3 +1,4 @@
+import { settingsText } from '../i18n/settings';
 import npmNoticesUrl from '../../../../third-party/npm-licenses.txt?url';
 import nativeNoticesUrl from '../../../../third-party/native-licenses.txt?url';
 import referenceNoticesUrl from '../../../../third-party/references-licenses.txt?url';
@@ -51,20 +52,18 @@ const credits = [
 	['Inter', 'https://github.com/rsms/inter', 'OFL-1.1', '文档字体', 'Documentation font'],
 ] as const;
 
-const label = (zh: string, en: string) => (locale === 'zh' ? zh : en);
-
 export function aboutMarkup(): string {
 	const arrow = iconMarkup('chevron-right', 'about-chevron');
 	const projects = credits
 		.map(
 			([name, url, license, zh, en]) =>
-				`<a class="about-project" href="${url}" target="_blank" rel="noopener noreferrer"><span class="about-project-name">${html(name)}${iconMarkup('chevron-right')}</span><small>${html(label(zh, en))}</small><span class="about-project-license">${html(license)}</span></a>`,
+				`<a class="about-project" href="${url}" target="_blank" rel="noopener noreferrer"><span class="about-project-name">${html(name)}${iconMarkup('chevron-right')}</span><small>${html({ zh, en }[locale])}</small><span class="about-project-license">${html(license)}</span></a>`,
 		)
 		.join('');
 	const licenses = [
-		['references', label('参考项目、图标与字体', 'References, icons and fonts')],
-		['npm', label('JavaScript 依赖', 'JavaScript dependencies')],
-		['native', label('Windows 原生依赖', 'Windows native dependencies')],
+		['references', settingsText('references')],
+		['npm', settingsText('javascript')],
+		['native', settingsText('windows')],
 	]
 		.map(
 			([id, title]) =>
@@ -72,17 +71,17 @@ export function aboutMarkup(): string {
 		)
 		.join('');
 	return `<div class="settings-about">
-		<header class="settings-modal-head"><h2 id="settings-modal-title-about">${label('关于与致谢', 'About & credits')}</h2></header>
-		<div class="about-identity"><img src="/truespace.svg" width="44" height="44" alt=""><div><strong>TrueSpace</strong><p>${label('文件、便签与日历，自在一处。', 'A space for your files, notes and calendars.')}</p></div></div>
-		<nav class="about-links" aria-label="${label('TrueSpace 相关链接', 'TrueSpace links')}"><a href="https://github.com/leisurefire/r2-webdav" target="_blank" rel="noopener noreferrer">${iconMarkup('code')}${label('项目仓库', 'Source repository')}</a><a href="/about/docs/" target="_blank" rel="noopener noreferrer">${iconMarkup('file-text')}${label('使用文档', 'Documentation')}</a></nav>
-		<div class="about-section"><h3>${label('开源致谢', 'Acknowledgements')}</h3><p class="about-description">${label('感谢开源社区提供的代码、图标和基础能力。', 'Built with code, icons and tools from the open-source community.')}</p>
+		<header class="settings-modal-head"><h2 id="settings-modal-title-about">${settingsText('credits')}</h2></header>
+		<div class="about-identity"><img src="/truespace.svg" width="44" height="44" alt=""><div><strong>TrueSpace</strong><p>${settingsText('summary')}</p></div></div>
+		<nav class="about-links" aria-label="${settingsText('links')}"><a href="https://github.com/leisurefire/r2-webdav" target="_blank" rel="noopener noreferrer">${iconMarkup('code')}${settingsText('repository')}</a><a href="/about/docs/" target="_blank" rel="noopener noreferrer">${iconMarkup('file-text')}${settingsText('docs')}</a></nav>
+		<div class="about-section"><h3>${settingsText('acknowledgements')}</h3><p class="about-description">${settingsText('thanks')}</p>
 			<div class="about-group">
-				<details class="about-disclosure"><summary>${iconMarkup('layout-grid')}<span class="about-row-copy"><strong>${label('依赖与素材', 'Projects & assets')}</strong><small>${label('编辑器、日历、图标与桌面框架', 'Editing, calendars, icons and desktop tools')}</small></span><span class="about-count">${credits.length}</span>${arrow}</summary><div class="about-projects">${projects}</div></details>
-				<details class="about-disclosure"><summary>${iconMarkup('rotate-ccw')}<span class="about-row-copy"><strong>${label('历史参考', 'Historical reference')}</strong><small>abersheeran/r2-webdav</small></span>${arrow}</summary><p class="about-history">${label('早期 WebDAV 实现参考并沿用了', 'The early WebDAV implementation referenced and reused portions of')} <a href="https://github.com/abersheeran/r2-webdav" target="_blank" rel="noopener noreferrer">abersheeran/r2-webdav</a>${label(' 的部分代码（上游目前采用 Apache-2.0）。TrueSpace 的架构和功能此后已大幅演进；此处仅标注相应代码的历史来源。', ' (upstream currently uses Apache-2.0). TrueSpace has since substantially evolved in architecture and functionality; this credit identifies the history of those portions.')}</p></details>
+				<details class="about-disclosure"><summary>${iconMarkup('layout-grid')}<span class="about-row-copy"><strong>${settingsText('assets')}</strong><small>${settingsText('assetsHint')}</small></span><span class="about-count">${credits.length}</span>${arrow}</summary><div class="about-projects">${projects}</div></details>
+				<details class="about-disclosure"><summary>${iconMarkup('rotate-ccw')}<span class="about-row-copy"><strong>${settingsText('history')}</strong><small>abersheeran/r2-webdav</small></span>${arrow}</summary><p class="about-history">${settingsText('historyHint')} <a href="https://github.com/abersheeran/r2-webdav" target="_blank" rel="noopener noreferrer">abersheeran/r2-webdav</a>${settingsText('upstream')}</p></details>
 			</div>
 		</div>
-		<div class="about-section"><h3>${label('开源许可', 'Open-source licenses')}</h3><p class="about-description">${label('版权声明与许可全文，可在此展开阅读。', 'Expand a section to read the copyright notices and full license texts.')}</p><div class="about-group">${licenses}</div></div>
-		<p class="about-footnote">${label('许可适用于各自的第三方内容。品牌名称与标识归相应权利人所有。', 'Licenses apply to their respective third-party material. Brands and logos belong to their owners.')}</p>
+		<div class="about-section"><h3>${settingsText('licenses')}</h3><p class="about-description">${settingsText('expand')}</p><div class="about-group">${licenses}</div></div>
+		<p class="about-footnote">${settingsText('licensesHint')}</p>
 	</div>`;
 }
 
@@ -103,7 +102,7 @@ export function installLicenseReaders(panel: HTMLElement): () => void {
 				if (!details.open || loaded || loading) return;
 				loading = true;
 				const pre = details.querySelector('pre')!;
-				pre.textContent = label('正在读取…', 'Loading…');
+				pre.textContent = settingsText('loading');
 				try {
 					const response = await fetch(urls[details.dataset.license!], { signal: controller.signal });
 					if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -112,11 +111,7 @@ export function installLicenseReaders(panel: HTMLElement): () => void {
 					pre.textContent = text;
 					loaded = true;
 				} catch {
-					if (!controller.signal.aborted)
-						pre.textContent = label(
-							'读取失败，请收起后重新展开重试。',
-							'Could not load. Close and expand this section to retry.',
-						);
+					if (!controller.signal.aborted) pre.textContent = settingsText('failed');
 				} finally {
 					loading = false;
 				}

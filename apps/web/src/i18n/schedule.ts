@@ -1,0 +1,53 @@
+import { defineMessages } from '../i18n';
+export const scheduleText = defineMessages({
+	tidy: { zh: '整理本周日程', en: 'Tidy this week' },
+	conflicts: { zh: '找出时间冲突', en: 'Find time conflicts' },
+	focus: { zh: '安排两个专注时段', en: 'Schedule two focus blocks' },
+	allDay: { zh: '全天', en: 'All day' },
+	create: { zh: '新建', en: 'Create' },
+	update: { zh: '修改', en: 'Update' },
+	delete: { zh: '删除', en: 'Delete' },
+	before: { zh: '原日程', en: 'Before' },
+	entireSeries: { zh: '将影响整个重复系列', en: 'Affects the entire series' },
+	after: { zh: '修改后 · ', en: 'After · ' },
+	title: { zh: 'AI 日程助手', en: 'AI schedule assistant' },
+	subtitle: {
+		zh: '描述想做的调整，确认后才会写入日历。',
+		en: 'Describe a change. Nothing is saved until you confirm.',
+	},
+	close: { zh: '关闭', en: 'Close' },
+	prompt: { zh: '你想怎样调整日程？', en: 'How should your schedule change?' },
+	example: {
+		zh: '例如：把明天下午的项目评审延后到 4 点，并在周五上午 10 点增加一小时复盘。',
+		en: 'For example: Move tomorrow’s project review to 4 PM and add a one-hour retrospective Friday at 10 AM.',
+	},
+	review: { zh: 'AI 生成的修改会在这里逐项预览。', en: 'Proposed changes will appear here for review.' },
+	safety: { zh: '使用现有 CalDAV 数据，不会自动执行', en: 'Uses existing CalDAV data · never auto-applies' },
+	preview: { zh: '生成预览', en: 'Generate preview' },
+	apply: { zh: '确认并应用', en: 'Confirm and apply' },
+	changed: { zh: '要求已更改，请重新生成预览。', en: 'Request changed. Generate a new preview.' },
+	thinking: { zh: '正在理解日程与时间范围…', en: 'Reading your schedule and time range…' },
+	ready: { zh: '日程修改计划已生成。', en: 'Your calendar plan is ready.' },
+	noChanges: {
+		zh: '没有可安全执行的修改，请补充更明确的时间或日程名称。',
+		en: 'There are no safe changes to apply. Add a clearer time or event name.',
+	},
+	invalid: { zh: '无法生成可靠的修改', en: 'Could not create a reliable plan' },
+	applying: { zh: '正在应用…', en: 'Applying…' },
+	refreshFailed: {
+		zh: '已应用 {applied} 项，失败 {failed} 项。未能刷新日历，请手动刷新。',
+		en: 'Applied {applied}. Failed: {failed}. Refresh the calendar to see the latest changes.',
+	},
+	noneApplied: {
+		zh: '日程修改全部失败，请刷新日历后重试。',
+		en: 'No changes were saved. Refresh the calendar and try again.',
+	},
+	failed: { zh: '应用失败', en: 'Apply failed' },
+	partial: {
+		zh: '已应用 {applied} 项，{failed} 项失败；日历已刷新',
+		en: 'Applied {applied}; {failed} failed. The calendar was refreshed.',
+	},
+	partialLabel: { zh: '应用未完全成功', en: 'Partially applied' },
+	appliedOne: { zh: '已应用 1 项日程修改', en: 'Applied 1 calendar change' },
+	applied: { zh: '已应用 {applied} 项日程修改', en: 'Applied {applied} calendar changes' },
+});

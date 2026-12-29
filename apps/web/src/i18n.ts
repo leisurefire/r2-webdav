@@ -70,6 +70,8 @@ const common = {
 		en: 'Choose which model handles each AI action in the note editor.',
 		zh: '为便签编辑器中的不同 AI 任务分别选择模型。',
 	},
+	aiActionCalendar: { zh: '日程规划', en: 'Calendar planning' },
+	aiActionChat: { zh: '便签问答', en: 'Note Q&A' },
 	aiActionGenerate: { en: 'Writing', zh: '写作' },
 	aiActionSummarize: { en: 'Summarize', zh: '总结' },
 	aiActionPolish: { en: 'Polish', zh: '润色' },

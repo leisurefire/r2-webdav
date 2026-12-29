@@ -1,3 +1,4 @@
+import { popupMessages } from '../i18n/popup';
 import type { DesktopMenuResult, MenuPopupRequest } from './desktopPopupTypes';
 import { sanitizeMenuMarkup } from './desktopMenuMarkup';
 import {
@@ -39,8 +40,7 @@ export function mountPopupMenu(
 		event.preventDefault();
 		complete({ reason: 'action', actionId: Number(item.dataset.popupAction) });
 	};
-	const searchChanged = () =>
-		filterSelectMenu(menu, search?.value ?? '', request.locale === 'zh' ? '没有匹配项' : 'No matches');
+	const searchChanged = () => filterSelectMenu(menu, search?.value ?? '', popupMessages(request.locale)('noMatches'));
 	search?.addEventListener('input', searchChanged);
 	menu.addEventListener('click', click);
 	const stopKeys = installMenuInteractions(menu, {

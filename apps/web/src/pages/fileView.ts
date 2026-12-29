@@ -1,7 +1,7 @@
+import { filesText } from '../i18n/files';
 import { formatLocale } from '../i18n/format';
 import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
 import type { FileEntry } from '@r2-webdav/shared-types';
-import { locale } from '../i18n';
 import { actionMenuMarkup, menuItemMarkup } from '../ui/markup';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 
@@ -58,27 +58,17 @@ export function sortedFileEntries(entries: FileEntry[], sort: FileSort): FileEnt
 }
 
 export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
-	const labels: Record<FileSort, string> =
-		locale === 'zh'
-			? {
-					'name-asc': '文件名 A-Z',
-					'name-desc': '文件名 Z-A',
-					'modified-desc': '修改时间：新到旧',
-					'modified-asc': '修改时间：旧到新',
-					'size-desc': '文件大小：大到小',
-					'size-asc': '文件大小：小到大',
-				}
-			: {
-					'name-asc': 'Name A-Z',
-					'name-desc': 'Name Z-A',
-					'modified-desc': 'Modified: newest',
-					'modified-asc': 'Modified: oldest',
-					'size-desc': 'Size: largest',
-					'size-asc': 'Size: smallest',
-				};
+	const labels: Record<FileSort, string> = {
+		'name-asc': filesText('name-asc'),
+		'name-desc': filesText('name-desc'),
+		'modified-desc': filesText('modified-desc'),
+		'modified-asc': filesText('modified-asc'),
+		'size-desc': filesText('size-desc'),
+		'size-asc': filesText('size-asc'),
+	};
 	const sortMenu = actionMenuMarkup({
 		icon: 'sort-asc',
-		label: `${locale === 'zh' ? '排序方式' : 'Sort files'} · ${labels[sort]}`,
+		label: `${filesText('sort')} · ${labels[sort]}`,
 		className: 'file-sort-menu',
 		items: fileSortValues
 			.map((value) =>
@@ -91,5 +81,5 @@ export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
 			)
 			.join(''),
 	});
-	return `<div class="file-view-tools">${collectionViewToggleMarkup(view, 'file', locale === 'zh' ? '文件视图' : 'File view')}${sortMenu}</div>`;
+	return `<div class="file-view-tools">${collectionViewToggleMarkup(view, 'file', filesText('view'))}${sortMenu}</div>`;
 }

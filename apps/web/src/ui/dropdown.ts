@@ -1,5 +1,5 @@
+import { workspaceText } from '../i18n/workspace';
 import { Check, ChevronDown, Search, createElement, type IconNode } from 'lucide';
-import { locale } from '../i18n';
 import { onDisconnect } from './lifecycle';
 import { createButtonElement, createInputElement } from './elements';
 import { isDesktop } from '../platform/desktop';
@@ -264,7 +264,7 @@ export function enhanceSelect(select: HTMLSelectElement, options: CustomSelectOp
 	};
 	const applySearch = () => {
 		if (!searchInput) return;
-		filterSelectMenu(menu, searchInput.value, locale === 'zh' ? '没有匹配项' : 'No matches');
+		filterSelectMenu(menu, searchInput.value, workspaceText('noMatches'));
 	};
 	const showWebMenu = () => {
 		if (destroyed || !root.isConnected || open || select.disabled) return;

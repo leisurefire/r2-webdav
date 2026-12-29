@@ -1,3 +1,4 @@
+import { testAccountText } from '../i18n/testAccount';
 import type {
 	BookmarkHub,
 	CalendarEvent,
@@ -9,7 +10,6 @@ import type {
 	NotePage,
 } from '@r2-webdav/shared-types';
 import { isRecord, isUuid } from '@r2-webdav/shared-types';
-import { locale } from '../i18n';
 import { normalizeCalendarEvent, validCalendarId } from '../calendarValidation';
 import {
 	MAX_NOTE_BODY_CHARACTERS,
@@ -177,8 +177,7 @@ function seedData(): LocalData {
 			{
 				path: 'Welcome.txt',
 				type: 'file',
-				content:
-					locale === 'zh' ? '测试数据仅保存在此浏览器中。' : 'This test workspace is stored only in this browser.',
+				content: testAccountText('localOnly'),
 				contentType: 'text/plain; charset=utf-8',
 				modifiedAt: timestamp,
 			},
@@ -187,11 +186,8 @@ function seedData(): LocalData {
 		notes: [
 			{
 				id: noteId,
-				title: locale === 'zh' ? '本地测试空间' : 'Test workspace',
-				content:
-					locale === 'zh'
-						? '更改仅保存在此浏览器中。测试账户不会连接后端或 AI 服务。'
-						: 'Changes stay in this browser. The test account never connects to the backend or AI services.',
+				title: testAccountText('title'),
+				content: testAccountText('intro'),
 				pinned: true,
 				archived: false,
 				createdAt: timestamp,

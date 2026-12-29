@@ -1,9 +1,9 @@
+import { scheduleText } from '../i18n/schedule';
 import { CalendarPlanError, calendarErrorMessage } from '../i18n/calendarErrors';
-import { dateFormatter } from '../i18n/format';
+import { formatNumber, dateFormatter } from '../i18n/format';
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/ai.css';
 import { aiModelForAction, api, MAX_AI_CONTEXT_CHARACTERS } from '../api/client';
-import { locale } from '../i18n';
 import { errorMessage, html, refreshIcons, toast } from '../shell';
 import { mountBottomSheet, type BottomSheetHandle } from '../ui/bottomSheet';
 import { buttonMarkup, controlButtonMarkup, iconButtonMarkup, spinnerMarkup, textareaMarkup } from '../ui/markup';
@@ -210,14 +210,13 @@ export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSum
 }
 
 function eventDetails(event: CalendarEvent): string {
-	const zh = locale === 'zh';
 	const format = dateFormatter({
 		dateStyle: 'medium',
 		timeStyle: event.allDay ? undefined : 'short',
 	});
 	const end = new Date(Date.parse(event.end) - (event.allDay ? 1 : 0));
 	const span = format.formatRange(new Date(event.start), end);
-	return [event.allDay ? (zh ? '全天' : 'All day') : '', span, event.location, event.description]
+	return [event.allDay ? scheduleText('allDay') : '', span, event.location, event.description]
 		.filter(Boolean)
 		.join(' · ');
 }
@@ -225,26 +224,20 @@ function eventDetails(event: CalendarEvent): string {
 function operationMarkup(operation: CalendarAiOperation): string {
 	const copy =
 		operation.action === 'create'
-			? locale === 'zh'
-				? '新建'
-				: 'Create'
+			? scheduleText('create')
 			: operation.action === 'update'
-				? locale === 'zh'
-					? '修改'
-					: 'Update'
-				: locale === 'zh'
-					? '删除'
-					: 'Delete';
+				? scheduleText('update')
+				: scheduleText('delete');
 	const event = operation.event;
 	const before =
 		operation.action === 'update'
-			? `<small>${locale === 'zh' ? '原日程' : 'Before'} · ${html(operation.before.title)} · ${html(eventDetails(operation.before))}</small>`
+			? `<small>${scheduleText('before')} · ${html(operation.before.title)} · ${html(eventDetails(operation.before))}</small>`
 			: '';
 	const series =
 		operation.action !== 'create' && (event.seriesStart || event.recurrence === 'yearly')
-			? `<small class="calendar-series-warning">${locale === 'zh' ? '将影响整个重复系列' : 'Affects the entire series'}</small>`
+			? `<small class="calendar-series-warning">${scheduleText('entireSeries')}</small>`
 			: '';
-	return `<article class="calendar-ai-operation calendar-ai-operation--${operation.action}"><span class="calendar-ai-op-icon"><i data-lucide="${operation.action === 'create' ? 'plus' : operation.action === 'update' ? 'pencil' : 'trash-2'}"></i></span><div><span class="calendar-ai-op-kind">${copy}</span><strong>${html(event.title)}</strong>${before}<small>${operation.action === 'update' ? (locale === 'zh' ? '修改后 · ' : 'After · ') : ''}${html(eventDetails(event))}</small>${series}</div></article>`;
+	return `<article class="calendar-ai-operation calendar-ai-operation--${operation.action}"><span class="calendar-ai-op-icon"><i data-lucide="${operation.action === 'create' ? 'plus' : operation.action === 'update' ? 'pencil' : 'trash-2'}"></i></span><div><span class="calendar-ai-op-kind">${copy}</span><strong>${html(event.title)}</strong>${before}<small>${operation.action === 'update' ? scheduleText('after') : ''}${html(eventDetails(event))}</small>${series}</div></article>`;
 }
 
 async function applyPlan(
@@ -276,7 +269,6 @@ export async function openCalendarAi(
 	events: CalendarEvent[],
 	onApplied: () => Promise<void>,
 ): Promise<void> {
-	const zh = locale === 'zh';
 	const root = document.querySelector<HTMLElement>('.calendar-app');
 	if (!root) return;
 	if (activeCalendarAiClose) {
@@ -286,19 +278,15 @@ export async function openCalendarAi(
 	const panel = document.createElement('aside');
 	panel.className = 'calendar-ai-panel note-ai-chat-panel workspace-rail workspace-rail-right';
 	panel.setAttribute('aria-labelledby', 'calendar-ai-title');
-	const suggestions = (
-		zh
-			? ['整理本周日程', '找出时间冲突', '安排两个专注时段']
-			: ['Tidy this week', 'Find time conflicts', 'Schedule two focus blocks']
-	)
+	const suggestions = [scheduleText('tidy'), scheduleText('conflicts'), scheduleText('focus')]
 		.map((item) => controlButtonMarkup({ content: html(item), attributes: { 'data-ai-suggestion': item } }))
 		.join('');
 	panel.innerHTML = `<div class="calendar-ai-shell">
-		<header class="calendar-ai-head note-ai-chat-head workspace-rail-head"><span class="calendar-ai-mark"><i data-lucide="sparkles"></i></span><div><h2 id="calendar-ai-title">${zh ? 'AI 日程助手' : 'AI schedule assistant'}</h2><p>${zh ? '描述想做的调整，确认后才会写入日历。' : 'Describe a change. Nothing is saved until you confirm.'}</p></div>${iconButtonMarkup({ icon: 'x', label: zh ? '关闭' : 'Close', attributes: { 'data-ai-close': true } })}</header>
-		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${zh ? '你想怎样调整日程？' : 'How should your schedule change?'}</label>${textareaMarkup({ className: 'input', attributes: { id: 'calendar-ai-prompt', rows: 4, placeholder: zh ? '例如：把明天下午的项目评审延后到 4 点，并在周五上午 10 点增加一小时复盘。' : 'For example: Move tomorrow’s project review to 4 PM and add a one-hour retrospective Friday at 10 AM.' } })}
+		<header class="calendar-ai-head note-ai-chat-head workspace-rail-head"><span class="calendar-ai-mark"><i data-lucide="sparkles"></i></span><div><h2 id="calendar-ai-title">${scheduleText('title')}</h2><p>${scheduleText('subtitle')}</p></div>${iconButtonMarkup({ icon: 'x', label: scheduleText('close'), attributes: { 'data-ai-close': true } })}</header>
+		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${scheduleText('prompt')}</label>${textareaMarkup({ className: 'input', attributes: { id: 'calendar-ai-prompt', rows: 4, placeholder: scheduleText('example') } })}
 		<div class="calendar-ai-suggestions">${suggestions}</div>
-		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite" data-bottom-sheet-scroll><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${zh ? 'AI 生成的修改会在这里逐项预览。' : 'Proposed changes will appear here for review.'}</p></div></div></div>
-		<footer class="calendar-ai-actions"><span><i data-lucide="shield-check"></i>${zh ? '使用现有 CalDAV 数据，不会自动执行' : 'Uses existing CalDAV data · never auto-applies'}</span>${buttonMarkup({ label: zh ? '生成预览' : 'Generate preview', attributes: { 'data-ai-generate': true } })}${buttonMarkup({ label: zh ? '确认并应用' : 'Confirm and apply', tone: 'primary', attributes: { 'data-ai-apply': true, disabled: true } })}</footer>
+		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite" data-bottom-sheet-scroll><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${scheduleText('review')}</p></div></div></div>
+		<footer class="calendar-ai-actions"><span><i data-lucide="shield-check"></i>${scheduleText('safety')}</span>${buttonMarkup({ label: scheduleText('preview'), attributes: { 'data-ai-generate': true } })}${buttonMarkup({ label: scheduleText('apply'), tone: 'primary', attributes: { 'data-ai-apply': true, disabled: true } })}</footer>
 	</div>`;
 	root.append(panel);
 	root.classList.add('calendar-ai-sidebar-open');
@@ -334,7 +322,7 @@ export async function openCalendarAi(
 		plan = null;
 		apply.disabled = true;
 		generate.disabled = false;
-		result.textContent = zh ? '要求已更改，请重新生成预览。' : 'Request changed. Generate a new preview.';
+		result.textContent = scheduleText('changed');
 	};
 	prompt.addEventListener('input', resetPreview);
 	panel.querySelector('[data-ai-close]')?.addEventListener('click', () => sheet?.requestClose());
@@ -354,13 +342,13 @@ export async function openCalendarAi(
 		generate.disabled = true;
 		apply.disabled = true;
 		plan = null;
-		result.innerHTML = `<div class="calendar-ai-loading" role="status">${spinnerMarkup}<p>${zh ? '正在理解日程与时间范围…' : 'Reading your schedule and time range…'}</p></div>`;
+		result.innerHTML = `<div class="calendar-ai-loading" role="status">${spinnerMarkup}<p>${scheduleText('thinking')}</p></div>`;
 		const requestController = new AbortController();
 		controller = requestController;
 		try {
 			let answer = '';
 			const snapshot = calendarAiSnapshot(events, calendar);
-			apply.textContent = zh ? '确认并应用' : 'Confirm and apply';
+			apply.textContent = scheduleText('apply');
 			await api.ai(
 				{
 					model: aiModelForAction('calendar'),
@@ -373,12 +361,12 @@ export async function openCalendarAi(
 			);
 			if (controller !== requestController || closed) return;
 			plan = parseCalendarAiPlan(answer, snapshot.events, calendar.id);
-			result.innerHTML = `<div class="calendar-ai-summary"><i data-lucide="sparkles"></i><p>${html(plan.summary || (zh ? '日程修改计划已生成。' : 'Your calendar plan is ready.'))}</p></div>${plan.operations.length ? `<div class="calendar-ai-operations">${plan.operations.map(operationMarkup).join('')}</div>` : plan.summary ? '' : `<div class="calendar-ai-empty"><i data-lucide="message-circle-question"></i><p>${zh ? '没有可安全执行的修改，请补充更明确的时间或日程名称。' : 'There are no safe changes to apply. Add a clearer time or event name.'}</p></div>`}`;
+			result.innerHTML = `<div class="calendar-ai-summary"><i data-lucide="sparkles"></i><p>${html(plan.summary || scheduleText('ready'))}</p></div>${plan.operations.length ? `<div class="calendar-ai-operations">${plan.operations.map(operationMarkup).join('')}</div>` : plan.summary ? '' : `<div class="calendar-ai-empty"><i data-lucide="message-circle-question"></i><p>${scheduleText('noChanges')}</p></div>`}`;
 			apply.disabled = plan.operations.length === 0;
 			refreshIcons(panel);
 		} catch (error) {
 			if (requestController.signal.aborted) return;
-			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${zh ? '无法生成可靠的修改' : 'Could not create a reliable plan'}</strong><p>${html(calendarErrorMessage(error))}</p></div></div>`;
+			result.innerHTML = `<div class="calendar-ai-error"><i data-lucide="circle-alert"></i><div><strong>${scheduleText('invalid')}</strong><p>${html(calendarErrorMessage(error))}</p></div></div>`;
 			refreshIcons(panel);
 		} finally {
 			if (controller === requestController) {
@@ -391,7 +379,7 @@ export async function openCalendarAi(
 		if (!plan || plan.operations.length === 0) return;
 		apply.disabled = true;
 		generate.disabled = true;
-		apply.textContent = zh ? '正在应用…' : 'Applying…';
+		apply.textContent = scheduleText('applying');
 		try {
 			const confirmed = plan;
 			plan = null;
@@ -400,42 +388,35 @@ export async function openCalendarAi(
 				await onApplied();
 			} catch {
 				toast(
-					zh
-						? `已应用 ${outcome.applied} 项，失败 ${outcome.failed} 项。未能刷新日历，请手动刷新。`
-						: `Applied ${outcome.applied}. Failed: ${outcome.failed}. Refresh the calendar to see the latest changes.`,
+					scheduleText('refreshFailed', {
+						applied: formatNumber(outcome.applied),
+						failed: formatNumber(outcome.failed),
+					}),
 				);
 				close();
 				return;
 			}
 			if (outcome.applied === 0) {
-				toast(
-					zh ? '日程修改全部失败，请刷新日历后重试。' : 'No changes were saved. Refresh the calendar and try again.',
-				);
-				apply.textContent = zh ? '应用失败' : 'Apply failed';
+				toast(scheduleText('noneApplied'));
+				apply.textContent = scheduleText('failed');
 				return;
 			}
 			if (outcome.failed > 0) {
 				toast(
-					zh
-						? `已应用 ${outcome.applied} 项，${outcome.failed} 项失败；日历已刷新`
-						: `Applied ${outcome.applied}; ${outcome.failed} failed. The calendar was refreshed.`,
+					scheduleText('partial', { applied: formatNumber(outcome.applied), failed: formatNumber(outcome.failed) }),
 				);
-				apply.textContent = zh ? '应用未完全成功' : 'Partially applied';
+				apply.textContent = scheduleText('partialLabel');
 				return;
 			}
 			toast(
 				outcome.applied === 1
-					? zh
-						? '已应用 1 项日程修改'
-						: 'Applied 1 calendar change'
-					: zh
-						? `已应用 ${outcome.applied} 项日程修改`
-						: `Applied ${outcome.applied} calendar changes`,
+					? scheduleText('appliedOne')
+					: scheduleText('applied', { applied: formatNumber(outcome.applied) }),
 			);
 			close();
 		} catch (error) {
 			toast(errorMessage(error));
-			apply.textContent = zh ? '应用失败' : 'Apply failed';
+			apply.textContent = scheduleText('failed');
 		} finally {
 			generate.disabled = false;
 		}

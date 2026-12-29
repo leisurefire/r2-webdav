@@ -1,3 +1,4 @@
+import { loginText } from '../i18n/login';
 import { locale, t } from '../i18n';
 import {
 	actionCardMarkup,
@@ -22,9 +23,9 @@ export function loginViewMarkup(): string {
 		${controlButtonMarkup({ content: `${iconMarkup('languages')}<span lang="${locale === 'zh' ? 'en' : 'zh-CN'}">${html(t('language'))}</span>`, className: 'login-language language-button', attributes: { id: 'language-toggle' } })}
 		<section class="login-intro" aria-hidden="true">
 			${brandMarkup({ className: 'intro-brand' })}
-			<div class="intro-copy"><span class="intro-index">${locale === 'zh' ? '你的日常，自有空间' : 'A little space for your everyday'}</span><h1>${html(t('hero'))}</h1><p>${html(t('heroCopy'))}</p>
+			<div class="intro-copy"><span class="intro-index">${loginText('eyebrow')}</span><h1>${html(t('hero'))}</h1><p>${html(t('heroCopy'))}</p>
 			<div class="login-modules">${modules.map((module) => `<span>${iconMarkup(module.icon)}${html(module.label)}</span>`).join('')}</div></div>
-			<div class="login-intro-footer"><span>TrueSpace</span><span>${locale === 'zh' ? '简单 · 专注 · 有序' : 'Simple. Focused. Organized.'}</span></div>
+			<div class="login-intro-footer"><span>TrueSpace</span><span>${loginText('footer')}</span></div>
 		</section>
 		<section class="login-panel" aria-labelledby="login-title"><div class="login-box">
 			${brandMarkup({ className: 'login-brand' })}
@@ -35,9 +36,9 @@ export function loginViewMarkup(): string {
 				${buttonMarkup({ label: t('continue'), icon: 'chevron-right', iconPosition: 'end', tone: 'primary', type: 'submit', attributes: { id: 'login-submit' } })}
 			</form>
 			<div id="login-error" tabindex="-1"></div>
-			<div class="login-divider"><span>${locale === 'zh' ? '或' : 'or'}</span></div>
-			${actionCardMarkup({ title: locale === 'zh' ? '使用测试账户' : 'Try a test account', description: locale === 'zh' ? '数据仅保存在此浏览器' : 'Data stays in this browser', icon: 'laptop', className: 'test-account-card', attributes: { id: 'test-account-enter' } })}
-			<p class="login-footnote">${locale === 'zh' ? '测试账户无需密码，不连接后端或 AI 服务。' : 'No password needed for the test account. No backend or AI connections.'}</p>
+			<div class="login-divider"><span>${loginText('or')}</span></div>
+			${actionCardMarkup({ title: loginText('testAccount'), description: loginText('localOnly'), icon: 'laptop', className: 'test-account-card', attributes: { id: 'test-account-enter' } })}
+			<p class="login-footnote">${loginText('testHint')}</p>
 		</div></section>
 	</main>`;
 }

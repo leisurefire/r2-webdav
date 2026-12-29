@@ -1,3 +1,4 @@
+import { notesText } from '../i18n/notes';
 import { formatDateTime } from '../i18n/format';
 import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
@@ -37,7 +38,7 @@ import {
 let pendingWikiHeading: { noteId: string; heading: string } | null = null;
 
 export function notePathMarkup(note: Note): string {
-	const title = note.title.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note');
+	const title = note.title.trim() || notesText('untitled');
 	const crumbs: string[] = [];
 	for (const folder of noteFolderPath(noteFolders, note.folderId)) {
 		if (crumbs.length) crumbs.push(iconMarkup('chevron-right', 'note-path-separator'));
@@ -54,7 +55,7 @@ export function notePathMarkup(note: Note): string {
 	crumbs.push(
 		`<span class="note-path-item current" aria-current="page" data-note-path-title title="${html(title)}">${html(title)}</span>`,
 	);
-	return `<nav class="collection-path note-location note-head-path note-path" data-note-path-id="${html(note.id)}" aria-label="${locale === 'zh' ? '当前便签路径' : 'Current note path'}">${crumbs.join('')}</nav>`;
+	return `<nav class="collection-path note-location note-head-path note-path" data-note-path-id="${html(note.id)}" aria-label="${notesText('path')}">${crumbs.join('')}</nav>`;
 }
 
 export function revealNoteFolderInTree(folderId: string | null): void {
@@ -208,13 +209,7 @@ export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPr
 		const modeButton = toolbar.querySelector<HTMLElement>('[data-note-editing-mode]');
 		if (modeButton) {
 			const sourceMode = preferences.editingMode === 'source';
-			const label = sourceMode
-				? locale === 'zh'
-					? '切换到实时预览'
-					: 'Switch to Live Preview'
-				: locale === 'zh'
-					? '切换到源码模式'
-					: 'Switch to source mode';
+			const label = sourceMode ? notesText('livePreview') : notesText('sourceMode');
 			modeButton.setAttribute('aria-label', label);
 			modeButton.setAttribute('title', label);
 			modeButton.setAttribute('aria-pressed', String(sourceMode));
@@ -231,25 +226,18 @@ export function applyNoteViewPreferences(noteId: string, preferences: NoteViewPr
 export function noteActionControlsMarkup(selected: Note, includeRefresh = false, mobile = false): string {
 	const saveState = noteCommitStates.get(selected.id)?.status ?? 'synced';
 	const preferences = noteViewPreferences(selected.id);
-	const exportLabel = locale === 'zh' ? '导出 Markdown' : 'Export Markdown';
-	const moveLabel = locale === 'zh' ? '移动到' : 'Move to';
-	const moreLabel = locale === 'zh' ? '更多操作' : 'More actions';
-	const aiLabel = locale === 'zh' ? '询问 AI' : 'Ask AI';
-	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
-	const findLabel = locale === 'zh' ? '查找正文' : 'Find in content';
-	const fontLabel = locale === 'zh' ? '字型' : 'Font';
-	const serifLabel = locale === 'zh' ? '衬线' : 'Serif';
-	const sansLabel = locale === 'zh' ? '非衬线' : 'Sans serif';
-	const fullWidthLabel = locale === 'zh' ? '全宽' : 'Full width';
-	const lineNumbersLabel = locale === 'zh' ? '显示行号' : 'Show line numbers';
-	const editingModeLabel =
-		preferences.editingMode === 'source'
-			? locale === 'zh'
-				? '切换到实时预览'
-				: 'Switch to Live Preview'
-			: locale === 'zh'
-				? '切换到源码模式'
-				: 'Switch to source mode';
+	const exportLabel = notesText('export');
+	const moveLabel = notesText('moveTo');
+	const moreLabel = notesText('more');
+	const aiLabel = notesText('ask');
+	const refreshLabel = notesText('sync');
+	const findLabel = notesText('find');
+	const fontLabel = notesText('font');
+	const serifLabel = notesText('serif');
+	const sansLabel = notesText('sansSerif');
+	const fullWidthLabel = notesText('fullWidth');
+	const lineNumbersLabel = notesText('lineNumbers');
+	const editingModeLabel = preferences.editingMode === 'source' ? notesText('livePreview') : notesText('sourceMode');
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
 	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${formatDateTime(new Date(selected.updatedAt))}</time>`;
 	const fontChoice = (font: 'sans' | 'serif', label: string) =>
@@ -384,8 +372,8 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 			'data-note-title': true,
 			rows: 1,
 			maxlength: 200,
-			placeholder: locale === 'zh' ? '无标题便签' : 'Untitled note',
-			'aria-label': locale === 'zh' ? '便签标题' : 'Note title',
+			placeholder: notesText('untitled'),
+			'aria-label': notesText('title'),
 		},
 	});
 	const formatButton = (format: string, marker: string, icon: string, label: string) =>
@@ -403,18 +391,18 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 	return `<section class="note-editor ${mobile ? 'note-editor-mobile' : 'note-editor-desktop'} ${preferences.fullWidth ? 'note-width-full' : ''} ${preferences.font === 'serif' ? 'note-font-serif' : ''} ${preferences.lineNumbers ? 'note-line-numbers' : ''} ${preferences.editingMode === 'source' ? 'note-source-mode' : ''}" data-note-editor-id="${html(selected.id)}">
 		${!mobile ? noteToolbarMarkup(selected) : ''}
 		<form data-note-form>
-			${mobile ? `<div class="note-editor-head">${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '返回' : 'Back', className: 'row-action note-mobile-back', attributes: { 'data-note-close': true } })}${notePathMarkup(selected)}${noteActionControlsMarkup(selected, false, true)}</div>` : ''}
-			<div class="note-compose" data-note-compose><div class="note-document"><div class="note-source note-source-pending" data-note-source aria-label="${t('markdown')}" aria-busy="true"><div class="note-heading">${titleDisplay}${titleEditor}</div></div></div><aside class="note-outline" data-note-outline aria-label="${locale === 'zh' ? '章节位置' : 'Section positions'}"></aside></div>
+			${mobile ? `<div class="note-editor-head">${iconButtonMarkup({ icon: 'chevron-left', label: notesText('back'), className: 'row-action note-mobile-back', attributes: { 'data-note-close': true } })}${notePathMarkup(selected)}${noteActionControlsMarkup(selected, false, true)}</div>` : ''}
+			<div class="note-compose" data-note-compose><div class="note-document"><div class="note-source note-source-pending" data-note-source aria-label="${t('markdown')}" aria-busy="true"><div class="note-heading">${titleDisplay}${titleEditor}</div></div></div><aside class="note-outline" data-note-outline aria-label="${notesText('sectionPositions')}"></aside></div>
 			${
 				mobile
-					? `<div class="note-mobile-edit-tools" data-mobile-editor-tools aria-label="${locale === 'zh' ? '编辑工具' : 'Editing tools'}">
-				${formatButton('bold', '**', 'bold', locale === 'zh' ? '粗体' : 'Bold')}
-				${formatButton('italic', '*', 'italic', locale === 'zh' ? '斜体' : 'Italic')}
-				${formatButton('code', '\u0060', 'code', locale === 'zh' ? '行内代码' : 'Inline code')}
+					? `<div class="note-mobile-edit-tools" data-mobile-editor-tools aria-label="${notesText('tools')}">
+				${formatButton('bold', '**', 'bold', notesText('bold'))}
+				${formatButton('italic', '*', 'italic', notesText('italic'))}
+				${formatButton('code', '\u0060', 'code', notesText('code'))}
 				<span class="note-mobile-tool-divider"></span>
 				${mobileAiButton('summarize', t('aiActionSummarize'))}
 				${mobileAiButton('polish', t('aiActionPolish'))}
-				${mobileAiButton('rewrite', locale === 'zh' ? '修改' : 'Edit')}
+				${mobileAiButton('rewrite', notesText('edit'))}
 			</div>`
 					: ''
 			}
@@ -551,7 +539,7 @@ export function syncNoteTitle(note: Note, source?: HTMLTextAreaElement): void {
 		.querySelectorAll<HTMLElement>(`.note-location[data-note-path-id="${CSS.escape(note.id)}"]`)
 		.forEach((location) => {
 			const locationTitle = location?.querySelector<HTMLElement>('[data-note-path-title]');
-			const title = note.title.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note');
+			const title = note.title.trim() || notesText('untitled');
 			if (locationTitle) {
 				locationTitle.textContent = title;
 				locationTitle.title = title;
@@ -691,16 +679,12 @@ export function bindNoteEditor(
 			if (!linked) linked = resolveWikiNote(target, await loadActiveNoteLinkIndex(target), noteFolders);
 			if (request !== wikiLinkRequest || !root.isConnected) return;
 			if (!linked) {
-				toast(
-					locale === 'zh'
-						? `未找到链接的便签：${target.split('#', 1)[0]}`
-						: `Linked note not found: ${target.split('#', 1)[0]}`,
-				);
+				toast(notesText('missingLink', { title: target.split('#', 1)[0] }));
 				return;
 			}
 			if (linked.id === selected.id) {
 				if (headingTarget && !scrollToCurrentHeading?.(headingTarget))
-					toast(locale === 'zh' ? `未找到章节：${headingTarget}` : `Section not found: ${headingTarget}`);
+					toast(notesText('missingHeading', { heading: headingTarget }));
 				return;
 			}
 			await flushNoteCommit(selected.id);
@@ -736,7 +720,7 @@ export function bindNoteEditor(
 		const normalized = title.value.replace(/[\r\n]+/g, ' ');
 		if (normalized !== title.value) title.value = normalized;
 		resizeTitle();
-		const nextTitle = title.value.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note');
+		const nextTitle = title.value.trim() || notesText('untitled');
 		optimisticallyUpdateNote(data, selected, { title: nextTitle });
 		syncNoteTitle(selected, title);
 		reorderVisibleNoteCards(data);
@@ -785,9 +769,8 @@ export function bindNoteEditor(
 						if (immediate) void flushNoteCommit(selected.id);
 					},
 					onHeadingsChange: (headings) => outlineController?.update(headings),
-					onImageTooLarge: () =>
-						toast(locale === 'zh' ? '图片超过 256 KB，暂不允许粘贴' : 'Images over 256 KB cannot be pasted yet'),
-					onImageReadError: () => toast(locale === 'zh' ? '无法读取粘贴的图片' : 'Could not read the pasted image'),
+					onImageTooLarge: () => toast(notesText('imageTooLarge')),
+					onImageReadError: () => toast(notesText('pasteFailed')),
 				});
 				source.addEventListener('truespace:note-view-preferences', (event) => {
 					const next = (event as CustomEvent<NoteViewPreferences>).detail;
@@ -804,7 +787,7 @@ export function bindNoteEditor(
 					pendingWikiHeading = null;
 					requestAnimationFrame(() => {
 						if (view.dom.isConnected && !scrollToMarkdownHeading(view, headingTarget))
-							toast(locale === 'zh' ? `未找到章节：${headingTarget}` : `Section not found: ${headingTarget}`);
+							toast(notesText('missingHeading', { heading: headingTarget }));
 					});
 				}
 				if (searchRequested) {
@@ -847,7 +830,7 @@ export function bindNoteEditor(
 					const ai = bindMarkdownAiAssistant(view, source, locale, {
 						onError: (error) => toast(errorMessage(error)),
 						noteId: selected.id,
-						noteTitle: () => title.value.trim() || (locale === 'zh' ? '无标题便签' : 'Untitled note'),
+						noteTitle: () => title.value.trim() || notesText('untitled'),
 						onTitleChange: (nextTitle) => {
 							optimisticallyUpdateNote(data, selected, { title: nextTitle });
 							title.value = nextTitle;
@@ -869,10 +852,10 @@ export function bindNoteEditor(
 				const status = host.querySelector<HTMLElement>('[data-note-save-status]');
 				if (!status) continue;
 				status.dataset.state = 'failed';
-				status.title = locale === 'zh' ? '编辑器加载失败' : 'Editor failed to load';
+				status.title = notesText('loadFailed');
 				status.setAttribute('aria-label', status.title);
 			}
-			toast(locale === 'zh' ? '编辑器加载失败，无法同步修改' : 'Editor failed to load; changes cannot sync');
+			toast(notesText('cannotSave'));
 		});
 	actionButtons('[data-note-export]').forEach((button) =>
 		button.addEventListener('click', () => {
@@ -899,11 +882,7 @@ export function bindNoteEditor(
 	};
 	actionButtons('[data-note-move]').forEach((button) =>
 		button.addEventListener('click', async () => {
-			const destination = await openFolderDialog(
-				locale === 'zh' ? '移动便签' : 'Move note',
-				noteFolders,
-				selected.folderId ?? null,
-			);
+			const destination = await openFolderDialog(notesText('moveNote'), noteFolders, selected.folderId ?? null);
 			if (destination === undefined || (!selected.archived && destination === (selected.folderId ?? null))) return;
 			updateStructure({ archived: false, folderId: destination });
 		}),

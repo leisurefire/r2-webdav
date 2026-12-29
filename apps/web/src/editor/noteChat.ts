@@ -1,3 +1,4 @@
+import { chatMessages } from '../i18n/chat';
 import { errorMessage } from '../i18n/errors';
 import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
@@ -152,8 +153,7 @@ export function bindNoteContextChat(
 	const trigger = root?.querySelector<HTMLButtonElement>('[data-note-ai-chat]');
 	if (!root || !trigger || !compose) return () => {};
 	const noteId = options.noteId || root.dataset.noteEditorId || 'unknown';
-	const zh = locale === 'zh';
-	const t = (zhText: string, enText: string): string => (zh ? zhText : enText);
+	const chatText = chatMessages(locale);
 	let panel: HTMLElement | null = null;
 	let sheet: BottomSheetHandle | null = null;
 	let controller: AbortController | null = null;
@@ -250,9 +250,11 @@ export function bindNoteContextChat(
 			? view.state.doc.lineAt(Math.max(selection.from, selection.to - 1)).number
 			: view.state.doc.lines;
 		const baseContextLabel = hasSelection
-			? t(`已选 ${endLine - startLine + 1} 行`, `${endLine - startLine + 1} selected lines`)
-			: options.noteTitle?.() || t('当前便签', 'Current note');
-		const contextLabel = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
+			? chatText(endLine - startLine + 1 === 1 ? 'linesOne' : 'lines', {
+					count: formatNumber(endLine - startLine + 1, undefined, locale),
+				})
+			: options.noteTitle?.() || chatText('currentNote');
+		const contextLabel = contextTruncated ? `${baseContextLabel} · ${chatText('truncated')}` : baseContextLabel;
 		const contextKey = `${selection.from}:${selection.to}:${documentLength}:${contextText.slice(0, 80)}`;
 		chatRange = hasSelection ? { from: selection.from, to: selection.to } : { from: 0, to: documentLength };
 		const quickAction = (prompt: string, mode: 'ask' | 'edit', label: string, icon: string) =>
@@ -262,14 +264,14 @@ export function bindNoteContextChat(
 			});
 		const welcomeHtml = () => `<section class="note-ai-chat-welcome">
 			<span class="note-ai-welcome-mark"><i data-lucide="sparkles"></i></span>
-			<h2>${hasSelection ? t('处理选中内容', 'Work with the selection') : t('处理当前便签', 'Work with this note')}</h2>
+			<h2>${hasSelection ? chatText('useSelection') : chatText('useNote')}</h2>
 			<div class="note-ai-quick-actions">
-				${quickAction(t('用一句话概括主旨，再列出关键依据和未决问题，标明出处。', 'State the main point in one sentence, then list evidence and open questions with sources.'), 'ask', t('总结要点', 'Summarize'), 'list-collapse')}
-				${quickAction(t('提取尚未完成的待办，按任务、负责人、截止时间列出。缺失字段写“未注明”，没有待办时直接说明。', 'List outstanding tasks, owners and deadlines. Mark missing values as unspecified. Say if there are no tasks.'), 'ask', t('提取待办', 'Extract tasks'), 'list-checks')}
-				${quickAction(t('核对日期、数字、术语和前后结论，列出有依据的矛盾及各自出处。没有发现时直接说明。', 'Check dates, figures, terminology and conclusions for contradictions. Cite both passages or say none were found.'), 'ask', t('检查前后矛盾', 'Check consistency'), 'book-open')}
-				${quickAction(t('按现有内容整理 Markdown 标题和层级，保留全部事实、链接和代码，避免改写原句。', 'Organize the existing content under Markdown headings. Retain all facts, links, code and original wording.'), 'edit', t('整理结构', 'Organize sections'), 'list-tree')}
-				${quickAction(t('只修正错别字、语法和标点，保留作者的语气与 Markdown 格式。', 'Correct spelling, grammar and punctuation only. Preserve voice and Markdown formatting.'), 'edit', t('校对文字', 'Proofread'), 'spell-check')}
-				${quickAction(t('接着末尾写一段，沿用当前语气与格式，避免重复或虚构具体数据。', 'Append one paragraph in the same voice and format without repeating text or inventing figures.'), 'edit', t('继续创作', 'Continue writing'), 'pencil-line')}
+				${quickAction(chatText('summarizePrompt'), 'ask', chatText('summarize'), 'list-collapse')}
+				${quickAction(chatText('tasksPrompt'), 'ask', chatText('extractTasks'), 'list-checks')}
+				${quickAction(chatText('consistencyPrompt'), 'ask', chatText('checkConsistency'), 'book-open')}
+				${quickAction(chatText('organizePrompt'), 'edit', chatText('organize'), 'list-tree')}
+				${quickAction(chatText('proofreadPrompt'), 'edit', chatText('proofread'), 'spell-check')}
+				${quickAction(chatText('continuePrompt'), 'edit', chatText('continueWriting'), 'pencil-line')}
 			</div>
 		</section>`;
 		let sessions: NoteChatSession[] = [];
@@ -278,7 +280,7 @@ export function bindNoteContextChat(
 		let selectedModel = aiModelForAction(chatMode === 'edit' ? 'rewrite' : 'chat');
 		let session: NoteChatSession = {
 			id: crypto.randomUUID(),
-			title: t('新对话', 'New chat'),
+			title: chatText('newChat'),
 			createdAt: new Date().toISOString(),
 			updatedAt: new Date().toISOString(),
 			contextKey,
@@ -301,18 +303,18 @@ export function bindNoteContextChat(
 		const openedPanel = panel;
 		const isOpen = () => panel === openedPanel && openedPanel.isConnected;
 		panel.className = 'note-ai-chat-panel workspace-rail workspace-rail-right';
-		panel.setAttribute('aria-label', t('AI 对话', 'AI conversation'));
+		panel.setAttribute('aria-label', chatText('conversation'));
 		panel.innerHTML = `<header class="note-ai-chat-head workspace-rail-head">
-			${selectMarkup({ attributes: { 'data-chat-history': true, title: t('历史对话', 'Chat history'), 'aria-label': t('历史对话', 'Chat history') } })}
+			${selectMarkup({ attributes: { 'data-chat-history': true, title: chatText('history'), 'aria-label': chatText('history') } })}
 			<span class="toolbar-spacer"></span>
-			${iconButtonMarkup({ icon: 'message-circle-plus', label: t('新建对话', 'New chat'), attributes: { 'data-chat-new': true } })}
-			${iconButtonMarkup({ icon: 'x', label: t('关闭 AI', 'Close AI'), attributes: { 'data-chat-close': true } })}
+			${iconButtonMarkup({ icon: 'message-circle-plus', label: chatText('startChat'), attributes: { 'data-chat-new': true } })}
+			${iconButtonMarkup({ icon: 'x', label: chatText('close'), attributes: { 'data-chat-close': true } })}
 		</header>
 		<div class="note-ai-chat-messages" data-chat-messages data-bottom-sheet-scroll>${welcomeHtml()}</div>
 		<div class="note-ai-chat-composer">
 			<div class="note-ai-context-chip"><i data-lucide="${hasSelection ? 'text-select' : 'file-text'}"></i><span>${html(contextLabel)}</span></div>
-			<div class="note-ai-chat-input-row">${textareaMarkup({ attributes: { rows: 1, 'data-chat-input': true, placeholder: t('使用 AI 处理当前内容…', 'Ask AI about this content…'), 'aria-label': t('向 AI 提问', 'Ask AI') } })}</div>
-			<div class="note-ai-chat-footer">${iconButtonMarkup({ icon: 'sliders-horizontal', label: t('编辑或询问', 'Edit or ask'), attributes: { 'data-chat-settings': true } })}${selectMarkup({ className: 'note-ai-mode', attributes: { 'data-chat-mode': true, 'aria-label': t('AI 模式', 'AI mode') }, options: `${optionMarkup({ value: 'edit', label: t('编辑', 'Edit') })}${optionMarkup({ value: 'ask', label: t('询问', 'Ask') })}` })}<span class="toolbar-spacer"></span>${selectMarkup({ className: 'note-ai-model', attributes: { 'data-chat-model': true, 'aria-label': t('选择模型', 'Choose model') } })}${iconButtonMarkup({ icon: 'arrow-up', label: t('提交', 'Submit'), className: 'ai-send', attributes: { 'data-chat-send': true } })}</div>
+			<div class="note-ai-chat-input-row">${textareaMarkup({ attributes: { rows: 1, 'data-chat-input': true, placeholder: chatText('prompt'), 'aria-label': chatText('ask') } })}</div>
+			<div class="note-ai-chat-footer">${iconButtonMarkup({ icon: 'sliders-horizontal', label: chatText('editOrAsk'), attributes: { 'data-chat-settings': true } })}${selectMarkup({ className: 'note-ai-mode', attributes: { 'data-chat-mode': true, 'aria-label': chatText('mode') }, options: `${optionMarkup({ value: 'edit', label: chatText('edit') })}${optionMarkup({ value: 'ask', label: chatText('askMode') })}` })}<span class="toolbar-spacer"></span>${selectMarkup({ className: 'note-ai-model', attributes: { 'data-chat-model': true, 'aria-label': chatText('model') } })}${iconButtonMarkup({ icon: 'arrow-up', label: chatText('submit'), className: 'ai-send', attributes: { 'data-chat-send': true } })}</div>
 		</div>`;
 		compose.querySelector(`[data-chat-review="${reviewBarId}"]`)?.remove();
 		root.append(panel);
@@ -329,18 +331,18 @@ export function bindNoteContextChat(
 		const modelSelect = panel.querySelector<HTMLSelectElement>('[data-chat-model]')!;
 		const setGenerating = (generating: boolean) => {
 			send.disabled = false;
-			send.title = generating ? t('停止生成', 'Stop generating') : t('提交', 'Submit');
+			send.title = generating ? chatText('stop') : chatText('submit');
 			send.setAttribute('aria-label', send.title);
 			send.innerHTML = iconMarkup(generating ? 'square' : 'arrow-up');
 			paintIcons(send);
 		};
 		modeSelect.value = chatMode;
-		populateModelSelect(modelSelect, availableAiModels(), selectedModel, t);
+		populateModelSelect(modelSelect, availableAiModels(), selectedModel, locale);
 		enhanceSelect(modelSelect, {
 			className: 'note-ai-model-select',
 			menuMinWidth: 300,
 			searchable: true,
-			searchPlaceholder: t('搜索模型…', 'Search models…'),
+			searchPlaceholder: chatText('searchModels'),
 			getOptionVisual: (option) => providerLogoElement(option.value),
 		});
 		modelSelect.addEventListener('change', () => {
@@ -378,9 +380,9 @@ export function bindNoteContextChat(
 		const isNewSession = () => !sessions.some((item) => item.id === session.id);
 		const paintHistory = () => {
 			historySelect.replaceChildren(
-				new Option(t('新建 AI 对话', 'New AI chat'), newChatValue, false, isNewSession()),
+				new Option(chatText('newAiChat'), newChatValue, false, isNewSession()),
 				...sessions.map(
-					(item) => new Option(item.title || t('未命名对话', 'Untitled chat'), item.id, false, item.id === session.id),
+					(item) => new Option(item.title || chatText('untitled'), item.id, false, item.id === session.id),
 				),
 			);
 			historyDropdown?.refresh();
@@ -396,13 +398,13 @@ export function bindNoteContextChat(
 		const openCitations = (citations: AiCitation[], snapshot: { context: string; startLine: number }) => {
 			const dialog = createModalDialog('medium', 'note-ai-citations-dialog');
 			dialog.setAttribute('aria-labelledby', 'note-ai-citations-title');
-			dialog.innerHTML = `<div class="note-ai-citations-shell"><header><div><h2 id="note-ai-citations-title">${t('引用内容', 'Sources')}</h2><p>${t(`${citations.length} 处原文`, `${citations.length} source${citations.length === 1 ? '' : 's'}`)}</p></div>${iconButtonMarkup({ icon: 'x', label: t('关闭', 'Close'), attributes: { 'data-citations-close': true } })}</header><div class="note-ai-citations"></div></div>`;
+			dialog.innerHTML = `<div class="note-ai-citations-shell"><header><div><h2 id="note-ai-citations-title">${chatText('sources')}</h2><p>${chatText(citations.length === 1 ? 'sourceCountOne' : 'sourceCount', { count: formatNumber(citations.length, undefined, locale) })}</p></div>${iconButtonMarkup({ icon: 'x', label: chatText('closeDialog'), attributes: { 'data-citations-close': true } })}</header><div class="note-ai-citations"></div></div>`;
 			const sources = dialog.querySelector<HTMLElement>('.note-ai-citations')!;
 			for (const citation of citations) {
 				const excerpt = citationExcerptFromContext(snapshot.context, snapshot.startLine, citation);
 				if (!excerpt) continue;
 				const button = createButtonElement({ className: 'note-ai-citation' });
-				button.innerHTML = `<span><i data-lucide="quote"></i>${t('引用', 'Source')} ${citation.index} · ${t('第', 'Lines ')}${citation.startLine}${citation.endLine === citation.startLine ? '' : `-${citation.endLine}`}${zh ? ' 行' : ''}</span><blockquote></blockquote>`;
+				button.innerHTML = `<span><i data-lucide="quote"></i>${citation.endLine === citation.startLine ? chatText('citation', { index: citation.index, line: citation.startLine }) : chatText('citationRange', { index: citation.index, line: citation.startLine, end: citation.endLine })}</span><blockquote></blockquote>`;
 				button.querySelector('blockquote')!.textContent = excerpt;
 				button.addEventListener('click', () => jumpToCitation(citation));
 				sources.append(button);
@@ -418,7 +420,7 @@ export function bindNoteContextChat(
 		) => {
 			const envelope = parseChatAiEnvelope(answer);
 			if (envelope.kind === 'edit') {
-				node.innerHTML = `<div class="ai-review-note">${t('AI 已生成待检查的修改。', 'AI prepared edits for review.')}</div>`;
+				node.innerHTML = `<div class="ai-review-note">${chatText('review')}</div>`;
 				return;
 			}
 			const parsed = parseAiCitations(envelope.content);
@@ -429,7 +431,7 @@ export function bindNoteContextChat(
 				const citation = parsed.citations.find((item) => item.index === index);
 				if (!citation) return;
 				link.classList.add('note-ai-citation-ref');
-				link.title = t('跳转到引用原文', 'Jump to source');
+				link.title = chatText('jumpToSource');
 				link.addEventListener('click', (event) => {
 					event.preventDefault();
 					event.stopPropagation();
@@ -437,7 +439,7 @@ export function bindNoteContextChat(
 				});
 			});
 			const trigger = createButtonElement({ className: 'note-ai-citations-trigger' });
-			trigger.innerHTML = `<i data-lucide="quote"></i><span>${t('查看引用', 'View sources')} · ${parsed.citations.length}</span>`;
+			trigger.innerHTML = `<i data-lucide="quote"></i><span>${chatText('viewSources')} · ${parsed.citations.length}</span>`;
 			trigger.addEventListener('click', () => openCitations(parsed.citations, snapshot));
 			node.append(trigger);
 			paintIcons(trigger);
@@ -448,23 +450,16 @@ export function bindNoteContextChat(
 			const status = document.createElement('div');
 			status.className = 'note-ai-change-status';
 			if (change.status === 'reverted') {
-				status.textContent = t('更改已撤销', 'Change reverted');
+				status.textContent = chatText('reverted');
 				node.append(status);
 				return;
 			}
 			const button = createButtonElement({ className: 'note-ai-change-revert' });
-			button.innerHTML = `<i data-lucide="rotate-ccw"></i><span>${t('撤销更改', 'Revert change')}</span>`;
-			button.title = t('撤销最近一条更改', 'Revert the latest change');
+			button.innerHTML = `<i data-lucide="rotate-ccw"></i><span>${chatText('revert')}</span>`;
+			button.title = chatText('revertLatest');
 			button.addEventListener('click', () => {
 				if (!canSafelyRevert(view.state.doc.toString(), change)) {
-					options.onError(
-						new Error(
-							t(
-								'当前内容已被手动修改，无法安全撤销。',
-								'The note changed after this edit, so it cannot be safely reverted.',
-							),
-						),
-					);
+					options.onError(new Error(chatText('cannotRevert')));
 					return;
 				}
 				view.dispatch({
@@ -517,7 +512,7 @@ export function bindNoteContextChat(
 			setGenerating(false);
 			session = {
 				id: crypto.randomUUID(),
-				title: t('新对话', 'New chat'),
+				title: chatText('newChat'),
 				createdAt: new Date().toISOString(),
 				updatedAt: new Date().toISOString(),
 				contextKey,
@@ -531,9 +526,7 @@ export function bindNoteContextChat(
 		};
 		const reviewIsCurrent = () => {
 			if (!review || view.state.doc === reviewDocument) return true;
-			options.onError(
-				new Error(t('正文已被修改，请关闭审阅后重新生成。', 'The note changed. Close the review and generate again.')),
-			);
+			options.onError(new Error(chatText('reviewOutdated')));
 			return false;
 		};
 		/** Toggle diff decorations: hiding them leaves clean generated text; showing restores the inline preview. */
@@ -558,7 +551,7 @@ export function bindNoteContextChat(
 			}
 			reviewDocument = view.state.doc;
 			if (review.button) {
-				const label = review.diffVisible ? t('隐藏差异', 'Hide diff') : t('查看差异', 'Show diff');
+				const label = review.diffVisible ? chatText('hideDiff') : chatText('showDiff');
 				review.button.title = label;
 				review.button.setAttribute('aria-label', label);
 				review.button.setAttribute('aria-pressed', String(review.diffVisible));
@@ -618,15 +611,12 @@ export function bindNoteContextChat(
 			if (envelope.kind !== 'edit') return;
 			const applied = applyChatEditPatches(original, envelope.content);
 			if (!applied.ok) {
-				answerNode.innerHTML = `<div class="ai-review-note">${t(
-					'AI 返回的修改无法与原文安全匹配，因此没有应用。请重试或缩小修改范围。',
-					'The edits could not be matched safely, so nothing was applied. Retry or narrow the request.',
-				)}</div>`;
+				answerNode.innerHTML = `<div class="ai-review-note">${chatText('noMatch')}</div>`;
 				return;
 			}
 			const generated = applied.markdown;
 			if (generated === original) {
-				answerNode.innerHTML = `<div class="ai-review-note">${t('AI 没有生成实际改动。', 'AI did not produce any changes.')}</div>`;
+				answerNode.innerHTML = `<div class="ai-review-note">${chatText('noChanges')}</div>`;
 				return;
 			}
 			const preview = buildAiReviewPreview(original, generated);
@@ -658,12 +648,12 @@ export function bindNoteContextChat(
 			const bar = document.createElement('div');
 			bar.className = 'note-ai-chat-review';
 			bar.dataset.chatReview = reviewBarId;
-			bar.innerHTML = `<span class="note-ai-chat-review-label">${t('已更新', 'Updated')}</span>
-				${iconButtonMarkup({ icon: 'eye-off', label: t('隐藏差异', 'Hide diff'), attributes: { 'data-review-diff': true, 'aria-pressed': true } })}
-				${iconButtonMarkup({ icon: 'rotate-ccw', label: t('撤销更改', 'Revert changes'), attributes: { 'data-review-revert': true } })}
-				${iconButtonMarkup({ icon: 'plus', label: t('在下面插入', 'Insert below'), attributes: { 'data-review-below': true } })}
+			bar.innerHTML = `<span class="note-ai-chat-review-label">${chatText('updated')}</span>
+				${iconButtonMarkup({ icon: 'eye-off', label: chatText('hideDiff'), attributes: { 'data-review-diff': true, 'aria-pressed': true } })}
+				${iconButtonMarkup({ icon: 'rotate-ccw', label: chatText('revertChanges'), attributes: { 'data-review-revert': true } })}
+				${iconButtonMarkup({ icon: 'plus', label: chatText('insertBelow'), attributes: { 'data-review-below': true } })}
 				<span class="toolbar-spacer"></span>
-				${buttonMarkup({ label: t('完成', 'Done'), tone: 'primary', attributes: { 'data-review-accept': true } })}`;
+				${buttonMarkup({ label: chatText('done'), tone: 'primary', attributes: { 'data-review-accept': true } })}`;
 			composer.prepend(bar);
 			paintIcons(bar);
 			review.button = bar.querySelector<HTMLButtonElement>('[data-review-diff]')!;
@@ -687,26 +677,12 @@ export function bindNoteContextChat(
 		const refreshContext = (editing: boolean): boolean => {
 			if (!reviewIsCurrent()) return false;
 			if (review && !editing) {
-				options.onError(
-					new Error(
-						t(
-							'请先确认或撤销当前修改，再询问正文。',
-							'Accept or revert the pending changes before asking about the note.',
-						),
-					),
-				);
+				options.onError(new Error(chatText('pendingChanges')));
 				return false;
 			}
 			if (review) acceptChatReview();
 			if (hasSelection && view.state.doc !== contextDocument) {
-				options.onError(
-					new Error(
-						t(
-							'所选上下文已被修改，请重新打开对话以选择当前内容。',
-							'The selected context changed. Reopen the chat to use the current selection.',
-						),
-					),
-				);
+				options.onError(new Error(chatText('reopen')));
 				return false;
 			}
 			if (!hasSelection) chatRange = { from: 0, to: view.state.doc.length };
@@ -725,15 +701,10 @@ export function bindNoteContextChat(
 			contextTruncated = built.truncated;
 			const chip = openedPanel.querySelector('.note-ai-context-chip span');
 			if (chip)
-				chip.textContent = contextTruncated ? `${baseContextLabel} · ${t('已截断', 'truncated')}` : baseContextLabel;
+				chip.textContent = contextTruncated ? `${baseContextLabel} · ${chatText('truncated')}` : baseContextLabel;
 			if (editing && contextTruncated) {
 				options.onError(
-					new Error(
-						t(
-							`编辑上下文超过 ${formatNumber(MAX_NOTE_CHAT_CONTEXT_CHARACTERS, undefined, locale)} 个字符，请先选择较小的范围。`,
-							`The editable context exceeds ${formatNumber(MAX_NOTE_CHAT_CONTEXT_CHARACTERS, undefined, locale)} characters. Select a smaller range first.`,
-						),
-					),
+					new Error(chatText('limit', { limit: formatNumber(MAX_NOTE_CHAT_CONTEXT_CHARACTERS, undefined, locale) })),
 				);
 			}
 			return !editing || !contextTruncated;
@@ -755,7 +726,7 @@ export function bindNoteContextChat(
 			userNode.textContent = question;
 			const answerNode = document.createElement('div');
 			answerNode.className = 'note-ai-chat-message assistant';
-			answerNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${requestMode === 'edit' ? t('正在修改…', 'Editing…') : t('正在查找原文…', 'Reading the note…')}</span></div>`;
+			answerNode.innerHTML = `<div class="ai-thinking" role="status">${spinnerMarkup}<span>${requestMode === 'edit' ? chatText('editing') : chatText('reading')}</span></div>`;
 			messagesNode.append(userNode, answerNode);
 			messagesNode.scrollTop = messagesNode.scrollHeight;
 			const requestController = new AbortController();
@@ -784,10 +755,7 @@ export function bindNoteContextChat(
 						conversationId: session.id,
 						contextKey,
 						contextLabel,
-						thinking:
-							requestMode === 'edit'
-								? t('思考完毕，已生成可检查的修改。', 'Thinking complete. Edits are ready to review.')
-								: t('已完成内容分析。', 'Content analysis complete.'),
+						thinking: requestMode === 'edit' ? chatText('reviewReady') : chatText('analysisDone'),
 					},
 					(token) => {
 						if (!isCurrentRequest()) return;
@@ -801,37 +769,27 @@ export function bindNoteContextChat(
 					return;
 				}
 				answerRender.flush();
-				if (!answer.trim()) throw new Error(t('AI 没有返回内容', 'AI returned no content'));
+				if (!answer.trim()) throw new Error(chatText('noContent'));
 				conversation.push({
 					role: 'assistant',
 					content: answer,
-					thinking:
-						requestMode === 'edit'
-							? t('思考完毕，已生成可检查的修改。', 'Thinking complete. Edits are ready to review.')
-							: t('已完成内容分析。', 'Content analysis complete.'),
+					thinking: requestMode === 'edit' ? chatText('reviewReady') : chatText('analysisDone'),
 				});
 				sessions = [session, ...sessions.filter((item) => item.id !== session.id)];
 				paintHistory();
 				renderAnswer(answerNode, answer, citationSnapshot);
 				if (requestMode === 'edit') {
 					if (view.state.doc !== requestDocument) {
-						options.onError(
-							new Error(
-								t(
-									'生成期间正文已被修改，AI 修改未应用。',
-									'The note changed during generation, so the AI edits were not applied.',
-								),
-							),
-						);
+						options.onError(new Error(chatText('changed')));
 					} else addReviewActions(answerNode, answer);
 				}
 			} catch (error) {
 				answerRender.cancel();
 				if (requestController.signal.aborted) {
-					answerNode.innerHTML = `<div class="ai-review-note">${t('已停止生成', 'Generation stopped')}</div>`;
+					answerNode.innerHTML = `<div class="ai-review-note">${chatText('stopped')}</div>`;
 					return;
 				}
-				answerNode.innerHTML = `<div class="ai-error"><span>${t('回答失败', 'Could not answer.')}</span>${buttonMarkup({ label: t('重试', 'Retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
+				answerNode.innerHTML = `<div class="ai-error"><span>${chatText('failed')}</span>${buttonMarkup({ label: chatText('retry'), icon: 'rotate-ccw', attributes: { 'data-ai-retry': true } })}</div>`;
 				paintIcons(answerNode);
 				answerNode.querySelector('[data-ai-retry]')?.addEventListener('click', () => {
 					answerNode.remove();
@@ -869,19 +827,19 @@ export function bindNoteContextChat(
 				option.value === newChatValue
 					? []
 					: [
-							{ id: 'rename', label: t('重命名', 'Rename'), icon: Pencil },
-							{ id: 'delete', label: t('删除', 'Delete'), icon: Trash2, danger: true },
+							{ id: 'rename', label: chatText('rename'), icon: Pencil },
+							{ id: 'delete', label: chatText('delete'), icon: Trash2, danger: true },
 						],
 			onAction: async (action, option) => {
 				const target = sessions.find((item) => item.id === option.value);
 				if (!target) return;
 				if (action.id === 'rename') {
 					const title = await openTextInputDialog(
-						t('重命名对话', 'Rename chat'),
-						t('对话名称', 'Chat name'),
+						chatText('renameChat'),
+						chatText('chatName'),
 						target.title,
-						t('保存', 'Save'),
-						t('取消', 'Cancel'),
+						chatText('save'),
+						chatText('cancel'),
 					);
 					if (!title || title === target.title) return;
 					try {
@@ -894,14 +852,7 @@ export function bindNoteContextChat(
 					}
 					return;
 				}
-				if (
-					!(await openConfirmDialog(
-						t('删除这段对话？', 'Delete this chat?'),
-						target.title,
-						t('删除', 'Delete'),
-						t('取消', 'Cancel'),
-					))
-				)
+				if (!(await openConfirmDialog(chatText('deleteConfirm'), target.title, chatText('delete'), chatText('cancel'))))
 					return;
 				try {
 					const stored = sessions.some((item) => item.id === target.id);

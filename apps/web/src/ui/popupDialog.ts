@@ -1,3 +1,4 @@
+import { popupMessages } from '../i18n/popup';
 import type { ConfirmPopupRequest, InputPopupRequest } from '../platform/desktopPopupTypes';
 import { buttonMarkup, dialogActionsMarkup, formFieldMarkup, html, inputMarkup } from './markup';
 
@@ -87,13 +88,9 @@ export function mountPopupDialog(
 		}
 		const value = input.value.trim();
 		const validationMessage = !value
-			? request.locale === 'zh'
-				? '请输入内容。'
-				: 'Enter a value.'
+			? popupMessages(request.locale)('required')
 			: inputEncoder.encode(value).byteLength > MAX_POPUP_INPUT_BYTES
-				? request.locale === 'zh'
-					? '内容过长，请缩短后重试。'
-					: 'This value is too long. Shorten it and try again.'
+				? popupMessages(request.locale)('tooLong')
 				: null;
 		if (validationMessage) {
 			input.setAttribute('aria-invalid', 'true');

@@ -1,3 +1,4 @@
+import { filesText } from '../i18n/files';
 import { dateFormatter, formatNumber } from '../i18n/format';
 import {
 	FILE_STORAGE_ROOT,
@@ -23,7 +24,7 @@ import {
 	sidebarContext,
 	toast,
 } from '../shell';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 import { replacementMessage, uploadResultMessage } from './fileMessages';
 import {
 	actionMenuMarkup,
@@ -146,7 +147,7 @@ export function breadcrumbMarkup(path: string): string {
 	let built = '';
 	const crumbs = [
 		controlButtonMarkup({
-			content: locale === 'zh' ? '我的文件' : 'My files',
+			content: filesText('root'),
 			className: `crumb ${parts.length ? '' : 'current'}`,
 			attributes: { 'data-path': '', 'aria-current': parts.length ? undefined : 'page' },
 		}),
@@ -166,9 +167,9 @@ export function breadcrumbMarkup(path: string): string {
 }
 
 function fileToolsMarkup(className?: string): string {
-	const uploadLabel = locale === 'zh' ? '上传' : 'Upload';
-	const mkdirLabel = locale === 'zh' ? '新建文件夹' : 'New folder';
-	const syncLabel = locale === 'zh' ? '同步文件' : 'Sync files';
+	const uploadLabel = filesText('upload');
+	const mkdirLabel = filesText('newFolder');
+	const syncLabel = filesText('sync');
 	return iconToolbarMarkup(
 		[
 			{
@@ -219,9 +220,9 @@ export function fileSidebarMarkup(): string {
 	};
 	return workspaceSidebarMarkup({
 		label: t('files'),
-		ariaLabel: locale === 'zh' ? '存储库结构' : 'Storage structure',
+		ariaLabel: filesText('tree'),
 		tools: fileToolsMarkup(),
-		body: renderFolder('', locale === 'zh' ? '我的文件' : 'My files', 0),
+		body: renderFolder('', filesText('root'), 0),
 		treeClass: 'file-folder-tree',
 		treeAttributes: { 'data-file-tree': true },
 	});
@@ -463,7 +464,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 		return;
 	}
 	const dialog = createModalDialog('large', 'file-preview-dialog');
-	const closeLabel = locale === 'zh' ? '关闭' : 'Close';
+	const closeLabel = filesText('close');
 	dialog.setAttribute('aria-label', entry.name);
 	dialog.innerHTML = `<div class="file-preview-shell"><header class="file-preview-head"><strong>${html(entry.name)}</strong><span class="muted">${formatBytes(entry.size)}</span><span class="toolbar-spacer"></span>${iconButtonMarkup({ icon: 'x', label: closeLabel, attributes: { 'data-preview-close': true } })}</header><div class="file-preview-body"><div class="loading-state">${loadingMarkup()}</div></div></div>`;
 	const body = dialog.querySelector<HTMLElement>('.file-preview-body')!;
@@ -472,14 +473,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 	let closed = false;
 	const previewAbort = new AbortController();
 	const requestClose = async () => {
-		if (
-			dirty &&
-			!(await confirmAction(
-				locale === 'zh' ? '放弃未保存的修改？' : 'Discard unsaved changes?',
-				locale === 'zh' ? '关闭后，这些修改将无法恢复。' : 'These changes cannot be recovered after closing.',
-				locale === 'zh' ? '放弃修改' : 'Discard changes',
-			))
-		)
+		if (dirty && !(await confirmAction(filesText('discardConfirm'), filesText('discardWarning'), filesText('discard'))))
 			return;
 		dialog.close();
 	};
@@ -524,7 +518,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 					/* Keep invalid JSON editable. */
 				}
 			}
-			body.innerHTML = `<div class="file-text-editor">${textareaMarkup({ className: 'file-text-source', value, attributes: { spellcheck: 'false', 'aria-label': entry.name } })}<div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: locale === 'zh' ? '手动保存' : 'Save manually', icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
+			body.innerHTML = `<div class="file-text-editor">${textareaMarkup({ className: 'file-text-source', value, attributes: { spellcheck: 'false', 'aria-label': entry.name } })}<div class="file-preview-actions"><span class="muted" data-file-save-status></span>${buttonMarkup({ label: filesText('saveManually'), icon: 'save', tone: 'primary', attributes: { 'data-file-save': true } })}</div></div>`;
 			const source = body.querySelector<HTMLTextAreaElement>('.file-text-source')!;
 			let savedValue = source.value;
 			source.addEventListener('input', () => {
@@ -536,19 +530,13 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 				const status = body.querySelector<HTMLElement>('[data-file-save-status]')!;
 				const submittedValue = source.value;
 				button.disabled = true;
-				status.textContent = locale === 'zh' ? '保存中…' : 'Saving…';
+				status.textContent = filesText('saving');
 				try {
 					const committedEtag = await api.saveTextFile(entry.path, submittedValue, type, entry.etag);
 					entry.etag = committedEtag;
 					savedValue = submittedValue;
 					dirty = source.value !== savedValue;
-					status.textContent = dirty
-						? locale === 'zh'
-							? '仍有未保存的修改'
-							: 'Unsaved changes remain'
-						: locale === 'zh'
-							? '已保存'
-							: 'Saved';
+					status.textContent = dirty ? filesText('unsaved') : filesText('saved');
 					const parentPath = entry.path.split('/').slice(0, -1).join('/');
 					invalidateDirectory(parentPath);
 				} catch (error) {
@@ -562,20 +550,11 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			if (closed) return;
 			const { renderMarkdown } = await import('../editor/markdownRenderer');
 			if (closed) return;
-			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '迁移到便签' : 'Move to notes', icon: 'file-down', tone: 'primary', attributes: { 'data-migrate-md': true } })}</div>`;
+			body.innerHTML = `<article class="file-markdown-preview">${renderMarkdown(value)}</article><div class="file-preview-actions">${buttonMarkup({ label: filesText('moveToNotes'), icon: 'file-down', tone: 'primary', attributes: { 'data-migrate-md': true } })}</div>`;
 			body.querySelector<HTMLButtonElement>('[data-migrate-md]')?.addEventListener('click', async (clickEvent) => {
 				const migrateButton = clickEvent.currentTarget as HTMLButtonElement;
 				if (migrateButton.disabled) return;
-				if (
-					!(await confirmAction(
-						locale === 'zh' ? '迁移 Markdown 文件？' : 'Move Markdown file?',
-						locale === 'zh'
-							? '迁移成功后将删除文件空间中的原文件。'
-							: 'The original file will be deleted after import.',
-						locale === 'zh' ? '迁移' : 'Move',
-					))
-				)
-					return;
+				if (!(await confirmAction(filesText('migrateConfirm'), filesText('migrateHint'), filesText('move')))) return;
 				migrateButton.disabled = true;
 				const migrationKey = `r2_markdown_migration_${encodeURIComponent(entry.path)}_${encodeURIComponent(entry.etag)}`;
 				try {
@@ -611,29 +590,20 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 						}
 						if (!verified) migration = { noteId: crypto.randomUUID(), created: false };
 					}
-					if (!verified)
-						throw new Error(
-							locale === 'zh'
-								? '未能确认便签已迁移，原文件已保留。'
-								: 'Unable to verify the migrated note. The source file was kept.',
-						);
+					if (!verified) throw new Error(filesText('unverified'));
 					migration.created = true;
 					trySetLocalStorage(migrationKey, JSON.stringify(migration));
 					try {
 						await api.deleteFile(entry.path, entry.etag);
 					} catch (error) {
-						toast(
-							locale === 'zh'
-								? `便签已创建，但原文件删除失败；再次迁移只会重试删除。${errorMessage(error)}`
-								: `The note was created, but deleting the source failed. Retrying will only retry deletion. ${errorMessage(error)}`,
-						);
+						toast(filesText('deleteFailed', { reason: errorMessage(error) }));
 						return;
 					}
 					tryRemoveLocalStorage(migrationKey);
 					invalidateDirectory(entry.path.split('/').slice(0, -1).join('/'));
 					await api.clearFilePreview(entry.path);
 					dialog.close();
-					toast(locale === 'zh' ? '已迁移到便签' : 'Moved to notes');
+					toast(filesText('migrated'));
 					navigate('/notes');
 				} catch (error) {
 					toast(errorMessage(error));
@@ -654,12 +624,10 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 			objectUrl = URL.createObjectURL(blob);
 			body.innerHTML = pdfPreviewMarkup(objectUrl, entry.name);
 		} else {
-			body.innerHTML = `${emptyStateMarkup(
-				locale === 'zh'
-					? '此文件类型暂不支持内嵌预览，请下载查看。'
-					: 'This file type cannot be previewed inline. Download it to view.',
-				{ icon: 'file', className: 'empty-state--fill' },
-			)}<div class="file-preview-actions">${buttonMarkup({ label: locale === 'zh' ? '下载文件' : 'Download file', icon: 'download', tone: 'primary', attributes: { 'data-preview-download': true } })}</div>`;
+			body.innerHTML = `${emptyStateMarkup(filesText('unsupported'), {
+				icon: 'file',
+				className: 'empty-state--fill',
+			})}<div class="file-preview-actions">${buttonMarkup({ label: filesText('downloadFile'), icon: 'download', tone: 'primary', attributes: { 'data-preview-download': true } })}</div>`;
 			body.querySelector('[data-preview-download]')?.addEventListener('click', () => {
 				void api.download(entry.path).catch((error) => toast(errorMessage(error)));
 			});
@@ -675,9 +643,9 @@ export function uploadStatusMarkup(upload: FileUploadProgress | null = activeUpl
 	if (!upload) return '';
 	const total = upload.progress.reduce((sum, value) => sum + value, 0) / Math.max(1, upload.progress.length);
 	const progress = Math.round(total * 100);
-	const destination = upload.targetPath || (locale === 'zh' ? '我的文件' : 'My files');
-	const progressLabel = locale === 'zh' ? `文件上传进度 ${progress}%` : `File upload progress ${progress}%`;
-	return `<div class="file-upload-progress" role="status" aria-live="polite"><div><strong>${locale === 'zh' ? '正在上传' : 'Uploading'} ${upload.finished}/${upload.names.length}</strong><span>${locale === 'zh' ? '目标' : 'To'} · ${html(destination)}</span></div><div class="progress-wrap" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><div class="progress-bar" style="width:${progress}%"></div></div></div>`;
+	const destination = upload.targetPath || filesText('root');
+	const progressLabel = filesText('progress', { progress: progress });
+	return `<div class="file-upload-progress" role="status" aria-live="polite"><div><strong>${filesText('uploading')} ${upload.finished}/${upload.names.length}</strong><span>${filesText('destination')} · ${html(destination)}</span></div><div class="progress-wrap" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><div class="progress-bar" style="width:${progress}%"></div></div></div>`;
 }
 
 function paintUploadStatus(): void {
@@ -694,10 +662,10 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 		fileSearchQuery = '';
 	}
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
-	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><nav class="breadcrumbs" aria-label="${locale === 'zh' ? '文件路径' : 'File path'}">${breadcrumbMarkup(listing.path)}</nav>
+	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><nav class="breadcrumbs" aria-label="${filesText('path')}">${breadcrumbMarkup(listing.path)}</nav>
 			${mobileTools}
 			${fileViewToolsMarkup(preferences.view, preferences.sort)}
-			${collectionSearchMarkup('files', locale === 'zh' ? '搜索当前文件夹' : 'Search current folder', fileSearchQuery)}
+			${collectionSearchMarkup('files', filesText('search'), fileSearchQuery)}
 			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
 		<div class="file-browser-body" data-file-view-mode="${preferences.view}"></div></div>`;
@@ -722,13 +690,13 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					entry.type === 'file'
 						? menuItemMarkup({
 								icon: 'download',
-								label: locale === 'zh' ? '下载' : 'Download',
+								label: filesText('download'),
 								attributes: { 'data-download': entry.path },
 							})
 						: '',
 					menuItemMarkup({
 						icon: 'pencil',
-						label: locale === 'zh' ? '重命名' : 'Rename',
+						label: filesText('rename'),
 						attributes: { 'data-rename': entry.path },
 					}),
 					menuItemMarkup({
@@ -739,16 +707,16 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					}),
 				].join('');
 				return `<article class="file-card">
-					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${fileDate.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
+					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : filesText('folder')}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${fileDate.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 					${actionMenuMarkup({
-						label: locale === 'zh' ? '更多操作' : 'More actions',
+						label: filesText('more'),
 						items,
 						className: 'file-card-actions',
 					})}
 				</article>`;
 			})
 			.join('');
-		browser.innerHTML = `${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${locale === 'zh' ? '文件名' : 'Name'}</span><span>${locale === 'zh' ? '大小' : 'Size'}</span><span>${locale === 'zh' ? '修改时间' : 'Modified'}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(query ? (locale === 'zh' ? '没有匹配的文件' : 'No matching files') : locale === 'zh' ? '此文件夹为空' : 'This folder is empty', { icon: query ? 'search' : 'folder-open', className: 'empty-state--fill file-empty' })}${paginationMarkup('files', page)}`;
+		browser.innerHTML = `${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${filesText('name')}</span><span>${filesText('size')}</span><span>${filesText('modified')}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(query ? filesText('noMatches') : filesText('empty'), { icon: query ? 'search' : 'folder-open', className: 'empty-state--fill file-empty' })}${paginationMarkup('files', page)}`;
 		refreshIcons(browser);
 		bindPagination(browser, (_key, index) => {
 			filePage.index = index;
@@ -778,14 +746,10 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 				item.dataset.busy = 'true';
 				const source = item.dataset.rename!;
 				try {
-					const name = await openTextDialog(
-						locale === 'zh' ? '重命名' : 'Rename',
-						locale === 'zh' ? '名称' : 'Name',
-						source.split('/').at(-1),
-					);
+					const name = await openTextDialog(filesText('rename'), filesText('renameLabel'), source.split('/').at(-1));
 					if (!name || sessionGeneration !== fileSessionGeneration) return;
 					if (!validFileName(name)) {
-						toast(locale === 'zh' ? '文件名无效或超过 255 字节' : 'The file name is invalid or exceeds 255 bytes');
+						toast(filesText('invalidName'));
 						return;
 					}
 					const parent = source.split('/').slice(0, -1).join('/');
@@ -796,11 +760,9 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					let overwrite = false;
 					if (destinationEntry && destinationEntry.path !== source) {
 						overwrite = await confirmAction(
-							locale === 'zh' ? '覆盖现有项目？' : 'Replace existing item?',
-							locale === 'zh'
-								? `${destinationEntry.name} 将被重命名项目覆盖。`
-								: `${destinationEntry.name} will be replaced by the renamed item.`,
-							locale === 'zh' ? '覆盖' : 'Replace',
+							filesText('replaceItem'),
+							filesText('replaceHint', { name: destinationEntry.name }),
+							filesText('replace'),
 						);
 						if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
 					}
@@ -810,7 +772,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					forgetSubtree(destination);
 					await api.clearFilePreview(source);
 					if (sessionGeneration !== fileSessionGeneration) return;
-					toast(locale === 'zh' ? '已重命名' : 'Renamed');
+					toast(filesText('renamed'));
 					await reloadDirectory(parent);
 				} catch (error) {
 					toast(errorMessage(error));
@@ -827,10 +789,8 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 				try {
 					if (
 						!(await confirmAction(
-							locale === 'zh' ? '删除此项目？' : 'Delete item?',
-							locale === 'zh'
-								? `${path.split('/').at(-1)} 将被永久删除。`
-								: `${path.split('/').at(-1)} will be permanently deleted.`,
+							filesText('deleteConfirm'),
+							filesText('deleteHint', { name: path.split('/').at(-1) ?? path }),
 							t('delete'),
 						))
 					)
@@ -839,7 +799,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					if (sessionGeneration !== fileSessionGeneration) return;
 					await api.deleteFile(path, entry?.etag);
 					await api.clearFilePreview(path);
-					toast(locale === 'zh' ? '已删除' : 'Deleted');
+					toast(filesText('deleted'));
 					if (sessionGeneration === fileSessionGeneration)
 						await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
 				} catch (error) {
@@ -889,7 +849,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 				if (active) item.insertAdjacentHTML('beforeend', '<i data-lucide="check" aria-hidden="true"></i>');
 			});
 			const trigger = tools.querySelector<HTMLButtonElement>('[data-menu-toggle]')!;
-			trigger.title = `${locale === 'zh' ? '排序方式' : 'Sort files'} · ${button.textContent?.trim()}`;
+			trigger.title = `${filesText('sort')} · ${button.textContent?.trim()}`;
 			trigger.setAttribute('aria-label', trigger.title);
 			refreshIcons(tools);
 			trigger.focus();
@@ -948,13 +908,10 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	};
 	bindAll('[data-files-mkdir]', async () => {
 		const targetPath = currentPath;
-		const name = await openTextDialog(
-			locale === 'zh' ? '新建文件夹' : 'New folder',
-			locale === 'zh' ? '文件夹名称' : 'Folder name',
-		);
+		const name = await openTextDialog(filesText('newFolder'), filesText('folderName'));
 		if (name === null || sessionGeneration !== fileSessionGeneration) return;
 		if (!validFileName(name)) {
-			toast(locale === 'zh' ? '文件夹名无效或超过 255 字节' : 'The folder name is invalid or exceeds 255 bytes');
+			toast(filesText('invalidFolder'));
 			return;
 		}
 		try {
@@ -966,7 +923,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	});
 	bindAll('[data-files-upload]', () => {
 		if (activeUpload) {
-			toast(locale === 'zh' ? '请等待当前上传任务完成' : 'Wait for the current upload to finish');
+			toast(filesText('wait'));
 			return;
 		}
 		content.querySelector<HTMLInputElement>('#file-input')?.click();
@@ -978,16 +935,16 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 		input.value = '';
 		if (!files.length) return;
 		if (files.length > 1_000) {
-			toast(locale === 'zh' ? '一次最多上传 1000 个文件' : 'Upload at most 1,000 files at once');
+			toast(filesText('uploadLimit'));
 			return;
 		}
 		if (files.some((file) => !validFileName(file.name))) {
-			toast(locale === 'zh' ? '所选文件包含无效或过长的名称' : 'A selected file has an invalid or oversized name');
+			toast(filesText('invalidUpload'));
 			return;
 		}
 		const selectedNames = new Set(files.map((file) => file.name));
 		if (selectedNames.size !== files.length) {
-			toast(locale === 'zh' ? '所选文件包含重复名称' : 'The selected files contain duplicate names');
+			toast(filesText('duplicates'));
 			return;
 		}
 		const targetPath = currentPath;
@@ -997,15 +954,15 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			return entry ? [entry] : [];
 		});
 		if (existingTargets.some((entry) => entry.type === 'directory')) {
-			toast(locale === 'zh' ? '同名文件夹不能被上传覆盖' : 'An upload cannot replace a same-named folder');
+			toast(filesText('folderConflict'));
 			return;
 		}
 		if (
 			existingTargets.length &&
 			!(await confirmAction(
-				locale === 'zh' ? '覆盖现有文件？' : 'Replace existing files?',
+				filesText('replaceFiles'),
 				replacementMessage(existingTargets.length),
-				locale === 'zh' ? '覆盖' : 'Replace',
+				filesText('replace'),
 			))
 		)
 			return;

@@ -1,3 +1,4 @@
+import { workspaceText } from '../i18n/workspace';
 import type { NoteFolder } from '@r2-webdav/shared-types';
 import {
 	buttonMarkup,
@@ -10,7 +11,6 @@ import {
 	spinnerMarkup,
 } from './markup';
 import { buildNoteFolderTree, flattenNoteFolderTree, noteFolderPath } from '../notes/folderTree';
-import { locale } from '../i18n';
 import { enhanceSelect } from './dropdown';
 import { createModalDialog, openTextInputDialog, showModalDialog } from './dialogs';
 
@@ -36,13 +36,7 @@ export {
 } from './markup';
 
 export function openTextDialog(title: string, label: string, initial = ''): Promise<string | null> {
-	return openTextInputDialog(
-		title,
-		label,
-		initial,
-		locale === 'zh' ? '保存' : 'Save',
-		locale === 'zh' ? '取消' : 'Cancel',
-	);
+	return openTextInputDialog(title, label, initial, workspaceText('save'), workspaceText('cancel'));
 }
 
 export function openFolderDialog(
@@ -52,7 +46,7 @@ export function openFolderDialog(
 	excluded = new Set<string>(),
 ): Promise<string | null | undefined> {
 	return new Promise((resolve) => {
-		const rootLabel = locale === 'zh' ? '根目录' : 'Root';
+		const rootLabel = workspaceText('root');
 		const options = [
 			optionMarkup({ value: '', label: rootLabel, selected: currentId === null }),
 			...flattenNoteFolderTree(buildNoteFolderTree(folders))
@@ -69,25 +63,23 @@ export function openFolderDialog(
 		dialog.setAttribute('aria-describedby', 'folder-dialog-description');
 		dialog.innerHTML = `<form method="dialog" class="dialog-body"><h2 id="folder-dialog-title">${html(title)}</h2>${formFieldMarkup(
 			{
-				label: locale === 'zh' ? '目标目录' : 'Destination',
+				label: workspaceText('destination'),
 				controlId: 'dialog-folder',
 				control: selectMarkup({ className: 'input', options, attributes: { id: 'dialog-folder' } }),
 			},
-		)}<p id="folder-dialog-description" class="muted">${locale === 'zh' ? '选择目标目录后确认移动。' : 'Choose a destination, then confirm the move.'}</p>${dialogActionsMarkup(
-			[
-				buttonMarkup({
-					label: locale === 'zh' ? '取消' : 'Cancel',
-					type: 'submit',
-					attributes: { value: 'cancel' },
-				}),
-				buttonMarkup({
-					label: locale === 'zh' ? '移动' : 'Move',
-					tone: 'primary',
-					type: 'submit',
-					attributes: { value: 'confirm' },
-				}),
-			],
-		)}</form>`;
+		)}<p id="folder-dialog-description" class="muted">${workspaceText('moveHint')}</p>${dialogActionsMarkup([
+			buttonMarkup({
+				label: workspaceText('cancel'),
+				type: 'submit',
+				attributes: { value: 'cancel' },
+			}),
+			buttonMarkup({
+				label: workspaceText('move'),
+				tone: 'primary',
+				type: 'submit',
+				attributes: { value: 'confirm' },
+			}),
+		])}</form>`;
 		const select = dialog.querySelector<HTMLSelectElement>('#dialog-folder');
 		if (!select) throw new Error('Folder dialog is missing its destination control');
 		showModalDialog(dialog, {

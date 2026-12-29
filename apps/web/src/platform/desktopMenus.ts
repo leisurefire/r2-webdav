@@ -1,3 +1,4 @@
+import { workspaceText } from '../i18n/workspace';
 import { desktopInvoke, isDesktop } from './desktop';
 import { locale } from '../i18n';
 import { onDisconnect } from '../ui/lifecycle';
@@ -98,7 +99,7 @@ export async function showDesktopMenu(
 			container.getAttribute('aria-label') ||
 			toggle.getAttribute('aria-label') ||
 			toggle.title ||
-			(locale === 'zh' ? '菜单' : 'Menu');
+			workspaceText('menu');
 		const focusBefore = document.activeElement;
 		sent = true;
 		const result = await desktopInvoke<DesktopMenuResult | null>('desktop_popup_menu', {

@@ -1,3 +1,5 @@
+import { notesText } from '../i18n/notes';
+import { formatNumber } from '../i18n/format';
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
 import {
@@ -10,7 +12,7 @@ import {
 	refreshIcons,
 	toast,
 } from '../shell';
-import { locale, t } from '../i18n';
+import { t } from '../i18n';
 import {
 	actionMenuMarkup,
 	collapseTreeBranch,
@@ -126,26 +128,26 @@ function matchingNotes(data: NotePage): Note[] {
 function noteSearchResultsMarkup(data: NotePage): string {
 	const query = noteSearchQuery.trim();
 	if (!query) {
-		return `<div class="notes-search-empty">${iconMarkup('search')}<span>${locale === 'zh' ? '输入关键词搜索便签标题和已加载的正文' : 'Search note titles and loaded content'}</span></div>`;
+		return `<div class="notes-search-empty">${iconMarkup('search')}<span>${notesText('searchScope')}</span></div>`;
 	}
 	const matches = matchingNotes(data);
 	if (!matches.length) {
-		return `<div class="notes-search-empty">${iconMarkup('file-question')}<span>${locale === 'zh' ? '没有找到匹配的便签' : 'No matching notes'}</span></div>`;
+		return `<div class="notes-search-empty">${iconMarkup('file-question')}<span>${notesText('noMatches')}</span></div>`;
 	}
 	const visible = matches.slice(0, NOTE_SEARCH_RESULT_LIMIT);
 	const resultLabel =
-		locale === 'zh'
-			? `找到 ${matches.length} 个便签${matches.length > visible.length ? `，显示前 ${visible.length} 个` : ''}`
-			: `${matches.length} note${matches.length === 1 ? '' : 's'} found${matches.length > visible.length ? `, showing the first ${visible.length}` : ''}`;
+		matches.length > visible.length
+			? notesText('matchesLimited', { count: formatNumber(matches.length), visible: formatNumber(visible.length) })
+			: notesText(matches.length === 1 ? 'matchesOne' : 'matches', { count: formatNumber(matches.length) });
 	const rows = visible
 		.map((note) => {
 			const folderPath = noteFolderPath(noteFolders, note.folderId)
 				.map((folder) => folder.name)
 				.join(' / ');
-			const location = note.archived ? t('archived') : folderPath || (locale === 'zh' ? '根目录' : 'Root');
+			const location = note.archived ? t('archived') : folderPath || notesText('root');
 			const excerpt = note.content.replace(/\s+/g, ' ').trim().slice(0, 96);
 			return controlButtonMarkup({
-				content: `<span class="notes-search-result-icon">${iconMarkup(note.archived ? 'archive' : note.pinned ? 'pin' : 'file-text')}</span><span class="notes-search-result-copy"><strong>${html(note.title || (locale === 'zh' ? '无标题便签' : 'Untitled note'))}</strong><small>${html(location)}</small>${excerpt ? `<span>${html(excerpt)}</span>` : ''}</span>`,
+				content: `<span class="notes-search-result-icon">${iconMarkup(note.archived ? 'archive' : note.pinned ? 'pin' : 'file-text')}</span><span class="notes-search-result-copy"><strong>${html(note.title || notesText('untitled'))}</strong><small>${html(location)}</small>${excerpt ? `<span>${html(excerpt)}</span>` : ''}</span>`,
 				className: 'notes-search-result',
 				attributes: { 'data-notes-search-result': note.id },
 			});
@@ -155,12 +157,12 @@ function noteSearchResultsMarkup(data: NotePage): string {
 }
 
 function noteSearchSurfaceMarkup(data: NotePage): string {
-	const searchLabel = locale === 'zh' ? '搜索便签' : 'Search notes';
-	const clearLabel = locale === 'zh' ? '清除搜索' : 'Clear search';
-	const closeLabel = locale === 'zh' ? '关闭搜索' : 'Close search';
+	const searchLabel = notesText('search');
+	const clearLabel = notesText('clear');
+	const closeLabel = notesText('close');
 	return `<section class="notes-search-surface" aria-label="${searchLabel}">
 		<header class="notes-search-surface-head"><strong>${searchLabel}</strong>${iconButtonMarkup({ icon: 'x', label: closeLabel, attributes: { 'data-notes-search-close': true } })}</header>
-		<div class="notes-search-input-row"><label class="notes-search-field"><span class="visually-hidden">${searchLabel}</span>${iconMarkup('search')}${inputMarkup({ type: 'search', className: 'input', value: noteSearchQuery, attributes: { 'data-notes-search': true, placeholder: locale === 'zh' ? '搜索便签…' : 'Search notes…', autocomplete: 'off', spellcheck: 'false' } })}</label>${iconButtonMarkup({ icon: 'x-circle', label: clearLabel, className: 'row-action notes-search-clear', attributes: { 'data-notes-search-clear': true, hidden: !noteSearchQuery } })}</div>
+		<div class="notes-search-input-row"><label class="notes-search-field"><span class="visually-hidden">${searchLabel}</span>${iconMarkup('search')}${inputMarkup({ type: 'search', className: 'input', value: noteSearchQuery, attributes: { 'data-notes-search': true, placeholder: notesText('searchPlaceholder'), autocomplete: 'off', spellcheck: 'false' } })}</label>${iconButtonMarkup({ icon: 'x-circle', label: clearLabel, className: 'row-action notes-search-clear', attributes: { 'data-notes-search-clear': true, hidden: !noteSearchQuery } })}</div>
 		<div class="notes-search-results" data-notes-search-results aria-live="polite">${noteSearchResultsMarkup(data)}</div>
 	</section>`;
 }
@@ -256,7 +258,7 @@ function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selec
 	const host = document.createElement('div');
 	host.className = 'notes-search-dropdown';
 	host.setAttribute('role', 'dialog');
-	host.setAttribute('aria-label', locale === 'zh' ? '搜索便签' : 'Search notes');
+	host.setAttribute('aria-label', notesText('search'));
 	host.innerHTML = noteSearchSurfaceMarkup(data);
 	document.body.append(host);
 	trigger.setAttribute('aria-expanded', 'true');
@@ -319,7 +321,7 @@ function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selec
 
 function openMobileNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
 	const dialog = createModalDialog('medium', 'notes-search-dialog');
-	dialog.setAttribute('aria-label', locale === 'zh' ? '搜索便签' : 'Search notes');
+	dialog.setAttribute('aria-label', notesText('search'));
 	dialog.innerHTML = noteSearchSurfaceMarkup(data);
 	trigger.setAttribute('aria-expanded', 'true');
 	let unregisterDisconnect = () => {};
@@ -361,26 +363,16 @@ function bindNoteSearchControl(content: HTMLElement, data: NotePage, selectNote:
 }
 
 export function noteSortMenuMarkup(): string {
-	const labels: Record<NoteSort, string> =
-		locale === 'zh'
-			? {
-					'name-asc': '文件名 A-Z',
-					'name-desc': '文件名 Z-A',
-					'modified-desc': '修改时间：新到旧',
-					'modified-asc': '修改时间：旧到新',
-					'created-desc': '创建时间：新到旧',
-					'created-asc': '创建时间：旧到新',
-				}
-			: {
-					'name-asc': 'Name A-Z',
-					'name-desc': 'Name Z-A',
-					'modified-desc': 'Modified: newest',
-					'modified-asc': 'Modified: oldest',
-					'created-desc': 'Created: newest',
-					'created-asc': 'Created: oldest',
-				};
+	const labels: Record<NoteSort, string> = {
+		'name-asc': notesText('name-asc'),
+		'name-desc': notesText('name-desc'),
+		'modified-desc': notesText('modified-desc'),
+		'modified-asc': notesText('modified-asc'),
+		'created-desc': notesText('created-desc'),
+		'created-asc': notesText('created-asc'),
+	};
 	return actionMenuMarkup({
-		label: locale === 'zh' ? '排序方式' : 'Sort notes',
+		label: notesText('sort'),
 		icon: 'sort-asc',
 		className: 'note-sort-menu',
 		items: noteSortValues
@@ -404,7 +396,7 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 	const items = [
 		menuItemMarkup({
 			icon: 'folder-input',
-			label: locale === 'zh' ? '移动到目录' : 'Move to folder',
+			label: notesText('moveToFolder'),
 			attributes: { 'data-note-card-move': note.id },
 		}),
 		menuItemMarkup({
@@ -432,11 +424,11 @@ export function noteCardMarkup(note: Note, selected?: Note): string {
 			className: 'note-card-open',
 			attributes: {
 				'data-note': note.id,
-				'aria-label': note.title || (locale === 'zh' ? '无标题便签' : 'Untitled note'),
+				'aria-label': note.title || notesText('untitled'),
 			},
 		},
 	)}
-	${actionMenuMarkup({ label: locale === 'zh' ? '更多操作' : 'More actions', items, className: 'note-card-actions' })}
+	${actionMenuMarkup({ label: notesText('more'), items, className: 'note-card-actions' })}
 	</article>`;
 }
 
@@ -528,7 +520,7 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 					: caret(node.expanded);
 				const actions = folder
 					? actionMenuMarkup({
-							label: locale === 'zh' ? '更多操作' : 'More actions',
+							label: notesText('more'),
 							className: 'note-folder-actions',
 							leading: iconButtonMarkup({
 								icon: 'plus',
@@ -538,17 +530,17 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 							items: [
 								menuItemMarkup({
 									icon: 'folder-input',
-									label: locale === 'zh' ? '移动目录' : 'Move folder',
+									label: notesText('moveFolder'),
 									attributes: { 'data-move-note-folder': node.key },
 								}),
 								menuItemMarkup({
 									icon: 'pencil',
-									label: locale === 'zh' ? '重命名' : 'Rename',
+									label: notesText('rename'),
 									attributes: { 'data-rename-note-folder': node.key },
 								}),
 								menuItemMarkup({
 									icon: 'folder-minus',
-									label: locale === 'zh' ? '解散' : 'Dissolve',
+									label: notesText('dissolve'),
 									className: 'danger',
 									attributes: { 'data-delete-note-folder': node.key },
 								}),
@@ -581,9 +573,9 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 	const unpinnedRootMarkup = `<div class="notes-tree-children notes-tree-root notes-tree-root-unpinned" data-note-folder-drop="root">${unpinnedRootNotes.map((note) => noteCardMarkup(note, selected)).join('')}</div>`;
 	const folderMarkup = renderFolderish(folderTree);
 	const archiveMarkup = renderFolderish(archiveTree);
-	const newFolderLabel = locale === 'zh' ? '新建目录' : 'New folder';
-	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
-	const searchLabel = locale === 'zh' ? '搜索便签' : 'Search notes';
+	const newFolderLabel = notesText('newFolder');
+	const refreshLabel = notesText('sync');
+	const searchLabel = notesText('search');
 	const refresh = controlButtonMarkup({
 		content: rootLoading ? spinnerMarkup : iconMarkup('refresh-cw'),
 		className: 'row-action',
@@ -594,7 +586,7 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'search', label: searchLabel, className: `row-action notes-search-trigger${noteSearchQuery.trim() ? ' selected' : ''}`, attributes: { 'data-notes-search-toggle': true, 'data-command-id': 'notes.search', 'aria-expanded': false, 'aria-haspopup': 'dialog', 'data-search-active': Boolean(noteSearchQuery.trim()) } })}${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${refresh}</div>`;
 	return workspaceSidebarMarkup({
 		label: t('notes'),
-		ariaLabel: locale === 'zh' ? '便签目录' : 'Note folders',
+		ariaLabel: notesText('folders'),
 		tools,
 		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${paginationMarkup('root', pageFor('root', notesFor(null)))}${archiveMarkup}`,
 		treeAttributes: { 'data-notes-tree': true },
@@ -640,15 +632,12 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 			),
 		);
 	content.querySelector('[data-new-note-folder]')?.addEventListener('click', async () => {
-		const name = await openTextDialog(
-			locale === 'zh' ? '新建便签目录' : 'New note folder',
-			locale === 'zh' ? '目录名称' : 'Folder name',
-		);
+		const name = await openTextDialog(notesText('createFolder'), notesText('folderName'));
 		if (!name) return;
 		try {
 			const parentId = typeof selectedNoteFolderId === 'string' ? selectedNoteFolderId : null;
 			if (!canCreateNoteFolder(noteFolders, parentId)) {
-				toast(locale === 'zh' ? '目录层级不能超过 100 层' : 'Folders cannot be nested more than 100 levels');
+				toast(notesText('nestingLimit'));
 				return;
 			}
 			const created = await api.createNoteFolder(name, parentId);
@@ -669,11 +658,7 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 			if (!folder || noteFolderActionsInFlight.has(folder.id)) return;
 			noteFolderActionsInFlight.add(folder.id);
 			try {
-				const name = await openTextDialog(
-					locale === 'zh' ? '重命名便签目录' : 'Rename note folder',
-					locale === 'zh' ? '目录名称' : 'Folder name',
-					folder.name,
-				);
+				const name = await openTextDialog(notesText('renameFolder'), notesText('folderName'), folder.name);
 				if (!name || name === folder.name) return;
 				const updated = await queueNoteFolderMutation(folder.id, () =>
 					api.updateNoteFolder(folder.id, { name }, folder.updatedAt),
@@ -709,15 +694,7 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 				| undefined;
 			try {
 				await Promise.all(lockedIds.map(waitForNoteFolderMutation));
-				if (
-					!(await confirmAction(
-						locale === 'zh' ? '解散便签目录？' : 'Dissolve note folder?',
-						locale === 'zh'
-							? '目录中的便签和子目录会移到上一级，不会被删除。'
-							: 'Notes and subfolders will move up one level and will not be deleted.',
-						locale === 'zh' ? '解散' : 'Dissolve',
-					))
-				)
+				if (!(await confirmAction(notesText('dissolveConfirm'), notesText('dissolveHint'), notesText('dissolve'))))
 					return;
 				const noteSnapshots = new Map<Note, Pick<Note, 'folderId' | 'updatedAt'>>();
 				for (const page of [notesData, archivedNotesData]) {
@@ -793,7 +770,7 @@ export function bindNotesFolders(content: HTMLElement, data: NotePage): void {
 			let destination: string | null | undefined;
 			try {
 				destination = await openFolderDialog(
-					locale === 'zh' ? '移动目录' : 'Move folder',
+					notesText('moveFolder'),
 					noteFolders,
 					folder.parentId ?? null,
 					new Set([folder.id, ...noteFolderDescendantIds(noteFolders, folder.id)]),
@@ -1017,11 +994,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			event.stopPropagation();
 			const note = noteFor(button.dataset.noteCardMove);
 			if (!note) return;
-			const destination = await openFolderDialog(
-				locale === 'zh' ? '移动便签' : 'Move note',
-				noteFolders,
-				note.folderId ?? null,
-			);
+			const destination = await openFolderDialog(notesText('moveNote'), noteFolders, note.folderId ?? null);
 			if (destination === undefined || (!note.archived && destination === (note.folderId ?? null))) return;
 			updateFromCard(note.id, { archived: false, folderId: destination });
 		}),
@@ -1063,7 +1036,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			if (folderId) noteExpandedFolders.add(folderId);
 			const note: Note = {
 				id: crypto.randomUUID(),
-				title: locale === 'zh' ? '无标题便签' : 'Untitled note',
+				title: notesText('untitled'),
 				content: '',
 				pinned: false,
 				archived: false,
@@ -1073,7 +1046,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 				folderId,
 			};
 			if (!canRetainAdditionalNote(note)) {
-				toast(locale === 'zh' ? '便签数据已达到浏览器安全上限' : 'Notes reached the browser safety limit');
+				toast(notesText('safetyLimit'));
 				return;
 			}
 			if (!notesData) {

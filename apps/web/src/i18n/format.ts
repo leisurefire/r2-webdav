@@ -38,3 +38,7 @@ export function formatDateTime(value: Date): string {
 export function formatTime(value: Date): string {
 	return value.toLocaleTimeString(formatLocale(), { hour: '2-digit', minute: '2-digit' });
 }
+
+export function formatYears(years: readonly (number | string)[]): string {
+	return years.join(locale === 'zh' ? '、' : ', ');
+}

@@ -1,3 +1,4 @@
+import { workspaceText } from './i18n/workspace';
 import { errorMessage } from './i18n/errors';
 import { isDesktop, openProductSite } from './platform/desktop';
 import { showDesktopMenu } from './platform/desktopMenus';
@@ -5,7 +6,7 @@ import { paintIcons } from './ui/icons';
 import { openConfirmDialog } from './ui/dialogs';
 import { api } from './api/client';
 import { isTestSession } from './api/localTestAccount';
-import { locale, t } from './i18n';
+import { t } from './i18n';
 import {
 	brandMarkup,
 	controlButtonMarkup,
@@ -87,15 +88,9 @@ export function navigate(path: string): void {
 
 export function shell(page: Page, content = loadingMarkup()): void {
 	const pageLabel = t(page);
-	const accountMenuLabel = locale === 'zh' ? '账户菜单' : 'Account menu';
+	const accountMenuLabel = workspaceText('accountMenu');
 	document.title = `${pageLabel} · TrueSpace`;
-	const sidebarLabel = sidebarCollapsed
-		? locale === 'zh'
-			? '展开侧栏'
-			: 'Expand sidebar'
-		: locale === 'zh'
-			? '折叠侧栏'
-			: 'Collapse sidebar';
+	const sidebarLabel = sidebarCollapsed ? workspaceText('expandSidebar') : workspaceText('collapseSidebar');
 	const brandMenuButton = controlButtonMarkup({
 		content: `${brandMarkup({ compact: true })}${iconMarkup('chevron-down', 'brand-chevron')}`,
 		className: 'brand brand-menu-button',
@@ -106,17 +101,17 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			'aria-haspopup': 'menu',
 		},
 	});
-	app.innerHTML = `<a class="skip-link" href="#main-content">${locale === 'zh' ? '跳到主要内容' : 'Skip to main content'}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
+	app.innerHTML = `<a class="skip-link" href="#main-content">${workspaceText('skipToContent')}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
 				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
 				<div class="sidebar-utilities">
-					${iconButtonMarkup({ icon: 'keyboard', label: locale === 'zh' ? '快捷键' : 'Keyboard shortcuts', className: 'row-action', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
+					${iconButtonMarkup({ icon: 'keyboard', label: workspaceText('shortcuts'), className: 'row-action', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
 					${iconButtonMarkup({ icon: 'settings', label: t('settings'), className: 'row-action', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
 				</div>
 				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
-			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
+			<nav class="nav" aria-label="${workspaceText('navigation')}">
 				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
 				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
 				${navigationButtonMarkup({ label: t('notes'), icon: 'sticky-note', path: '/notes', active: page === 'notes' })}
@@ -124,9 +119,9 @@ export function shell(page: Page, content = loadingMarkup()): void {
 			</nav>
 			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
 			<div class="account-menu-wrap brand-menu-wrap">
-					<div class="account-popover" id="account-popover" role="menu" aria-label="${locale === 'zh' ? '账户' : 'Account'}" hidden>
+					<div class="account-popover" id="account-popover" role="menu" aria-label="${workspaceText('account')}" hidden>
 						${menuItemMarkup({ label: t('settings'), icon: 'settings', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
-						${menuItemMarkup({ label: locale === 'zh' ? '快捷键' : 'Keyboard shortcuts', icon: 'keyboard', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
+						${menuItemMarkup({ label: workspaceText('shortcuts'), icon: 'keyboard', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
 					${menuItemMarkup({ label: t('about'), icon: 'info', attributes: { 'data-about-open': true } })}
 						<div class="account-menu-separator"></div>
 						${menuItemMarkup({ label: t('logout'), icon: 'log-out', className: 'account-logout', attributes: { id: 'account-logout' } })}
@@ -261,13 +256,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		sidebarCollapsed = !sidebarCollapsed;
 		trySetLocalStorage('r2_sidebar_collapsed', sidebarCollapsed ? '1' : '0');
 		appShell?.classList.toggle('sidebar-collapsed', sidebarCollapsed);
-		const label = sidebarCollapsed
-			? locale === 'zh'
-				? '展开侧栏'
-				: 'Expand sidebar'
-			: locale === 'zh'
-				? '折叠侧栏'
-				: 'Collapse sidebar';
+		const label = sidebarCollapsed ? workspaceText('expandSidebar') : workspaceText('collapseSidebar');
 		if (sidebarToggle) {
 			sidebarToggle.title = label;
 			sidebarToggle.setAttribute('aria-label', label);
@@ -285,17 +274,13 @@ export function sidebarContext(): HTMLElement | null {
 export function confirmAction(
 	title: string,
 	message: string,
-	confirmLabel = locale === 'zh' ? '删除' : 'Delete',
+	confirmLabel = workspaceText('delete'),
 ): Promise<boolean> {
-	return openConfirmDialog(title, message, confirmLabel, locale === 'zh' ? '取消' : 'Cancel');
+	return openConfirmDialog(title, message, confirmLabel, workspaceText('cancel'));
 }
 
 export async function confirmLogout(): Promise<void> {
-	const message = isTestSession()
-		? locale === 'zh'
-			? '退出后将永久删除此浏览器中的本地测试工作区数据。确定继续吗？'
-			: 'Logging out permanently deletes the local test workspace data in this browser. Continue?'
-		: t('logoutConfirm');
+	const message = isTestSession() ? workspaceText('clearTestData') : t('logoutConfirm');
 	if (!(await confirmAction(t('logout'), message, t('logout')))) return;
 	await beforeLogout();
 	try {

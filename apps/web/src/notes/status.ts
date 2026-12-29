@@ -1,12 +1,9 @@
-import { locale } from '../i18n';
+import { notesText } from '../i18n/notes';
 
 export type NoteSaveState = 'pending' | 'syncing' | 'synced' | 'failed';
 
 export function noteSaveCopy(state: NoteSaveState): string {
-	if (locale === 'zh') {
-		return { pending: '待同步', syncing: '同步中', synced: '已同步', failed: '同步失败' }[state];
-	}
-	return { pending: 'Pending', syncing: 'Syncing', synced: 'Synced', failed: 'Sync failed' }[state];
+	return notesText(state);
 }
 
 export function paintNoteSaveStatus(noteId: string, state: NoteSaveState): void {
