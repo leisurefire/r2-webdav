@@ -972,16 +972,6 @@ button {
 		font-size: 9px;
 	}
 
-	.language-button span {
-		display: none;
-	}
-
-	.language-button {
-		width: 38px;
-		padding: 0;
-		justify-content: center;
-	}
-
 	.device-info dl {
 		flex-direction: column;
 		gap: 8px;

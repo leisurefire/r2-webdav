@@ -23,6 +23,7 @@ import {
 	toast,
 } from '../shell';
 import { locale, t } from '../i18n';
+import { replacementMessage, uploadResultMessage } from './fileMessages';
 import {
 	actionMenuMarkup,
 	buttonMarkup,
@@ -997,9 +998,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			existingTargets.length &&
 			!(await confirmAction(
 				locale === 'zh' ? '覆盖现有文件？' : 'Replace existing files?',
-				locale === 'zh'
-					? `${existingTargets.length} 个同名文件将被覆盖。`
-					: `${existingTargets.length} same-named files will be replaced.`,
+				replacementMessage(existingTargets.length),
 				locale === 'zh' ? '覆盖' : 'Replace',
 			))
 		)
@@ -1042,13 +1041,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 		const errors = upload.errors;
 		activeUpload = null;
 		paintUploadStatus();
-		if (errors.length)
-			toast(
-				locale === 'zh'
-					? `${files.length - errors.length} 个文件上传成功，${errors.length} 个失败：${errors[0]}`
-					: `${files.length - errors.length} files uploaded; ${errors.length} failed: ${errors[0]}`,
-			);
-		else toast(locale === 'zh' ? `已上传 ${files.length} 个文件` : `Uploaded ${files.length} files`);
+		toast(uploadResultMessage(files.length - errors.length, errors));
 		await reloadDirectory(targetPath);
 	});
 	bindAll('[data-files-refresh]', () => {

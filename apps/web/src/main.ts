@@ -117,9 +117,9 @@ async function initializeApplication(): Promise<void> {
 		await flushAllNoteCommits();
 		if (!hasUnsyncedNoteChanges()) return true;
 		return confirmAction(
-			locale === 'zh' ? '仍有未同步的笔记' : 'Notes have not finished syncing',
+			locale === 'zh' ? '仍有未同步的便签' : 'Notes have not finished syncing',
 			locale === 'zh'
-				? '部分笔记尚未同步。关闭后可尝试从本地草稿恢复，仍要关闭吗？'
+				? '部分便签尚未同步。关闭后可尝试从本地草稿恢复，仍要关闭吗？'
 				: 'Some notes have not synced. Local drafts may be available on restart. Close the window?',
 			locale === 'zh' ? '关闭' : 'Close',
 		);

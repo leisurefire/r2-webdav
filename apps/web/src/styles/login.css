@@ -46,10 +46,8 @@
 	color: var(--muted);
 }
 
-.intro-headline-line {
-	display: block;
+.intro-copy h1:lang(zh) {
 	font-size: clamp(30px, 3.6vw, 52px);
-	white-space: nowrap;
 }
 
 .login-modules {

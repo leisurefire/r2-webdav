@@ -54,8 +54,8 @@ const tabs: Array<{ id: SettingsTab; icon: string; zh: string; en: string }> = [
 	{ id: 'language', icon: 'languages', zh: '语言', en: 'Language' },
 	{ id: 'calendar', icon: 'calendar-days', zh: '日历', en: 'Calendar' },
 	{ id: 'ai', icon: 'sparkles', zh: 'AI 助手', en: 'AI assistant' },
-	{ id: 'devices', icon: 'laptop', zh: '设备管理', en: 'Devices' },
-	{ id: 'about', icon: 'info', zh: '关于与致谢', en: 'About & credits' },
+	{ id: 'devices', icon: 'laptop', zh: '设备', en: 'Devices' },
+	{ id: 'about', icon: 'info', zh: '关于', en: 'About' },
 ];
 
 const aiActions: Array<{ id: AiAction; key: MessageKey | null; zh: string; en: string }> = [
@@ -262,6 +262,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			button.classList.toggle('active', active);
 			button.setAttribute('aria-selected', String(active));
 			button.tabIndex = active ? 0 : -1;
+			if (active && !standalone) button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 		});
 		dialog
 			.querySelectorAll<HTMLElement>('[data-settings-panel]')
@@ -304,7 +305,6 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 	dialog.querySelector<HTMLSelectElement>('#language-select')?.addEventListener('change', (event) => {
 		setLocale((event.target as HTMLSelectElement).value as Locale);
 		trySetLocalStorage('r2_locale', locale);
-		document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 		document.dispatchEvent(new CustomEvent('truespace:locale-changed'));
 		if (standalone) void renderSettingsWindow('language');
 		else {

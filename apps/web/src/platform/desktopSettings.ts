@@ -1,5 +1,4 @@
-import { locale, setLocale, type Locale } from '../i18n';
-import { tryGetLocalStorage } from '../utils/storage';
+import { locale, readLocale, setLocale } from '../i18n';
 import { desktopInvoke, isDesktop } from './desktop';
 
 export type SettingsTab = 'connection' | 'language' | 'calendar' | 'ai' | 'devices' | 'about';
@@ -43,12 +42,9 @@ export function initializeSettingsSync(options: {
 		}
 		const key = event.key;
 		if (key === 'r2_locale' || key === null) {
-			const stored = tryGetLocalStorage('r2_locale');
-			const next: Locale =
-				stored === 'en' || stored === 'zh' ? stored : navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+			const next = readLocale();
 			if (next !== locale) {
 				setLocale(next);
-				document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
 				document.dispatchEvent(new CustomEvent('truespace:locale-changed'));
 				void Promise.resolve().then(options.onLocaleChange).catch(console.error);
 			}

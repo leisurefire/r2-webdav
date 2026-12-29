@@ -73,6 +73,10 @@ export async function eventDialog(
 						repeat: '重复',
 						yearly: '每年',
 						delete: '删除',
+						deleteConfirm: '删除这条日程？',
+						invalidTitle: `标题须为 1 至 ${MAX_EVENT_TITLE_CHARACTERS} 个字符。`,
+						longLocation: `地点最多可输入 ${MAX_EVENT_LOCATION_CHARACTERS} 个字符。`,
+						longDescription: `备注最多可输入 ${MAX_EVENT_DESCRIPTION_CHARACTERS.toLocaleString('zh-CN')} 个字符。`,
 						cancel: '取消',
 						save: '保存',
 						invalidLunar: '所选农历日期不存在',
@@ -100,6 +104,10 @@ export async function eventDialog(
 						repeat: 'Repeat',
 						yearly: 'Every year',
 						delete: 'Delete',
+						deleteConfirm: 'Delete this event?',
+						invalidTitle: `Enter a title with 1 to ${MAX_EVENT_TITLE_CHARACTERS} characters.`,
+						longLocation: `Location cannot exceed ${MAX_EVENT_LOCATION_CHARACTERS} characters.`,
+						longDescription: `Notes cannot exceed ${MAX_EVENT_DESCRIPTION_CHARACTERS.toLocaleString('en')} characters.`,
 						cancel: 'Cancel',
 						save: 'Save',
 						invalidLunar: 'The selected lunar date does not exist',
@@ -347,7 +355,7 @@ export async function eventDialog(
 		dialog.querySelector('#event-cancel')?.addEventListener('click', () => finish(null));
 		dialog.querySelector('#event-delete')?.addEventListener('click', async () => {
 			if (inFlight) return;
-			if (!existing || !(await confirmAction(`${copy.delete}?`, existing.title))) return;
+			if (!existing || !(await confirmAction(copy.deleteConfirm, existing.title))) return;
 			setBusy(true);
 			try {
 				await api.deleteEvent(
@@ -371,12 +379,9 @@ export async function eventDialog(
 				const title = value('#event-title').trim();
 				const location = value('#event-location');
 				const description = dialog.querySelector<HTMLTextAreaElement>('#event-description')!.value;
-				if (!title || title.length > MAX_EVENT_TITLE_CHARACTERS)
-					throw new Error(`Title must be between 1 and ${MAX_EVENT_TITLE_CHARACTERS} characters.`);
-				if (location.length > MAX_EVENT_LOCATION_CHARACTERS)
-					throw new Error(`Location cannot exceed ${MAX_EVENT_LOCATION_CHARACTERS} characters.`);
-				if (description.length > MAX_EVENT_DESCRIPTION_CHARACTERS)
-					throw new Error(`Notes cannot exceed ${MAX_EVENT_DESCRIPTION_CHARACTERS} characters.`);
+				if (!title || title.length > MAX_EVENT_TITLE_CHARACTERS) throw new Error(copy.invalidTitle);
+				if (location.length > MAX_EVENT_LOCATION_CHARACTERS) throw new Error(copy.longLocation);
+				if (description.length > MAX_EVENT_DESCRIPTION_CHARACTERS) throw new Error(copy.longDescription);
 				const allDay = kind === 'birthday' || dialog.querySelector<HTMLInputElement>('#event-all-day')!.checked;
 				let eventStart: Date;
 				let eventEnd: Date;

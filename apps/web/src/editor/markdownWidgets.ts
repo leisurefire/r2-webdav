@@ -1,4 +1,5 @@
 import { EditorView, WidgetType } from '@codemirror/view';
+import { t } from '../i18n';
 import { taskMarkerChange } from './markdownEditing';
 import { slugifyMarkdownHeading } from './markdownHeadings';
 import { renderMarkdownKatexToElement } from './markdownKatex';
@@ -289,13 +290,9 @@ export class BlockWidget extends SourceWidget {
 			lang.className = 'cm-live-code-lang';
 			lang.textContent = label || 'code';
 			const copy = createButtonElement({ className: 'cm-live-code-copy' });
-			const zh = navigator.language.toLowerCase().startsWith('zh');
-			const copyLabel = zh ? '复制' : 'Copy';
-			const copiedLabel = zh ? '已复制' : 'Copied';
-			const failedLabel = zh ? '失败' : 'Failed';
-			copy.title = zh ? '复制代码' : 'Copy code';
+			copy.title = t('copyCode');
 			copy.setAttribute('aria-label', copy.title);
-			copy.textContent = copyLabel;
+			copy.textContent = t('copy');
 			copy.addEventListener('mousedown', (event) => {
 				// Keep the editor selection/source mapping from stealing the click.
 				event.preventDefault();
@@ -306,13 +303,13 @@ export class BlockWidget extends SourceWidget {
 				event.stopPropagation();
 				try {
 					await navigator.clipboard.writeText(codeText);
-					copy.textContent = copiedLabel;
+					copy.textContent = t('copied');
 					copy.classList.add('copied');
 				} catch {
-					copy.textContent = failedLabel;
+					copy.textContent = t('copyFailed');
 				}
 				window.setTimeout(() => {
-					copy.textContent = copyLabel;
+					copy.textContent = t('copy');
 					copy.classList.remove('copied');
 				}, 1400);
 			});

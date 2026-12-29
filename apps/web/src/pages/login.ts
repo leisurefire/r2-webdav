@@ -16,7 +16,6 @@ export function renderLogin(): void {
 	language.addEventListener('click', () => {
 		setLocale(locale === 'en' ? 'zh' : 'en');
 		trySetLocalStorage('r2_locale', locale);
-		document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 		renderLogin();
 	});
 	const form = app.querySelector<HTMLFormElement>('#login-form')!;

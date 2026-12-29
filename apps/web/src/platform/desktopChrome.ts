@@ -17,8 +17,8 @@ export async function installDesktopChrome(kind: 'main' | 'settings' | 'shortcut
 	const window = getCurrentWindow();
 	const bar = document.createElement('header');
 	bar.id = 'desktop-window-bar';
-	bar.setAttribute('aria-label', locale === 'zh' ? '窗口' : 'Window');
 	const updateTitle = () => {
+		bar.setAttribute('aria-label', locale === 'zh' ? '窗口' : 'Window');
 		bar.textContent =
 			kind === 'settings'
 				? t('settings')

@@ -72,7 +72,7 @@ export function aboutMarkup(): string {
 		)
 		.join('');
 	return `<div class="settings-about">
-		<header class="settings-modal-head"><h2 id="settings-modal-title-about">${label('关于与致谢', 'About & acknowledgements')}</h2></header>
+		<header class="settings-modal-head"><h2 id="settings-modal-title-about">${label('关于与致谢', 'About & credits')}</h2></header>
 		<div class="about-identity"><img src="/truespace.svg" width="44" height="44" alt=""><div><strong>TrueSpace</strong><p>${label('文件、便签与日历，自在一处。', 'A space for your files, notes and calendars.')}</p></div></div>
 		<nav class="about-links" aria-label="${label('TrueSpace 相关链接', 'TrueSpace links')}"><a href="https://github.com/leisurefire/r2-webdav" target="_blank" rel="noopener noreferrer">${iconMarkup('code')}${label('项目仓库', 'Source repository')}</a><a href="/about/docs/" target="_blank" rel="noopener noreferrer">${iconMarkup('file-text')}${label('使用文档', 'Documentation')}</a></nav>
 		<div class="about-section"><h3>${label('开源致谢', 'Acknowledgements')}</h3><p class="about-description">${label('感谢开源社区提供的代码、图标和基础能力。', 'Built with code, icons and tools from the open-source community.')}</p>

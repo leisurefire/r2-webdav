@@ -1,15 +1,16 @@
 import { tryGetLocalStorage } from './utils/storage';
 
 export type Locale = 'en' | 'zh';
-const storedLocale = tryGetLocalStorage('r2_locale');
-export let locale: Locale =
-	storedLocale === 'en' || storedLocale === 'zh'
-		? storedLocale
-		: navigator.language.toLowerCase().startsWith('zh')
-			? 'zh'
-			: 'en';
+export function readLocale(): Locale {
+	const stored = tryGetLocalStorage('r2_locale');
+	if (stored === 'en' || stored === 'zh') return stored;
+	return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+export let locale: Locale;
 export function setLocale(next: Locale): void {
 	locale = next;
+	if (typeof document !== 'undefined') document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
 }
 const messages = {
 	en: {
@@ -41,6 +42,8 @@ const messages = {
 		webdavUrl: 'WebDAV URL',
 		caldavUrl: 'CalDAV URL',
 		copy: 'Copy',
+		copyCode: 'Copy code',
+		copyFailed: 'Copy failed',
 		copied: 'Copied',
 		english: 'English',
 		chinese: 'Chinese',
@@ -77,7 +80,7 @@ const messages = {
 		signingIn: 'Signing in…',
 		secureAccess: 'Secure access',
 		hero: 'Your files, notes, and time—together.',
-		heroCopy: 'A calm home for your files, notes, collections, and calendars.',
+		heroCopy: 'Save bookmarks, organize files, and plan your day.',
 	},
 	zh: {
 		workspace: 'TrueSpace',
@@ -108,6 +111,8 @@ const messages = {
 		webdavUrl: 'WebDAV 地址',
 		caldavUrl: 'CalDAV 地址',
 		copy: '复制',
+		copyCode: '复制代码',
+		copyFailed: '复制失败',
 		copied: '已复制',
 		english: 'English',
 		chinese: '中文',
@@ -144,11 +149,9 @@ const messages = {
 		signingIn: '登录中…',
 		secureAccess: '安全访问',
 		hero: '文件、便签与日程，尽在一处。',
-		heroCopy: '让文件、便签、收藏与日历自然地待在一起。',
+		heroCopy: '保存书签，整理文件，安排每天的日程。',
 	},
 } as const;
 export type MessageKey = keyof (typeof messages)['en'];
 export const t = (key: MessageKey): string => messages[locale][key];
-if (typeof document !== 'undefined') {
-	document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-}
+setLocale(readLocale());
