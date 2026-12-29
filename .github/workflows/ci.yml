@@ -30,3 +30,5 @@ jobs:
         run: npm run audit
       - name: Run release gate
         run: npm run verify
+      - name: Check bilingual and expanded UI layouts in Chrome
+        run: npm run test:i18n -w @r2-webdav/web

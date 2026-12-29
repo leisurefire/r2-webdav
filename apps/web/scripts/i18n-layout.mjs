@@ -1,0 +1,182 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const executablePath =
+	process.env.CHROME_PATH ||
+	[
+		'/usr/bin/google-chrome',
+		'/usr/bin/chromium',
+		'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+		...[process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']]
+			.filter(Boolean)
+			.flatMap((root) => [
+				resolve(root, 'Google/Chrome/Application/chrome.exe'),
+				resolve(root, 'Microsoft/Edge/Application/msedge.exe'),
+			]),
+	].find((path) => existsSync(path));
+const browser = await chromium.launch({ executablePath, headless: true });
+const errors = [];
+const output = process.env.I18N_SCREENSHOTS;
+
+async function checkLayout(page, name, selectors) {
+	await page.evaluate(async () => {
+		await document.fonts.ready;
+		await new Promise(requestAnimationFrame);
+	});
+	const problems = await page.evaluate((selectors) => {
+		const result = [];
+		if (document.documentElement.scrollWidth > innerWidth + 1) result.push('page overflow');
+		for (const el of document.querySelectorAll(selectors)) {
+			const r = el.getBoundingClientRect();
+			if (!r.height || el.closest('[hidden]')) continue;
+			const label = el.className + ' ' + el.textContent.trim().slice(0, 30);
+			if (!r.width || r.left < -1 || r.right > innerWidth + 1) result.push('offscreen ' + label);
+			if (el.scrollWidth > el.clientWidth + 1)
+				result.push('overflow ' + label + ' ' + el.scrollWidth + '/' + el.clientWidth);
+			if (el.matches('.sidebar-context-title') && r.height > parseFloat(getComputedStyle(el).fontSize) * 2)
+				result.push('wrapped ' + label);
+		}
+		return result;
+	}, selectors);
+	if (output) await page.screenshot({ path: resolve(output, name + '.png') });
+	errors.push(...problems.map((issue) => name + ' ' + issue));
+}
+
+async function run(base, language, pseudo) {
+	const tag = pseudo ? 'pseudo' : language;
+	const touch = language === 'zh-CN' || pseudo;
+	const page = await browser.newPage({
+		locale: language,
+		colorScheme: language === 'zh-CN' ? 'dark' : 'light',
+		reducedMotion: 'reduce',
+		hasTouch: touch,
+		viewport: { width: 320, height: 780 },
+	});
+	page.on('pageerror', (error) => errors.push(tag + ' ' + error.message));
+	page.setDefaultTimeout(12000);
+	await page.route('**/api/v1/**', (r) => r.abort());
+	await page.goto(base + 'login');
+	await page.waitForSelector('#test-account-enter');
+	assert.equal(await page.locator('html').getAttribute('lang'), language === 'zh-CN' ? 'zh-CN' : 'en');
+	assert.equal((await page.locator('#login-submit').innerText()).includes('⟦'), pseudo);
+	await checkLayout(
+		page,
+		tag + '-login',
+		'.login-page,.login-panel,#login-submit,#test-account-enter,#language-toggle',
+	);
+	if (!pseudo) {
+		const expected = language === 'zh-CN' ? 'en' : 'zh-CN';
+		await page.click('#language-toggle');
+		await page.reload();
+		await page.waitForSelector('#language-toggle');
+		assert.equal(await page.locator('html').getAttribute('lang'), expected);
+		await page.click('#language-toggle');
+	}
+	await page.click('#test-account-enter');
+	await page.waitForSelector('.app-shell[data-page="files"]');
+	await page.click('#mobile-account-toggle');
+	await page.click('#account-popover [data-settings-open]');
+	await page.click('[data-settings-tab="about"]');
+	await page.waitForFunction(() => {
+		const el = document.querySelector('[data-settings-tab="about"]');
+		return el.getBoundingClientRect().right <= innerWidth;
+	});
+	await checkLayout(
+		page,
+		tag + '-settings',
+		'.settings-dialog, [data-settings-tab="about"], .settings-dialog h2, .settings-dialog p',
+	);
+	await page.click('[data-settings-close]');
+	const filename = 'a'.repeat(180) + '.txt';
+	const url = 'https://example.org/' + 'b'.repeat(240);
+	await page.evaluate(
+		({ filename, url }) => {
+			const key = 'r2_local_test_data_v1';
+			const data = JSON.parse(localStorage.getItem(key));
+			data.files[0].path = filename;
+			data.notes[0].content = url;
+			localStorage.setItem(key, JSON.stringify(data));
+		},
+		{ filename, url },
+	);
+	await page.setViewportSize({ width: 1120, height: 780 });
+	await page.reload();
+	await page.waitForSelector('.file-card-open[title="' + filename + '"]');
+	await checkLayout(
+		page,
+		tag + '-files',
+		'.file-card-open,.sidebar-context-title,.sidebar-context-tools,.sidebar .nav,.sidebar .nav-button',
+	);
+	for (const route of ['calendar', 'links', 'notes']) {
+		await page.click('[data-route="/' + route + '"]');
+		await page.waitForSelector('.app-shell[data-page="' + route + '"] .sidebar-context-title');
+		await checkLayout(
+			page,
+			tag + '-' + route,
+			'.sidebar-context-title,.sidebar-context-tools,.sidebar-context-tools button,.brand-full,.sidebar .nav,.sidebar .nav-button',
+		);
+	}
+	await page.waitForSelector('.cm-content');
+	await page.evaluate(() => (document.documentElement.dataset.desktop = 'true'));
+	await page.setViewportSize({ width: 880, height: 780 });
+	await checkLayout(
+		page,
+		tag + '-narrow',
+		'.sidebar-context-title,.sidebar-context-tools,.brand-full,.sidebar .nav,.sidebar .nav-button',
+	);
+	for (const forcedColors of ['none', 'active']) {
+		await page.emulateMedia({ forcedColors });
+		await page.locator('#brand-menu-toggle').focus();
+		assert.equal(await page.locator('.sidebar .nav-button[aria-current="page"]').count(), 1);
+		await page.waitForFunction(
+			() =>
+				getComputedStyle(document.querySelector('.shell-brand-logo')).backgroundColor ===
+				getComputedStyle(document.querySelector('.brand-full')).color,
+		);
+		const [focus, fg, bg] = await page.evaluate(() => [
+			document.activeElement.id,
+			getComputedStyle(document.querySelector('.brand-full')).color,
+			getComputedStyle(document.querySelector('.shell-brand-logo')).backgroundColor,
+		]);
+		if (fg !== bg || focus !== 'brand-menu-toggle') errors.push([tag, forcedColors, focus, fg, bg].join(' '));
+	}
+	await page.emulateMedia({ forcedColors: 'none' });
+	await page.evaluate(() => delete document.documentElement.dataset.desktop);
+	await page.setViewportSize({ width: 320, height: 780 });
+	await page.waitForSelector('.note-mobile-edit-tools button');
+	assert.equal(await page.locator('.note-mobile-edit-tools button:visible').count(), 6);
+	if (!pseudo) {
+		const rows = await page
+			.locator('.note-mobile-edit-tools button')
+			.evaluateAll((buttons) => new Set(buttons.map((b) => b.offsetTop)).size);
+		assert.equal(rows, 1, tag + ' toolbar should fit one line');
+	}
+	await page.waitForSelector('.cm-content');
+	assert((await page.locator('.cm-content').first().textContent()).includes(url));
+	await checkLayout(
+		page,
+		tag + '-editor',
+		'.note-mobile-edit-tools,.note-mobile-edit-tools button,.notes-layout,.cm-editor',
+	);
+	await page.close();
+	console.log(tag + ' layout checked');
+}
+try {
+	for (const mode of ['development', 'pseudo']) {
+		const server = await createServer({ mode, server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+		try {
+			await server.listen();
+			for (const language of mode === 'pseudo' ? ['en-GB'] : ['en-US', 'zh-CN'])
+				await run(server.resolvedUrls.local[0], language, mode === 'pseudo');
+		} finally {
+			await server.close();
+		}
+	}
+	assert.deepEqual(errors, []);
+} finally {
+	await browser.close();
+}

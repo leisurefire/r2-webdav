@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { pseudoLocalize } from './i18n/pseudo';
 import { afterEach, expect, it } from 'vitest';
 import { defineMessages, readLocale, setLocale, t } from './i18n';
 import { replacementMessage, uploadResultMessage } from './pages/fileMessages';
@@ -49,3 +50,9 @@ if (false) {
 	// @ts-expect-error callers must pass the named values
 	defineMessages({ count: { en: 'Count: {n}', zh: '共 {n} 项' } })('count');
 }
+
+it('stress tests short words and keeps parameters intact during expansion', () => {
+	expect(pseudoLocalize('Notes').length).toBeGreaterThanOrEqual(10);
+	expect(pseudoLocalize('Delete {file}?')).toContain('{file}');
+	expect(pseudoLocalize('TrueSpace')).toBe('TrueSpace');
+});

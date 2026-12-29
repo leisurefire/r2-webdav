@@ -1,3 +1,4 @@
+import { pseudoLocalize } from './i18n/pseudo';
 import { tryGetLocalStorage } from './utils/storage';
 
 export type Locale = 'en' | 'zh';
@@ -35,7 +36,8 @@ export function defineMessages<const T extends Record<string, Translation>>(
 		key: K,
 		...args: Fields<T[K]['en']> extends never ? [] : [Record<Fields<T[K]['en']>, string | number>]
 	): string {
-		const pattern = entries[key][language ?? locale];
+		const text = entries[key][language ?? locale];
+		const pattern = import.meta.env.MODE === 'pseudo' ? pseudoLocalize(text) : text;
 		const values: Values | undefined = args[0];
 		return values ? pattern.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name])) : pattern;
 	}
