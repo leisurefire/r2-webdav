@@ -27,6 +27,7 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
+import { spinnerMarkup } from '../ui/markup';
 import { onDisconnect } from '../ui/lifecycle';
 import { bindPagination, LIST_PAGE_SIZE, listPage, paginationMarkup } from '../ui/pagination';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
@@ -583,10 +584,17 @@ export function notesFolderSidebarMarkup(data: NotePage, selected?: Note): strin
 	const newFolderLabel = locale === 'zh' ? '新建目录' : 'New folder';
 	const refreshLabel = locale === 'zh' ? '同步便签' : 'Sync notes';
 	const searchLabel = locale === 'zh' ? '搜索便签' : 'Search notes';
-	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'search', label: searchLabel, className: `row-action notes-search-trigger${noteSearchQuery.trim() ? ' selected' : ''}`, attributes: { 'data-notes-search-toggle': true, 'data-command-id': 'notes.search', 'aria-expanded': false, 'aria-haspopup': 'dialog', 'data-search-active': Boolean(noteSearchQuery.trim()) } })}${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${iconButtonMarkup({ icon: 'refresh-cw', label: refreshLabel, attributes: { 'data-notes-refresh': true, 'data-command-id': 'notes.sync' } })}</div>`;
+	const refresh = controlButtonMarkup({
+		content: rootLoading ? spinnerMarkup : iconMarkup('refresh-cw'),
+		className: 'row-action',
+		label: refreshLabel,
+		title: refreshLabel,
+		attributes: { 'data-notes-refresh': true, 'data-command-id': 'notes.sync', 'aria-busy': rootLoading },
+	});
+	const tools = `<div class="notes-folder-tools sidebar-context-tools">${iconButtonMarkup({ icon: 'search', label: searchLabel, className: `row-action notes-search-trigger${noteSearchQuery.trim() ? ' selected' : ''}`, attributes: { 'data-notes-search-toggle': true, 'data-command-id': 'notes.search', 'aria-expanded': false, 'aria-haspopup': 'dialog', 'data-search-active': Boolean(noteSearchQuery.trim()) } })}${iconButtonMarkup({ icon: 'plus', label: t('newNote'), attributes: { 'data-new-note': true, 'data-command-id': 'notes.create' } })}${iconButtonMarkup({ icon: 'folder-plus', label: newFolderLabel, attributes: { 'data-new-note-folder': true } })}${noteSortMenuMarkup()}${refresh}</div>`;
 	return workspaceSidebarMarkup({
-		label: locale === 'zh' ? '便签目录' : 'Note folders',
-		labelLeading: rootLoading ? treeLeadingMarkup('folder', false, true) : '',
+		label: t('notes'),
+		ariaLabel: locale === 'zh' ? '便签目录' : 'Note folders',
 		tools,
 		body: `${pinnedRootMarkup}${folderMarkup}${unpinnedRootMarkup}${paginationMarkup('root', pageFor('root', notesFor(null)))}${archiveMarkup}`,
 		treeAttributes: { 'data-notes-tree': true },

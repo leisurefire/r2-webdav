@@ -1867,6 +1867,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 	}
 
 	.note-mobile-edit-tools button {
+		flex: none;
 		min-width: 44px;
 		height: 44px;
 		display: inline-flex;
@@ -1898,6 +1899,32 @@ details.markdown-callout > .markdown-callout-title::marker {
 		margin: 0 3px;
 		background: var(--line);
 		flex: none;
+	}
+}
+
+@media (max-width: 400px) {
+	.note-mobile-edit-tools {
+		gap: 0;
+	}
+
+	.note-mobile-edit-tools button {
+		padding-inline: 4px;
+	}
+
+	.note-mobile-edit-tools [data-mobile-ai-action] svg {
+		display: none;
+	}
+}
+
+@media (min-width: 761px) and (min-height: 501px) and (pointer: coarse) {
+	.sidebar .notes-folder-tools {
+		gap: 0;
+	}
+
+	.sidebar .notes-folder-tools .row-action {
+		width: 38px;
+		min-width: 38px;
+		height: 44px;
 	}
 }
 

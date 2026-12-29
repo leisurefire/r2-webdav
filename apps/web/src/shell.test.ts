@@ -131,9 +131,8 @@ it('opens and traverses the account menu with standard menu keys', async () => {
 	expect(document.querySelector<HTMLAnchorElement>('.skip-link')?.getAttribute('href')).toBe('#main-content');
 	expect(document.querySelector<HTMLElement>('#main-content')?.tabIndex).toBe(-1);
 	expect(document.querySelector('#page-heading')?.textContent).toBe('Files');
-	expect(document.querySelector<HTMLImageElement>('.shell-brand-logo')?.getAttribute('src')).toBe(
-		'/truespace-mark.svg',
-	);
+	expect(document.querySelector('.shell-brand-logo')?.getAttribute('aria-hidden')).toBe('true');
+	expect(document.querySelector('.shell-brand-logo + .brand-full')?.textContent).toBe('TrueSpace');
 
 	const toggle = document.querySelector<HTMLButtonElement>('#brand-menu-toggle')!;
 	const popover = document.querySelector<HTMLElement>('#account-popover')!;

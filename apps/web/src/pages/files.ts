@@ -216,7 +216,8 @@ export function fileSidebarMarkup(): string {
 		return `<div class="file-tree-node note-tree-node note-folder-card ${path === currentPath ? 'active' : ''} ${expanded ? 'expanded' : ''}" style="--tree-depth:${depth}">${row}${expanded && children.length ? `<div class="notes-tree-children">${children.map((child) => renderFolder(child.path, child.name, depth + 1)).join('')}</div>` : ''}</div>`;
 	};
 	return workspaceSidebarMarkup({
-		label: locale === 'zh' ? '存储库结构' : 'Storage structure',
+		label: t('files'),
+		ariaLabel: locale === 'zh' ? '存储库结构' : 'Storage structure',
 		tools: fileToolsMarkup(),
 		body: renderFolder('', locale === 'zh' ? '我的文件' : 'My files', 0),
 		treeClass: 'file-folder-tree',

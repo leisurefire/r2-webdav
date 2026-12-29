@@ -2,6 +2,7 @@
 
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
 import { bindNoteSidebar, notesFolderSidebarMarkup } from './sidebar';
 
 const notes: Note[] = [
@@ -56,10 +57,22 @@ describe('adaptive note search', () => {
 		document.querySelector<HTMLElement>('[data-notes-search-clear]')?.click();
 		document.querySelector<HTMLElement>('[data-notes-search-close]')?.click();
 		document.body.replaceChildren();
+		setLocale('en');
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+	});
+
+	it.each([
+		['en', 'Notes', 'Note folders'],
+		['zh', '便签', '便签目录'],
+	] as const)('keeps the %s sidebar heading short and the folder label descriptive', (locale, heading, description) => {
+		setLocale(locale);
+		document.body.innerHTML = notesFolderSidebarMarkup(data);
+		expect(document.querySelector('.sidebar-context-title')?.textContent).toBe(heading);
+		expect(document.querySelector('.notes-folders')?.getAttribute('aria-label')).toBe(description);
+		expect(document.querySelector('[data-notes-search-toggle]')).not.toBeNull();
 	});
 
 	it('opens an anchored dropdown and filters results on desktop', () => {

@@ -23,7 +23,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	.ui-brand .brand-logo:not(.shell-brand-logo),
+	.ui-brand img.brand-logo,
 	.about-identity img {
 		filter: brightness(1.25) contrast(0.76);
 	}

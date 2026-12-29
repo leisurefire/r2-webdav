@@ -3328,10 +3328,8 @@ body:has(.app-shell) {
 }
 
 .shell-brand-logo {
-	width: 20px;
-	height: 20px;
-	flex: none;
-	object-fit: contain;
+	background-color: currentColor;
+	mask: url('/truespace-mark.svg') center / contain no-repeat;
 }
 
 .brand-full {

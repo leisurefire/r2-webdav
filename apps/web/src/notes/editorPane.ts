@@ -411,8 +411,8 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 				${formatButton('italic', '*', 'italic', locale === 'zh' ? '斜体' : 'Italic')}
 				${formatButton('code', '\u0060', 'code', locale === 'zh' ? '行内代码' : 'Inline code')}
 				<span class="note-mobile-tool-divider"></span>
-				${mobileAiButton('summarize', locale === 'zh' ? '总结' : 'Summarize')}
-				${mobileAiButton('polish', locale === 'zh' ? '润色' : 'Polish')}
+				${mobileAiButton('summarize', t('aiActionSummarize'))}
+				${mobileAiButton('polish', t('aiActionPolish'))}
 				${mobileAiButton('rewrite', locale === 'zh' ? '修改' : 'Edit')}
 			</div>`
 					: ''

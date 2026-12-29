@@ -3,7 +3,7 @@ import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import '../styles/bookmarks.css';
 import { html, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
-import { locale } from '../i18n';
+import { locale, t } from '../i18n';
 import {
 	collapseTreeBranch,
 	controlButtonMarkup,
@@ -180,7 +180,8 @@ export function paintBookmarkView(): void {
 	const context = sidebarContext();
 	if (context)
 		context.innerHTML = workspaceSidebarMarkup({
-			label: locale === 'zh' ? '书签目录' : 'Bookmark folders',
+			label: t('links'),
+			ariaLabel: locale === 'zh' ? '书签目录' : 'Bookmark folders',
 			tools: iconToolbarMarkup([
 				{
 					icon: 'refresh-cw',
