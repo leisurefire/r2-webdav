@@ -2,7 +2,7 @@ import { locale } from '../i18n';
 import { paintIcons } from './icons';
 import { navigate } from '../shell';
 import { createModalDialog, showModalDialog } from './dialogs';
-import { controlButtonMarkup, html, iconMarkup, inputMarkup } from './markup';
+import { html, iconMarkup, inputMarkup } from './markup';
 import { desktopInvoke, isDesktop } from '../platform/desktop';
 import { initializeSettingsSync } from '../platform/desktopSettings';
 
@@ -37,15 +37,6 @@ export function isActiveNoteEditorReady(): boolean {
 }
 
 const commands: AppCommand[] = [
-	{
-		id: 'global.palette',
-		scope: 'global',
-		label: { zh: '打开命令中心', en: 'Open command center' },
-		group: { zh: '全局', en: 'Global' },
-		shortcuts: ['Mod+K'],
-		allowInInput: true,
-		run: () => openCommandPalette(),
-	},
 	{
 		id: 'global.shortcuts',
 		scope: 'global',
@@ -280,7 +271,6 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const commandById = new Map(commands.map((command) => [command.id, command]));
 let chord: { stroke: string; expires: number } | null = null;
 let installed = false;
-let commandListId = 0;
 
 function copy(value: { zh: string; en: string }): string {
 	return locale === 'zh' ? value.zh : value.en;
@@ -377,168 +367,41 @@ function shortcutMarkup(shortcuts: string[] = []): string {
 		.join('');
 }
 
-async function runCommand(command: AppCommand): Promise<void> {
-	rememberRecent(command.id);
-	await command.run();
+function shortcutReferenceMarkup(title: string): string {
+	const placeholder = locale === 'zh' ? '搜索快捷键…' : 'Search shortcuts…';
+	return `<label class="command-search"><span class="visually-hidden">${placeholder}</span>${inputMarkup({ type: 'search', attributes: { placeholder } })}</label><div class="command-results" role="region" aria-label="${title}" tabindex="0"></div>`;
 }
 
-export const MAX_RECENT_COMMANDS_STORAGE_CHARACTERS = 4 * 1024;
-const RECENT_COMMAND_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-
-export function normalizeRecentCommands(value: unknown): string[] | null {
-	if (!Array.isArray(value) || value.length > 8) return null;
-	const commands = value.filter((item): item is string => typeof item === 'string' && RECENT_COMMAND_ID.test(item));
-	return commands.length === value.length ? [...new Set(commands)] : null;
-}
-
-function recentCommands(): string[] {
-	try {
-		const raw = localStorage.getItem('r2_recent_commands');
-		if (raw === null) return [];
-		if (raw.length > MAX_RECENT_COMMANDS_STORAGE_CHARACTERS) {
-			localStorage.removeItem('r2_recent_commands');
-			return [];
-		}
-		const commands = normalizeRecentCommands(JSON.parse(raw));
-		if (commands) return commands;
-		localStorage.removeItem('r2_recent_commands');
-		return [];
-	} catch {
-		try {
-			localStorage.removeItem('r2_recent_commands');
-		} catch {
-			// Storage access is optional.
-		}
-		return [];
-	}
-}
-
-function rememberRecent(id: string): void {
-	if (id === 'global.palette' || id === 'global.shortcuts') return;
-	if (!RECENT_COMMAND_ID.test(id)) return;
-	const next = [id, ...recentCommands().filter((item) => item !== id)].slice(0, 8);
-	try {
-		localStorage.setItem('r2_recent_commands', JSON.stringify(next));
-	} catch {
-		// Command execution must not depend on preference persistence.
-	}
-}
-
-function openCommandList(kind: 'palette' | 'shortcuts'): void {
-	const existing = document.querySelector<HTMLDialogElement>(`.command-dialog[data-command-kind="${kind}"]`);
-	if (existing?.open) {
-		existing.close();
-		return;
-	}
-	const dialog = createModalDialog('medium', 'command-dialog');
-	dialog.dataset.commandKind = kind;
-	const title =
-		kind === 'palette'
-			? locale === 'zh'
-				? '命令中心'
-				: 'Command center'
-			: locale === 'zh'
-				? '快捷键'
-				: 'Keyboard shortcuts';
-	const placeholder = locale === 'zh' ? '搜索命令…' : 'Search commands…';
-	const listboxId = `command-results-${++commandListId}`;
-	dialog.setAttribute('aria-label', title);
-	dialog.innerHTML = `<div class="command-shell"><header><div><strong>${title}</strong><small>${kind === 'palette' ? (locale === 'zh' ? '输入命令并按 Enter 执行' : 'Type a command and press Enter') : locale === 'zh' ? '会优先显示当前模块' : 'Current module is shown first'}</small></div><kbd>Esc</kbd></header><label class="command-search"><span class="visually-hidden">${placeholder}</span>${inputMarkup({ type: 'search', attributes: { role: 'combobox', 'aria-autocomplete': 'list', 'aria-controls': listboxId, 'aria-expanded': true, placeholder, autocomplete: 'off', spellcheck: 'false' } })}</label><div class="command-results" id="${listboxId}" role="listbox"></div></div>`;
-	const input = dialog.querySelector<HTMLInputElement>('input')!;
-	const results = dialog.querySelector<HTMLElement>('.command-results')!;
-	const setActiveOption = (items: HTMLButtonElement[], active: number) => {
-		items.forEach((item, index) => {
-			item.classList.toggle('active', index === active);
-			item.setAttribute('aria-selected', String(index === active));
-		});
-		const activeItem = items[active];
-		if (activeItem) input.setAttribute('aria-activedescendant', activeItem.id);
-		else input.removeAttribute('aria-activedescendant');
-	};
+function bindShortcutReference(root: HTMLElement, source: AppCommand[]): void {
+	const input = root.querySelector<HTMLInputElement>('input')!;
+	const results = root.querySelector<HTMLElement>('.command-results')!;
 	const paint = () => {
-		const query = input.value;
-		const recent = recentCommands();
-		const source = relevantCommands(kind === 'shortcuts').filter(
-			(command) => kind !== 'palette' || command.id !== 'global.palette',
+		const filtered = source.filter(
+			(command) =>
+				command.shortcuts?.length &&
+				fuzzyMatch(
+					[
+						copy(command.label),
+						copy(command.group),
+						...command.shortcuts.map(formatShortcut),
+						...(command.keywords ?? []),
+					].join(' '),
+					input.value,
+				),
 		);
-		const filtered = source
-			.filter((command) =>
-				fuzzyMatch([copy(command.label), copy(command.group), ...(command.keywords ?? [])].join(' '), query),
-			)
-			.sort((left, right) => {
-				const page = document.querySelector<HTMLElement>('.app-shell')?.dataset.page;
-				if (left.scope === page && right.scope !== page) return -1;
-				if (right.scope === page && left.scope !== page) return 1;
-				if (kind === 'palette' && !query) {
-					const leftRecent = recent.indexOf(left.id);
-					const rightRecent = recent.indexOf(right.id);
-					if (leftRecent >= 0 || rightRecent >= 0)
-						return (leftRecent < 0 ? 99 : leftRecent) - (rightRecent < 0 ? 99 : rightRecent);
-				}
-				return copy(left.label).localeCompare(copy(right.label));
-			});
 		results.innerHTML = filtered.length
 			? filtered
-					.map((command, index) =>
-						controlButtonMarkup({
-							content: `<span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span>`,
-							className: `command-result ${index === 0 ? 'active' : ''}`,
-							attributes: {
-								role: 'option',
-								id: `${listboxId}-option-${index}`,
-								tabindex: -1,
-								'aria-selected': index === 0,
-								'data-command-result': command.id,
-							},
-						}),
+					.map(
+						(command) =>
+							`<div class="command-result"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></div>`,
 					)
 					.join('')
-			: `<div class="command-empty">${locale === 'zh' ? '没有匹配的命令' : 'No matching commands'}</div>`;
+			: `<p class="command-empty" role="status">${locale === 'zh' ? '没有匹配的快捷键' : 'No matching shortcuts'}</p>`;
 		paintIcons(results);
-		const items = [...results.querySelectorAll<HTMLButtonElement>('[data-command-result]')];
-		setActiveOption(items, items.length ? 0 : -1);
-		items.forEach((button) =>
-			button.addEventListener('click', () => {
-				const command = commandById.get(button.dataset.commandResult!);
-				if (!command) return;
-				dialog.close();
-				void runCommand(command);
-			}),
-		);
 	};
 	input.addEventListener('input', paint);
-	dialog.addEventListener('keydown', (event) => {
-		const items = [...results.querySelectorAll<HTMLButtonElement>('[data-command-result]')];
-		if (!items.length) return;
-		let active = Math.max(
-			0,
-			items.findIndex((item) => item.classList.contains('active')),
-		);
-		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-			event.preventDefault();
-			active = (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-			setActiveOption(items, active);
-			items[active].scrollIntoView({ block: 'nearest' });
-		} else if (event.key === 'Enter') {
-			event.preventDefault();
-			items[active].click();
-		}
-	});
-	dialog.addEventListener(
-		'close',
-		() => {
-			input.setAttribute('aria-expanded', 'false');
-			input.removeAttribute('aria-activedescendant');
-		},
-		{ once: true },
-	);
 	paint();
-	showModalDialog(dialog, { dismissOnBackdrop: true });
 	input.focus();
-}
-
-export function openCommandPalette(): void {
-	openCommandList('palette');
 }
 
 export function openShortcutHelp(): void {
@@ -546,7 +409,20 @@ export function openShortcutHelp(): void {
 		void desktopInvoke('desktop_open_shortcuts').catch(console.error);
 		return;
 	}
-	openCommandList('shortcuts');
+	const existing = document.querySelector<HTMLDialogElement>('.command-dialog[open]');
+	if (existing) {
+		existing.close();
+		return;
+	}
+	const title = locale === 'zh' ? '快捷键' : 'Keyboard shortcuts';
+	const dialog = createModalDialog('medium', 'command-dialog');
+	dialog.setAttribute('aria-label', title);
+	dialog.innerHTML = `<div class="command-shell"><header><strong>${title}</strong><kbd>Esc</kbd></header>${shortcutReferenceMarkup(title)}</div>`;
+	showModalDialog(dialog, { dismissOnBackdrop: true });
+	const source = relevantCommands(true).sort(
+		(left, right) => Number(left.scope === 'global') - Number(right.scope === 'global'),
+	);
+	bindShortcutReference(dialog, source);
 }
 
 /** Reuse the command registry in a lightweight, non-blocking native reference window. */
@@ -559,31 +435,8 @@ export async function renderShortcutWindow(): Promise<void> {
 		document.title = `${title} · TrueSpace`;
 		const bar = document.querySelector('#desktop-window-bar');
 		if (bar) bar.textContent = title;
-		root.innerHTML = `<main class="shortcut-window"><label class="command-search"><span class="visually-hidden">${title}</span>${inputMarkup({ type: 'search', attributes: { placeholder: locale === 'zh' ? '搜索快捷键…' : 'Search shortcuts…', 'aria-label': title } })}</label><div class="command-results" role="region" aria-label="${title}"></div></main>`;
-		const input = root.querySelector<HTMLInputElement>('input')!;
-		const results = root.querySelector<HTMLElement>('.command-results')!;
-		const paint = () => {
-			const filtered = commands.filter(
-				(command) =>
-					command.shortcuts?.length &&
-					fuzzyMatch(
-						`${copy(command.label)} ${copy(command.group)} ${(command.keywords ?? []).join(' ')}`,
-						input.value,
-					),
-			);
-			results.innerHTML = filtered.length
-				? filtered
-						.map(
-							(command) =>
-								`<div class="command-result"><span><strong>${html(copy(command.label))}</strong><small>${html(copy(command.group))}</small></span><span class="command-shortcuts">${shortcutMarkup(command.shortcuts)}</span></div>`,
-						)
-						.join('')
-				: `<p class="command-empty" role="status">${locale === 'zh' ? '没有匹配的快捷键' : 'No matching shortcuts'}</p>`;
-			paintIcons(results);
-		};
-		input.addEventListener('input', paint);
-		paint();
-		input.focus();
+		root.innerHTML = `<main class="shortcut-window">${shortcutReferenceMarkup(title)}</main>`;
+		bindShortcutReference(root, commands);
 	};
 	paintWindow();
 	const stopSync = initializeSettingsSync({ onLocaleChange: paintWindow });
@@ -645,7 +498,6 @@ export function installCommandSystem(): void {
 	if (installed) return;
 	installed = true;
 	document.addEventListener('truespace:open-shortcuts', openShortcutHelp);
-	document.addEventListener('truespace:open-palette', openCommandPalette);
 	const stopHints = installCommandHintSync();
 	addEventListener('pagehide', stopHints, { once: true });
 	document.addEventListener('keydown', (event) => {
@@ -673,6 +525,6 @@ export function installCommandSystem(): void {
 		);
 		if (!command) return;
 		event.preventDefault();
-		void runCommand(command);
+		void command.run();
 	});
 }

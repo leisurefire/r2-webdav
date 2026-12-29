@@ -17,12 +17,6 @@
 	padding: 16px 18px 10px;
 }
 
-.command-shell > header div {
-	display: grid;
-	gap: 2px;
-}
-
-.command-shell > header small,
 .command-result small {
 	color: var(--quiet);
 }
@@ -74,21 +68,11 @@
 	color: var(--ink);
 	font: inherit;
 	text-align: left;
-	cursor: pointer;
 }
 
 .command-result > span:first-child {
 	display: grid;
 	gap: 2px;
-}
-
-.command-result.active {
-	background: var(--selection-bg);
-	color: var(--accent-text);
-}
-
-.command-result:hover {
-	background: var(--hover-bg);
 }
 
 .command-shortcuts {

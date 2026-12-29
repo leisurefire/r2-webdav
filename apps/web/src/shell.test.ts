@@ -40,7 +40,7 @@ it('removes account-menu document listeners when the shell is replaced', async (
 	expect(removed).toHaveBeenCalledWith('click', outsideClick);
 });
 
-it('keeps one account menu when switching layouts and exposes command search', async () => {
+it('keeps one account menu when switching layouts and exposes shortcut help without command search', async () => {
 	let resize!: () => void;
 	const viewport = {
 		matches: false,
@@ -56,8 +56,9 @@ it('keeps one account menu when switching layouts and exposes command search', a
 	const menu = document.querySelector('.sidebar > .brand-menu-wrap');
 	expect(menu).toBeTruthy();
 	const open = vi.fn();
-	document.addEventListener('truespace:open-palette', open, { once: true });
-	document.querySelector<HTMLButtonElement>('.sidebar-search')!.click();
+	expect(document.querySelector('.sidebar-search')).toBeNull();
+	document.addEventListener('truespace:open-shortcuts', open, { once: true });
+	document.querySelector<HTMLButtonElement>('.sidebar-head [data-shortcuts-open]')!.click();
 	expect(open).toHaveBeenCalledOnce();
 	viewport.matches = true;
 	resize();

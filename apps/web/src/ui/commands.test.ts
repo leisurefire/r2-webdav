@@ -1,25 +1,31 @@
 /** @vitest-environment jsdom */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { setLocale } from '../i18n';
 
 afterEach(() => {
 	document.body.replaceChildren();
 	setLocale('en');
 	Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
-	Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
-describe('recent command persistence', () => {
-	it('rejects malformed, over-count, and invalid command identifiers', async () => {
-		const { normalizeRecentCommands } = await import('./commands');
-		expect(normalizeRecentCommands(['notes.create', 'calendar.today'])).toEqual(['notes.create', 'calendar.today']);
-		expect(normalizeRecentCommands(Array(9).fill('notes.create'))).toBeNull();
-		expect(normalizeRecentCommands(['notes.create', 'bad\ncommand'])).toBeNull();
-		expect(normalizeRecentCommands({ 0: 'notes.create' })).toBeNull();
-	});
+it('leaves Ctrl+K and Cmd+K to the host and retains module shortcuts', async () => {
+	document.body.innerHTML = '<main class="app-shell" data-page="notes"></main>';
+	const { installCommandSystem } = await import('./commands');
+	installCommandSystem();
+	for (const modifiers of [{ ctrlKey: true }, { metaKey: true }]) {
+		const event = new KeyboardEvent('keydown', { key: 'k', cancelable: true, ...modifiers });
+		document.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(false);
+	}
+	expect(document.querySelector('dialog')).toBeNull();
+	const search = vi.fn();
+	document.addEventListener('truespace:command:notes-search', search, { once: true });
+	document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, shiftKey: true }));
+	expect(search).toHaveBeenCalledOnce();
+	window.dispatchEvent(new Event('pagehide'));
 });
 
 it('updates newly inserted command controls without rescanning on editor text changes', async () => {
@@ -39,14 +45,14 @@ it('updates newly inserted command controls without rescanning on editor text ch
 		await Promise.resolve();
 		expect(frames).toHaveLength(0);
 		const button = document.createElement('button');
-		button.dataset.commandId = 'global.palette';
+		button.dataset.commandId = 'notes.create';
 		button.innerHTML = '<kbd aria-hidden="true"></kbd>';
 		document.querySelector('main')!.append(button);
 		await Promise.resolve();
 		expect(frames).toHaveLength(1);
 		frames[0](0);
 		expect(button.getAttribute('aria-keyshortcuts')).toBeTruthy();
-		expect(button.querySelector('kbd')?.textContent).toMatch(/^(Ctrl|Cmd)\+K$/);
+		expect(button.querySelector('kbd')?.textContent).toMatch(/^(Ctrl|Cmd)\+N$/);
 	} finally {
 		stop();
 	}
@@ -75,52 +81,30 @@ it('does not fall back to a background note editor while the active editor loads
 	expect(isActiveNoteEditorReady()).toBe(true);
 });
 
-it('exposes and updates the command palette combobox active descendant', async () => {
-	const values = new Map<string, string>();
-	vi.stubGlobal('localStorage', {
-		getItem: (key: string) => values.get(key) ?? null,
-		setItem: (key: string, value: string) => values.set(key, value),
-		removeItem: (key: string) => values.delete(key),
-	});
+it('keeps the shortcut reference searchable without executable command results', async () => {
 	Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
 		configurable: true,
 		value() {
 			this.setAttribute('open', '');
 		},
 	});
-	Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-		configurable: true,
-		value: vi.fn(),
-	});
 	document.body.innerHTML = '<main class="app-shell" data-page="files"></main>';
-	const { openCommandPalette } = await import('./commands');
-
-	openCommandPalette();
+	const { openShortcutHelp } = await import('./commands');
+	openShortcutHelp();
 	const dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
-	const input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
-	const listbox = dialog.querySelector<HTMLElement>('[role="listbox"]')!;
-	const options = [...listbox.querySelectorAll<HTMLElement>('[role="option"]')];
-
-	expect(input.getAttribute('aria-autocomplete')).toBe('list');
-	expect(input.getAttribute('aria-controls')).toBe(listbox.id);
-	expect(input.getAttribute('aria-expanded')).toBe('true');
-	expect(options.length).toBeGreaterThan(1);
-	expect(options.every((option) => Boolean(option.id) && option.tabIndex === -1)).toBe(true);
-	expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
+	const input = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
+	expect(input.placeholder).toBe('Search shortcuts…');
 	expect(document.activeElement).toBe(input);
-
-	input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
-	expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id);
-	expect(options[0].getAttribute('aria-selected')).toBe('false');
-	expect(options[1].getAttribute('aria-selected')).toBe('true');
-	expect(document.activeElement).toBe(input);
-
-	input.value = 'no command can match this';
+	expect(dialog.querySelector('.command-result small')?.textContent).toBe('Files');
+	expect(dialog.querySelector('button, [data-command-result]')).toBeNull();
+	expect(dialog.textContent).not.toContain('Open command center');
+	input.value = 'ArrowUp';
 	input.dispatchEvent(new Event('input', { bubbles: true }));
-	expect(input.hasAttribute('aria-activedescendant')).toBe(false);
-
+	expect(dialog.textContent).toContain('Go to parent folder');
+	input.value = 'nonexistent shortcut';
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	expect(dialog.querySelector('[role="status"]')?.textContent).toBe('No matching shortcuts');
 	dialog.dispatchEvent(new Event('close'));
-	expect(input.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('uses Bookmarks and 书签 for user-visible link commands', async () => {
@@ -136,11 +120,11 @@ it('uses Bookmarks and 书签 for user-visible link commands', async () => {
 		},
 	});
 	document.body.innerHTML = '<main class="app-shell" data-page="links"></main>';
-	const { openCommandPalette } = await import('./commands');
+	const { openShortcutHelp } = await import('./commands');
 
-	openCommandPalette();
+	openShortcutHelp();
 	let dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
-	let input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
+	let input = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
 	input.value = 'bookmarks';
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 	let text = dialog.querySelector('.command-results')?.textContent ?? '';
@@ -151,9 +135,9 @@ it('uses Bookmarks and 书签 for user-visible link commands', async () => {
 	dialog.dispatchEvent(new Event('close'));
 
 	setLocale('zh');
-	openCommandPalette();
+	openShortcutHelp();
 	dialog = document.querySelector<HTMLDialogElement>('.command-dialog')!;
-	input = dialog.querySelector<HTMLInputElement>('[role="combobox"]')!;
+	input = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
 	input.value = '书签';
 	input.dispatchEvent(new Event('input', { bubbles: true }));
 	text = dialog.querySelector('.command-results')?.textContent ?? '';

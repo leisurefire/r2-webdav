@@ -212,10 +212,6 @@ html[data-desktop='true'] .shortcut-window {
 	background: var(--panel-bg);
 }
 
-html[data-desktop='true'] .shortcut-window .command-result {
-	cursor: default;
-}
-
 @media (max-width: 1100px) {
 	html[data-desktop='true'] .workspace-top-row .note-last-modified {
 		display: none;

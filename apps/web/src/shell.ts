@@ -126,11 +126,6 @@ export function shell(page: Page, content = loadingMarkup()): void {
 				</div>
 				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
-			${controlButtonMarkup({
-				content: `${iconMarkup('search')}<span>${locale === 'zh' ? '搜索命令' : 'Search commands'}</span><kbd aria-hidden="true"></kbd>`,
-				className: 'sidebar-search',
-				attributes: { 'data-command-id': 'global.palette', 'aria-haspopup': 'dialog' },
-			})}
 			<nav class="nav" aria-label="${locale === 'zh' ? '主导航' : 'Primary navigation'}">
 				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
 				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
@@ -168,7 +163,6 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	for (const [selector, name] of [
 		['[data-settings-open]', 'settings'],
 		['[data-shortcuts-open]', 'shortcuts'],
-		['.sidebar-search', 'palette'],
 	]) {
 		app.querySelectorAll(`.sidebar ${selector}`).forEach((button) =>
 			button.addEventListener('click', () => {

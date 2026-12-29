@@ -1050,11 +1050,6 @@ dialog::backdrop {
 	overflow-wrap: anywhere;
 }
 
-.shortcut-window .command-result:hover {
-	background: transparent;
-	cursor: default;
-}
-
 /* Status and feedback */
 .empty-state {
 	min-height: 180px;

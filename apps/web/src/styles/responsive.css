@@ -143,8 +143,7 @@
 		justify-content: space-between;
 		padding: 0 0 0 4px;
 	}
-	.sidebar .sidebar-utilities,
-	.sidebar .sidebar-search {
+	.sidebar .sidebar-utilities {
 		display: none;
 	}
 

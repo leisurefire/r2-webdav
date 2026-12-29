@@ -3367,7 +3367,6 @@ body:has(.app-shell) {
 	height: 18px;
 }
 
-.sidebar-search,
 .sidebar-utilities {
 	display: none;
 }
@@ -3381,44 +3380,12 @@ body:has(.app-shell) {
 		display: flex;
 		gap: 2px;
 	}
-	.sidebar-search {
-		display: flex;
-		align-items: center;
-		justify-content: flex-start;
-		gap: 8px;
-		flex: none;
-		min-height: 34px;
-		margin: 6px 0 8px;
-		padding: 0 7px 0 9px;
-		border: 1px solid var(--control-border);
-		border-radius: var(--control-radius);
-		background: transparent;
-		color: var(--muted);
-		font-size: var(--label-size);
-	}
-	.sidebar-search svg {
-		width: 16px;
-		height: 16px;
-		color: var(--quiet);
-	}
-	.sidebar-search kbd {
-		margin-left: auto;
-		padding: 2px 5px;
-		border: none;
-		box-shadow: none;
-		border-radius: 4px;
-		background: var(--hover-bg);
-		font-family: inherit;
-		font-size: 11px;
-		font-weight: 500;
-	}
-	.sidebar-search:hover,
 	.brand-menu-button:hover,
 	.brand-menu-wrap.open .brand-menu-button {
 		background: var(--hover-bg);
 		color: var(--ink);
 	}
-	.sidebar-collapsed :is(.sidebar-search, .sidebar-utilities) {
+	.sidebar-collapsed .sidebar-utilities {
 		display: none;
 	}
 	.sidebar .nav {
