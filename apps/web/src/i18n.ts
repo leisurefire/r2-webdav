@@ -4,7 +4,11 @@ export type Locale = 'en' | 'zh';
 export function readLocale(): Locale {
 	const stored = tryGetLocalStorage('r2_locale');
 	if (stored === 'en' || stored === 'zh') return stored;
-	return navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+	for (const tag of [navigator.language, ...(navigator.languages ?? [])]) {
+		const language = tag?.split('-')[0]?.toLowerCase();
+		if (language === 'zh' || language === 'en') return language;
+	}
+	return 'en';
 }
 
 export let locale: Locale;

@@ -1,3 +1,4 @@
+import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
@@ -385,8 +386,8 @@ export function bindMarkdownAiAssistant(
 				onError(
 					new Error(
 						t(
-							`所选内容超过 ${MAX_AI_TEXT_CHARACTERS.toLocaleString()} 个字符，请缩小选择范围。`,
-							`The selection exceeds ${MAX_AI_TEXT_CHARACTERS.toLocaleString()} characters. Select a smaller range.`,
+							`所选内容超过 ${formatNumber(MAX_AI_TEXT_CHARACTERS, undefined, locale)} 个字符，请缩小选择范围。`,
+							`The selection exceeds ${formatNumber(MAX_AI_TEXT_CHARACTERS, undefined, locale)} characters. Select a smaller range.`,
 						),
 					),
 				);

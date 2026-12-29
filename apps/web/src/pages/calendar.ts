@@ -1,3 +1,4 @@
+import { formatDate, formatTime, dateFormatter } from '../i18n/format';
 import { mapConcurrent, type CalendarEvent, type CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/calendar.css';
 import { api } from '../api/client';
@@ -389,13 +390,7 @@ function eventsInRange(start: Date, end: Date): CalendarEvent[] {
 
 function eventButton(event: CalendarEvent, calendar: CalendarSummary, compact = false, date?: Date): string {
 	const position = date ? eventDayPosition(event, date) : null;
-	const time =
-		event.allDay || position?.continuesBefore
-			? ''
-			: new Date(event.start).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', {
-					hour: '2-digit',
-					minute: '2-digit',
-				});
+	const time = event.allDay || position?.continuesBefore ? '' : formatTime(new Date(event.start));
 	return controlButtonMarkup({
 		content: `<span class="event-chip-title">${time ? `<time>${html(time)}</time>` : ''}${html(event.title)}</span><span class="event-chip-edit" aria-hidden="true">${iconMarkup('pencil')}</span>`,
 		className: `event-chip ${event.kind === 'birthday' ? 'birthday' : ''} ${compact ? 'compact' : ''} ${position?.continuesBefore ? 'continues-before' : ''} ${position?.continuesAfter ? 'continues-after' : ''}`,
@@ -407,10 +402,7 @@ function eventButton(event: CalendarEvent, calendar: CalendarSummary, compact = 
 function agendaEventTime(event: CalendarEvent, date: Date): string {
 	if (event.allDay) return locale === 'zh' ? '全天' : 'All day';
 	if (eventDayPosition(event, date).continuesBefore) return locale === 'zh' ? '延续' : 'Continues';
-	return new Date(event.start).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', {
-		hour: '2-digit',
-		minute: '2-digit',
-	});
+	return formatTime(new Date(event.start));
 }
 
 function holidayMarkup(date: Date, compact = false): string {
@@ -462,7 +454,7 @@ function miniCalendarMarkup(): string {
 			},
 		).join('')}`;
 	}).join('');
-	return `<div class="mini-calendar"><div class="mini-calendar-head"><strong>${miniCalendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' })}</strong><span>${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '上个月' : 'Previous month', attributes: { 'data-mini-prev': true } })}${iconButtonMarkup({ icon: 'chevron-right', label: locale === 'zh' ? '下个月' : 'Next month', attributes: { 'data-mini-next': true } })}</span></div><div class="mini-calendar-grid"><span class="mini-weekday mini-week-label">${locale === 'zh' ? '周' : 'W'}</span>${weekdays.map((day) => `<span class="mini-weekday">${day}</span>`).join('')}${weeks}</div></div>`;
+	return `<div class="mini-calendar"><div class="mini-calendar-head"><strong>${formatDate(miniCalendarCursor, { month: 'long', year: 'numeric' })}</strong><span>${iconButtonMarkup({ icon: 'chevron-left', label: locale === 'zh' ? '上个月' : 'Previous month', attributes: { 'data-mini-prev': true } })}${iconButtonMarkup({ icon: 'chevron-right', label: locale === 'zh' ? '下个月' : 'Next month', attributes: { 'data-mini-next': true } })}</span></div><div class="mini-calendar-grid"><span class="mini-weekday mini-week-label">${locale === 'zh' ? '周' : 'W'}</span>${weekdays.map((day) => `<span class="mini-weekday">${day}</span>`).join('')}${weeks}</div></div>`;
 }
 
 function paintMiniCalendar(): void {
@@ -515,7 +507,7 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 			const holiday = showChinaHolidays ? chinaCalendarDay(date) : null;
 			const dayEvents = events.filter((event) => eventOccursOnDay(event, date));
 			const selected = key === localDateKey(calendarCursor);
-			const dateLabel = date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', {
+			const dateLabel = formatDate(date, {
 				year: 'numeric',
 				month: 'long',
 				day: 'numeric',
@@ -563,6 +555,7 @@ function currentTimeMarkup(days: Date[]): string {
 
 function timeViewMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[], dayCount: 1 | 7): string {
 	const today = localDateKey(new Date());
+	const hourFormatter = dateFormatter({ hour: 'numeric' });
 	const hours = Array.from({ length: 24 }, (_, hour) => hour);
 	const days = Array.from({ length: dayCount }, (_, offset) => addDays(start, offset));
 	const allDay = events.filter((event) => event.allDay);
@@ -571,7 +564,7 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 		.map((date) => {
 			const lunar = showLunar ? lunarDate(date, locale) : null;
 			return controlButtonMarkup({
-				content: `<span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${lunar ? `<small>${html(lunar.short)}</small>` : ''}`,
+				content: `<span>${formatDate(date, { weekday: 'short' })}</span><strong>${date.getDate()}</strong>${lunar ? `<small>${html(lunar.short)}</small>` : ''}`,
 				title: lunar?.full,
 				className: `week-day-head ${localDateKey(date) === today ? 'today' : ''}`,
 				attributes: { 'data-focus-day': localDateKey(date) },
@@ -587,7 +580,7 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 		)
 		.join(
 			'',
-		)}</div></div><div class="week-scroll" id="week-scroll"><div class="week-time-grid"><div class="week-hours">${hours.map((hour) => `<time>${String(hour).padStart(2, '0')}:00</time>`).join('')}</div>${days
+		)}</div></div><div class="week-scroll" id="week-scroll"><div class="week-time-grid"><div class="week-hours">${hours.map((hour) => `<time>${hourFormatter.format(new Date(2000, 0, 1, hour))}</time>`).join('')}</div>${days
 		.map((date) => {
 			const key = localDateKey(date);
 			return `<div class="week-day-column ${key === today ? 'today' : ''}" data-week-day="${key}">${layoutTimedEvents(
@@ -598,7 +591,7 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 					const starts = new Date(date);
 					starts.setHours(0, layout.top, 0, 0);
 					return controlButtonMarkup({
-						content: `<time>${starts.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</time><strong>${html(layout.event.title)}</strong>${layout.event.location ? `<small>${html(layout.event.location)}</small>` : ''}<span class="event-chip-edit">${iconMarkup('pencil')}</span>`,
+						content: `<time>${formatTime(starts)}</time><strong>${html(layout.event.title)}</strong>${layout.event.location ? `<small>${html(layout.event.location)}</small>` : ''}<span class="event-chip-edit">${iconMarkup('pencil')}</span>`,
 						className: 'week-event',
 						attributes: {
 							style: `--event-color:${eventColor(layout.event, calendar)};--event-top:${layout.top};--event-height:${layout.duration};--event-lane:${layout.lane};--event-columns:${layout.columns}`,
@@ -645,7 +638,7 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEv
 		.map((date) => {
 			const key = localDateKey(date);
 			const lunar = showLunar ? lunarDate(date, locale) : null;
-			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { weekday: 'long', month: 'long' })}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${(
+			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${formatDate(date, { weekday: 'long', month: 'long' })}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${(
 				groups.get(key) ?? []
 			)
 				.map((event) =>
@@ -869,7 +862,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 				.map((event) => {
 					const startsAt = new Date(event.start);
 					return controlButtonMarkup({
-						content: `<span class="recent-event-dot" style="--event-color:${eventColor(event, calendar)}"></span><span class="recent-event-copy"><strong>${html(event.title)}</strong><small>${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : startsAt.toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en', { hour: '2-digit', minute: '2-digit' })}</small></span><time class="recent-event-date">${startsAt.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'short', day: 'numeric' })}</time>`,
+						content: `<span class="recent-event-dot" style="--event-color:${eventColor(event, calendar)}"></span><span class="recent-event-copy"><strong>${html(event.title)}</strong><small>${event.allDay ? (locale === 'zh' ? '全天' : 'All day') : formatTime(startsAt)}</small></span><time class="recent-event-date">${formatDate(startsAt, { month: 'short', day: 'numeric' })}</time>`,
 						className: 'recent-event collection-tree-row',
 						attributes: { 'data-recent-event': eventCacheKey(event) },
 					});
@@ -960,17 +953,16 @@ function titleForCursor(): string {
 		return calendarDateRangeLabel(start, end, locale);
 	}
 	if (calendarView === 'day') {
-		const language = locale === 'zh' ? 'zh-CN' : 'en';
-		const date = calendarCursor.toLocaleDateString(language, {
+		const date = formatDate(calendarCursor, {
 			year: 'numeric',
 			month: 'long',
 			day: 'numeric',
 		});
-		const weekday = calendarCursor.toLocaleDateString(language, { weekday: 'short' });
+		const weekday = formatDate(calendarCursor, { weekday: 'short' });
 		return `${date} · ${weekday}`;
 	}
 	if (calendarView === 'agenda') return calendarDateRangeLabel(calendarCursor, addDays(calendarCursor, 30), locale);
-	return calendarCursor.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { month: 'long', year: 'numeric' });
+	return formatDate(calendarCursor, { month: 'long', year: 'numeric' });
 }
 
 function lunarTitleForCursor(): string {

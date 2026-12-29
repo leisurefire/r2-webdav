@@ -1,3 +1,4 @@
+import { formatNumber } from '../i18n/format';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { MessageCircle, Pencil, Trash2 } from 'lucide';
@@ -728,8 +729,8 @@ export function bindNoteContextChat(
 				options.onError(
 					new Error(
 						t(
-							`编辑上下文超过 ${MAX_NOTE_CHAT_CONTEXT_CHARACTERS.toLocaleString()} 个字符，请先选择较小的范围。`,
-							`The editable context exceeds ${MAX_NOTE_CHAT_CONTEXT_CHARACTERS.toLocaleString()} characters. Select a smaller range first.`,
+							`编辑上下文超过 ${formatNumber(MAX_NOTE_CHAT_CONTEXT_CHARACTERS, undefined, locale)} 个字符，请先选择较小的范围。`,
+							`The editable context exceeds ${formatNumber(MAX_NOTE_CHAT_CONTEXT_CHARACTERS, undefined, locale)} characters. Select a smaller range first.`,
 						),
 					),
 				);

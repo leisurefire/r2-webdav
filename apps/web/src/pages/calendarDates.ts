@@ -1,3 +1,4 @@
+import { dateFormatter } from '../i18n/format';
 import { type Lunar, Solar } from 'lunar-typescript';
 
 export type CalendarWeekStart = 0 | 1;
@@ -178,12 +179,9 @@ export function calendarDateRangeLabel(start: Date, end: Date, locale: 'en' | 'z
 		if (start.getMonth() !== end.getMonth()) return `${startLabel} – ${end.getMonth() + 1}月${end.getDate()}日`;
 		return `${startLabel} – ${end.getDate()}日`;
 	}
-	const month = (date: Date) => date.toLocaleDateString('en', { month: 'short' });
-	if (start.getFullYear() !== end.getFullYear())
-		return `${month(start)} ${start.getDate()}, ${start.getFullYear()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
-	if (start.getMonth() !== end.getMonth())
-		return `${month(start)} ${start.getDate()} – ${month(end)} ${end.getDate()}, ${end.getFullYear()}`;
-	return `${month(start)} ${start.getDate()}–${end.getDate()}, ${end.getFullYear()}`;
+	return dateFormatter({ year: 'numeric', month: 'short', day: 'numeric' }, locale)
+		.formatRange(start, end)
+		.replace(/[\u2009\u202f]/g, ' ');
 }
 
 export function startOfCalendarWeek(date: Date, weekStartsOn: CalendarWeekStart): Date {

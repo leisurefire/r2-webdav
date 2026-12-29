@@ -1,3 +1,4 @@
+import { formatDateTime } from '../i18n/format';
 import type { DeviceSession } from '@r2-webdav/shared-types';
 import { Trash2 } from 'lucide';
 import {
@@ -100,7 +101,7 @@ function aiModelField(action: (typeof aiActions)[number], models: string[]): str
 function deviceMarkup(device: DeviceSession): string {
 	return `<article class="settings-device-card">
 		<div class="device-icon"><i data-lucide="${device.type === 'mobile' ? 'smartphone' : 'laptop'}"></i></div>
-		<div class="device-info"><div><h3>${html(device.name)}</h3>${device.current ? `<span class="current-badge"><span class="status-dot"></span>${t('currentDevice')}</span>` : ''}</div><p>${html(device.browser)} · ${html(device.platform)}${device.ip ? ` · ${html(device.ip)}` : ''}</p><dl><div><dt>${t('lastActive')}</dt><dd>${new Date(device.lastSeenAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</dd></div><div><dt>${t('expires')}</dt><dd>${new Date(device.expiresAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</dd></div></dl></div>
+		<div class="device-info"><div><h3>${html(device.name)}</h3>${device.current ? `<span class="current-badge"><span class="status-dot"></span>${t('currentDevice')}</span>` : ''}</div><p>${html(device.browser)} · ${html(device.platform)}${device.ip ? ` · ${html(device.ip)}` : ''}</p><dl><div><dt>${t('lastActive')}</dt><dd>${formatDateTime(new Date(device.lastSeenAt))}</dd></div><div><dt>${t('expires')}</dt><dd>${formatDateTime(new Date(device.expiresAt))}</dd></div></dl></div>
 		${buttonMarkup({ label: t('revoke'), tone: device.current ? 'danger' : 'neutral', attributes: { 'data-revoke': device.id } })}
 	</article>`;
 }

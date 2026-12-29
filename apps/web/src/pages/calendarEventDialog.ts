@@ -1,3 +1,4 @@
+import { formatDate, formatNumber } from '../i18n/format';
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import { Lunar, Solar } from 'lunar-typescript';
 import { api } from '../api/client';
@@ -76,7 +77,7 @@ export async function eventDialog(
 						deleteConfirm: '删除这条日程？',
 						invalidTitle: `标题须为 1 至 ${MAX_EVENT_TITLE_CHARACTERS} 个字符。`,
 						longLocation: `地点最多可输入 ${MAX_EVENT_LOCATION_CHARACTERS} 个字符。`,
-						longDescription: `备注最多可输入 ${MAX_EVENT_DESCRIPTION_CHARACTERS.toLocaleString('zh-CN')} 个字符。`,
+						longDescription: `备注最多可输入 ${formatNumber(MAX_EVENT_DESCRIPTION_CHARACTERS)} 个字符。`,
 						cancel: '取消',
 						save: '保存',
 						invalidLunar: '所选农历日期不存在',
@@ -107,7 +108,7 @@ export async function eventDialog(
 						deleteConfirm: 'Delete this event?',
 						invalidTitle: `Enter a title with 1 to ${MAX_EVENT_TITLE_CHARACTERS} characters.`,
 						longLocation: `Location cannot exceed ${MAX_EVENT_LOCATION_CHARACTERS} characters.`,
-						longDescription: `Notes cannot exceed ${MAX_EVENT_DESCRIPTION_CHARACTERS.toLocaleString('en')} characters.`,
+						longDescription: `Notes cannot exceed ${formatNumber(MAX_EVENT_DESCRIPTION_CHARACTERS)} characters.`,
 						cancel: 'Cancel',
 						save: 'Save',
 						invalidLunar: 'The selected lunar date does not exist',
@@ -297,7 +298,7 @@ export async function eventDialog(
 			try {
 				const solar = Lunar.fromYmd(year, leap ? -month : month, day).getSolar();
 				const converted = new Date(solar.getYear(), solar.getMonth() - 1, solar.getDay());
-				lunarPreview.textContent = `${copy.datePreview} · ${converted.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}`;
+				lunarPreview.textContent = `${copy.datePreview} · ${formatDate(converted, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}`;
 				dialog.querySelector<HTMLElement>('#event-lunar-preview')!.classList.remove('invalid');
 			} catch {
 				lunarPreview.textContent = copy.invalidLunar;

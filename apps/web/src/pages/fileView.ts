@@ -1,3 +1,4 @@
+import { formatLocale } from '../i18n/format';
 import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
 import type { FileEntry } from '@r2-webdav/shared-types';
 import { locale } from '../i18n';
@@ -29,7 +30,7 @@ export function saveFileViewPreferences(preferences: { view: FileView; sort: Fil
 }
 
 export function sortedFileEntries(entries: FileEntry[], sort: FileSort): FileEntry[] {
-	const collator = new Intl.Collator(locale === 'zh' ? 'zh-CN' : 'en', { numeric: true, sensitivity: 'base' });
+	const collator = new Intl.Collator(formatLocale(), { numeric: true, sensitivity: 'base' });
 	const dates = new Map<string, number>();
 	const timestamp = (value: string) => {
 		if (!dates.has(value)) dates.set(value, Date.parse(value) || 0);

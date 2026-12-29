@@ -1,3 +1,4 @@
+import { formatDate } from '../i18n/format';
 import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import type { BookmarkHub } from '@r2-webdav/shared-types';
@@ -65,7 +66,7 @@ export function bookmarkCardMarkup(card: BookmarkCard): string {
 	const path = card.path.filter(Boolean).join(' / ');
 	const date = card.dateModified ? new Date(card.dateModified) : null;
 	return `<a class="file-card bookmark-card" data-bookmark-search-value="${html(searchable)}" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
-		<span class="file-card-open"><span class="file-card-icon" aria-hidden="true"><i data-lucide="bookmark"></i></span><span class="file-card-copy"><span class="bookmark-card-name"><strong>${html(card.title || card.domain || card.url)}</strong><span class="bookmark-url">${html(card.url)}</span></span><span class="file-card-meta"><span class="file-card-size" title="${html(path)}">${html(path)}</span><time class="file-card-date"${date ? ` datetime="${date.toISOString()}"` : ''}>${date ? date.toLocaleDateString(locale === 'zh' ? 'zh-CN' : 'en') : ''}</time></span></span></span>
+		<span class="file-card-open"><span class="file-card-icon" aria-hidden="true"><i data-lucide="bookmark"></i></span><span class="file-card-copy"><span class="bookmark-card-name"><strong>${html(card.title || card.domain || card.url)}</strong><span class="bookmark-url">${html(card.url)}</span></span><span class="file-card-meta"><span class="file-card-size" title="${html(path)}">${html(path)}</span><time class="file-card-date"${date ? ` datetime="${date.toISOString()}"` : ''}>${date ? formatDate(date) : ''}</time></span></span></span>
 	</a>`;
 }
 

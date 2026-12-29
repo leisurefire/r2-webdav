@@ -1,3 +1,4 @@
+import { formatDateTime } from '../i18n/format';
 import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
 import { html, refreshIcons, toast, errorMessage } from '../shell';
 import { locale, t } from '../i18n';
@@ -250,7 +251,7 @@ export function noteActionControlsMarkup(selected: Note, includeRefresh = false,
 				? '切换到源码模式'
 				: 'Switch to source mode';
 	const pinLabel = selected.pinned ? t('unpin') : t('pin');
-	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${new Date(selected.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en')}</time>`;
+	const lastModifiedMarkup = `<time class="note-last-modified" data-note-last-modified datetime="${html(selected.updatedAt)}">${formatDateTime(new Date(selected.updatedAt))}</time>`;
 	const fontChoice = (font: 'sans' | 'serif', label: string) =>
 		controlButtonMarkup({
 			content: `<span class="note-font-preview note-font-preview-${font}">Aa</span><span class="note-font-choice-label">${label}</span>`,
@@ -599,7 +600,7 @@ export function syncNoteMetadata(note: Note): void {
 		.querySelectorAll<HTMLTimeElement>(`[data-note-toolbar-id="${CSS.escape(note.id)}"] [data-note-last-modified]`)
 		.forEach((time) => {
 			time.dateTime = note.updatedAt;
-			time.textContent = new Date(note.updatedAt).toLocaleString(locale === 'zh' ? 'zh-CN' : 'en');
+			time.textContent = formatDateTime(new Date(note.updatedAt));
 		});
 }
 

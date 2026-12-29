@@ -1,12 +1,13 @@
+import { formatLocale } from '../i18n/format';
 import type { Note } from '@r2-webdav/shared-types';
-import { locale } from '../i18n';
+
 import { noteSort } from './store';
 
 let collatorLocale = '';
 let noteTitleCollator: Intl.Collator | null = null;
 
 function titleCollator(): Intl.Collator {
-	const nextLocale = locale === 'zh' ? 'zh-CN' : 'en';
+	const nextLocale = formatLocale();
 	if (!noteTitleCollator || collatorLocale !== nextLocale) {
 		collatorLocale = nextLocale;
 		noteTitleCollator = new Intl.Collator(nextLocale, { numeric: true, sensitivity: 'base' });

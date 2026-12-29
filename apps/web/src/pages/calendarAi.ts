@@ -1,3 +1,4 @@
+import { dateFormatter } from '../i18n/format';
 import type { CalendarEvent, CalendarSummary } from '@r2-webdav/shared-types';
 import '../styles/ai.css';
 import { aiModelForAction, api, MAX_AI_CONTEXT_CHARACTERS } from '../api/client';
@@ -194,7 +195,7 @@ export function calendarAiContext(events: CalendarEvent[], calendar: CalendarSum
 
 function eventDetails(event: CalendarEvent): string {
 	const zh = locale === 'zh';
-	const format = new Intl.DateTimeFormat(zh ? 'zh-CN' : 'en', {
+	const format = dateFormatter({
 		dateStyle: 'medium',
 		timeStyle: event.allDay ? undefined : 'short',
 	});

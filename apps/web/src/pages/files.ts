@@ -1,3 +1,4 @@
+import { dateFormatter, formatNumber } from '../i18n/format';
 import {
 	FILE_STORAGE_ROOT,
 	isRecord,
@@ -124,7 +125,7 @@ export function formatBytes(size: number): string {
 		value /= 1024;
 		index += 1;
 	}
-	return `${value < 10 ? value.toFixed(1) : value.toFixed(0)} ${units[index]}`;
+	return `${formatNumber(value, { minimumFractionDigits: value < 10 ? 1 : 0, maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[index]}`;
 }
 
 export function fileIcon(entry: FileEntry): string {
@@ -699,7 +700,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
 	let sorted = sortedFileEntries(listing.entries, preferences.sort);
-	const dateFormatter = new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en', {
+	const fileDate = dateFormatter({
 		dateStyle: 'medium',
 		timeStyle: 'short',
 	});
@@ -733,7 +734,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					}),
 				].join('');
 				return `<article class="file-card">
-					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${dateFormatter.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
+					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : locale === 'zh' ? '文件夹' : 'Folder'}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${fileDate.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 					${actionMenuMarkup({
 						label: locale === 'zh' ? '更多操作' : 'More actions',
 						items,
