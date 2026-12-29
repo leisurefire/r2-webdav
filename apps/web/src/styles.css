@@ -3318,6 +3318,8 @@ body:has(.app-shell) {
 }
 
 .shell-brand-logo {
+	/* Keep the mask filled with the inherited system text color in high contrast. */
+	forced-color-adjust: preserve-parent-color;
 	background-color: currentColor;
 	mask: url('/truespace-mark.svg') center / contain no-repeat;
 }
