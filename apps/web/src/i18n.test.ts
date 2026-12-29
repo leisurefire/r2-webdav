@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { afterEach, expect, it } from 'vitest';
-import { readLocale, setLocale, t } from './i18n';
+import { defineMessages, readLocale, setLocale, t } from './i18n';
 import { replacementMessage, uploadResultMessage } from './pages/fileMessages';
 
 afterEach(() => {
@@ -30,3 +30,22 @@ it('uses complete file messages for single, multiple and partial uploads', () =>
 	expect(replacementMessage(1)).toBe('将覆盖 1 个同名文件。');
 	expect(uploadResultMessage(0, ['a.txt'])).toBe('已上传 0 个文件，1 个失败。a.txt');
 });
+
+it('keeps variables intact when languages reorder a sentence or values contain template syntax', () => {
+	const message = defineMessages({ moved: { en: 'Moved {item} to {place}', zh: '已在{place}中放入{item}' } });
+	const values = { item: '{place}', place: 'A' };
+	setLocale('en');
+	expect(message('moved', values)).toBe('Moved {place} to A');
+	setLocale('zh');
+	expect(message('moved', values)).toBe('已在A中放入{place}');
+});
+if (false) {
+	// @ts-expect-error both languages must supply the same placeholders
+	defineMessages({ missing: { en: 'From {start}', zh: '开始' } });
+	// @ts-expect-error the reverse direction must also be checked
+	defineMessages({ extra: { en: 'Start', zh: '从{start}开始' } });
+	// @ts-expect-error every key needs both languages
+	defineMessages({ englishOnly: { en: 'English' } });
+	// @ts-expect-error callers must pass the named values
+	defineMessages({ count: { en: 'Count: {n}', zh: '共 {n} 项' } })('count');
+}
