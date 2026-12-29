@@ -396,13 +396,16 @@ export function noteEditorMarkup(selected: Note, mobile = false): string {
 			${
 				mobile
 					? `<div class="note-mobile-edit-tools" data-mobile-editor-tools aria-label="${notesText('tools')}">
-				${formatButton('bold', '**', 'bold', notesText('bold'))}
-				${formatButton('italic', '*', 'italic', notesText('italic'))}
-				${formatButton('code', '\u0060', 'code', notesText('code'))}
-				<span class="note-mobile-tool-divider"></span>
-				${mobileAiButton('summarize', t('aiActionSummarize'))}
-				${mobileAiButton('polish', t('aiActionPolish'))}
-				${mobileAiButton('rewrite', notesText('edit'))}
+				<div class="note-mobile-tool-group">
+					${formatButton('bold', '**', 'bold', notesText('bold'))}
+					${formatButton('italic', '*', 'italic', notesText('italic'))}
+					${formatButton('code', '\u0060', 'code', notesText('code'))}
+				</div>
+				<div class="note-mobile-tool-group">
+					${mobileAiButton('summarize', t('aiActionSummarize'))}
+					${mobileAiButton('polish', t('aiActionPolish'))}
+					${mobileAiButton('rewrite', notesText('edit'))}
+				</div>
 			</div>`
 					: ''
 			}

@@ -1852,8 +1852,11 @@ details.markdown-callout > .markdown-callout-title::marker {
 	.note-mobile-edit-tools {
 		min-height: calc(56px + env(safe-area-inset-bottom, 0px));
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-evenly;
+		flex-shrink: 0;
 		align-items: center;
-		gap: 2px;
+		gap: 2px 6px;
 		padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px))
 			max(8px, env(safe-area-inset-left, 0px));
 		border-top: 1px solid var(--line);
@@ -1893,20 +1896,23 @@ details.markdown-callout > .markdown-callout-title::marker {
 		height: 16px;
 	}
 
-	.note-mobile-tool-divider {
-		width: 1px;
-		height: 22px;
-		margin: 0 3px;
-		background: var(--line);
-		flex: none;
+	.note-mobile-tool-group {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 2px;
+		justify-content: center;
 	}
 }
 
 @media (max-width: 400px) {
 	.note-mobile-edit-tools {
-		gap: 0;
+		gap: 0 4px;
 	}
 
+	.note-mobile-tool-group {
+		gap: 0;
+	}
 	.note-mobile-edit-tools button {
 		padding-inline: 4px;
 	}

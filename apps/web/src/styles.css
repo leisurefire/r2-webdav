@@ -3400,7 +3400,14 @@ body:has(.app-shell) {
 	.sidebar .nav-button:not(.active) span {
 		display: none;
 	}
+	.sidebar .nav-button.active span {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.sidebar .nav-button.active {
+		flex-shrink: 1;
 		color: var(--ink);
 		font-weight: 600;
 	}
@@ -3607,7 +3614,8 @@ body:has(.app-shell) {
 
 .sidebar-context-head {
 	min-height: 34px;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 4px 8px;
 }
 
 .sidebar-context-tools .row-action,
