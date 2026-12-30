@@ -66,8 +66,8 @@ export default defineConfig<ThemeConfig>({
 		docsBase,
 
 		nav: [
-			{ text: 'Quick Start', link: '/quick-start' },
-			{ text: 'Deploy', link: '/deploy' },
+			{ text: '快速开始', link: '/quick-start' },
+			{ text: '部署指南', link: '/deploy' },
 			{ text: '客户端', link: '/clients' },
 			{ text: 'API', link: '/api/server' },
 		],
@@ -77,8 +77,8 @@ export default defineConfig<ThemeConfig>({
 				text: '开始使用',
 				items: [
 					{ text: '项目概览', link: '/' },
-					{ text: 'Quick Start', link: '/quick-start' },
-					{ text: 'Deploy', link: '/deploy' },
+					{ text: '快速开始', link: '/quick-start' },
+					{ text: '部署指南', link: '/deploy' },
 					{ text: '客户端连接', link: '/clients' },
 				],
 			},

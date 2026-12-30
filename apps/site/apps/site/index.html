@@ -39,23 +39,17 @@
 			<section class="hero">
 				<div class="hero-inner">
 					<div class="hero-copy">
-						<span class="hero-eyebrow">Self-hosted on Cloudflare</span>
-						<h1>
-							你的<span class="keep-word">文件</span>、<span class="keep-word">日历</span>与<span class="keep-word"
-								>便签</span
-							>，放在自己的云端。
-						</h1>
+						<span class="hero-eyebrow">Cloudflare 自托管</span>
+						<h1>把工作区放在<span class="keep-word">自己的云端</span></h1>
 						<p class="hero-desc">
-							TrueSpace 将 Cloudflare R2 与 D1 组合成一个单用户工作区。浏览器里管理内容，常用客户端通过 WebDAV 与 CalDAV
-							保持同步。
+							在浏览器里整理文件、安排日程、写便签、收藏常用网址。通过 WebDAV 和
+							CalDAV，让常用设备上的文件和日历保持同步。
 						</p>
 						<div class="hero-actions">
-							<a class="btn btn-primary" href="docs/quick-start">Quick Start</a>
+							<a class="btn btn-primary" href="docs/quick-start">快速开始</a>
 							<a class="btn btn-ghost" data-app-link hidden>打开应用</a>
 						</div>
-						<div class="hero-note">
-							<span>单用户部署</span><span>开源</span><span>数据保存在你的 Cloudflare 账户</span>
-						</div>
+						<p class="hero-note">单人使用，数据保存在你的 Cloudflare 账户中。</p>
 					</div>
 
 					<div class="product-window" role="img" aria-label="TrueSpace 文件工作区界面预览">
@@ -64,91 +58,130 @@
 						</div>
 						<div class="app-preview" inert aria-hidden="true">
 							<aside class="preview-sidebar">
-								<div class="preview-sidebar-head">
-									<div class="preview-brand"><img src="assets/images/logo.png" alt="" /><span>TrueSpace</span></div>
-									<span class="preview-icon-button" aria-hidden="true">
-										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<path
-												d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9 4v16"
-											/>
-										</svg>
-									</span>
+								<div class="preview-controls">
+									<svg viewBox="0 0 24 24">
+										<path
+											d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M16 9l-3 3 3 3"
+										/>
+									</svg>
+									<svg viewBox="0 0 24 24">
+										<path
+											d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM7 9h.1M12 9h.1M17 9h.1M7 12h.1M12 12h.1M17 12h.1M9 15h6"
+										/>
+									</svg>
+									<svg viewBox="0 0 24 24">
+										<path
+											d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 5a7 7 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0"
+										/>
+									</svg>
+									<svg class="preview-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" /></svg>
 								</div>
-								<div class="preview-nav" aria-label="主导航预览">
+								<div class="preview-nav">
 									<span class="active"
-										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<path d="M3 7h6l2 2h10v10H3Z" /></svg
+										><svg viewBox="0 0 24 24">
+											<path d="M3 7V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg
 										><b>文件</b></span
 									>
 									<span
-										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<rect x="3" y="5" width="18" height="16" rx="2" />
-											<path d="M7 3v4M17 3v4M3 10h18" /></svg
-									></span>
+										><svg viewBox="0 0 24 24">
+											<path
+												d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4M17 3v4M3 10h18M8 14h.1M12 14h.1M16 14h.1M8 17h.1M12 17h.1"
+											/></svg
+										><b>日历</b></span
+									>
 									<span
-										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<path d="M5 3h11l3 3v15H5Z" />
-											<path d="M8 11h8M8 15h8" /></svg
-									></span>
+										><svg viewBox="0 0 24 24">
+											<path d="M5 4h10l6 6v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM15 4v6h6" /></svg
+										><b>便签</b></span
+									>
 									<span
-										><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-											<path d="M6 3h12v18l-6-4-6 4Z" /></svg
-									></span>
+										><svg viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4-7 4Z" /></svg
+										><b>书签</b></span
+									>
 								</div>
 								<div class="preview-context">
-									<div class="preview-context-head"><strong>文件</strong><span>＋</span><span>↻</span></div>
+									<div class="preview-folder-tools">
+										<strong>文件</strong
+										><svg viewBox="0 0 24 24">
+											<path d="M12 15V3m-5 5 5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></svg
+										><svg viewBox="0 0 24 24">
+											<path
+												d="M3 7V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 13h6M12 10v6"
+											/></svg
+										><svg viewBox="0 0 24 24">
+											<path d="M4 11a8 8 0 0 1 14-5l2 3M20 4v5h-5M20 13A8 8 0 0 1 6 18l-2-3M4 20v-5h5" />
+										</svg>
+									</div>
 									<div class="preview-tree">
+										<span
+											><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" /></svg><b>我的文件</b></span
+										>
 										<span class="active"
-											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>全部文件</span
+											><svg viewBox="0 0 24 24">
+												<path d="M3 7V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg
+											><b>项目资料</b></span
 										>
 										<span
-											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>项目资料</span
-										>
-										<span
-											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg>个人归档</span
+											><svg viewBox="0 0 24 24">
+												<path d="M3 7V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg
+											><b>个人归档</b></span
 										>
 									</div>
+								</div>
+								<div class="preview-brand">
+									<img src="assets/images/truespace-mark.svg" alt="" width="17" height="17" />TrueSpace
 								</div>
 							</aside>
 							<div class="preview-main">
 								<div class="preview-top">
-									<div class="preview-path"><span>我的文件</span><em>/</em><strong>项目资料</strong></div>
+									<div class="preview-path"><strong>项目资料</strong><small>4 项</small></div>
 									<div class="preview-actions">
-										<small><i></i>已同步</small><button type="button">新建文件夹</button
-										><button type="button" class="primary">上传</button>
+										<span
+											><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z" /></svg
+											><svg viewBox="0 0 24 24"><path d="M4 6h.1M8 6h12M4 12h.1M8 12h12M4 18h.1M8 18h12" /></svg
+										></span>
+										<svg viewBox="0 0 24 24"><path d="M6 19V5L3 8M6 5l3 3M11 11h4M11 15h7M11 19h10" /></svg>
+										<span class="preview-search"
+											><svg viewBox="0 0 24 24"><path d="M10 3a7 7 0 1 0 .01 0M15 15l6 6" /></svg>搜索…</span
+										>
 									</div>
 								</div>
 								<div class="preview-file-grid">
 									<article>
 										<span class="preview-file-icon folder"
-											><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3Z" /></svg
-										></span>
-										<div><strong>设计资源</strong><small>文件夹 · 今天 10:24</small></div>
-										<b>···</b>
+											><svg viewBox="0 0 24 24">
+												<path
+													d="M3 7V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
+												/></svg></span
+										><svg class="preview-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" /></svg
+										><strong>设计资源</strong><small>文件夹</small><small>今天 10:24</small>
 									</article>
 									<article>
-										<span class="preview-file-icon"
-											><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z" /></svg
-										></span>
-										<div><strong>部署记录.md</strong><small>18 KB · 昨天 18:30</small></div>
-										<b>···</b>
+										<span class="preview-file-icon document"
+											><svg viewBox="0 0 24 24">
+												<path
+													d="M5 5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM14 3v6h5M9 13h6M9 17h6"
+												/></svg></span
+										><svg class="preview-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" /></svg
+										><strong>部署记录.md</strong><small>18 KB</small><small>昨天 18:30</small>
 									</article>
 									<article>
 										<span class="preview-file-icon image"
 											><svg viewBox="0 0 24 24">
-												<rect x="3" y="4" width="18" height="16" rx="2" />
-												<circle cx="9" cy="10" r="2" />
-												<path d="m4 17 5-4 4 3 3-2 4 3" /></svg
-										></span>
-										<div><strong>旅行照片.webp</strong><small>2.4 MB · 7 月 19 日</small></div>
-										<b>···</b>
+												<path
+													d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l5-5 5 5 3-3 5 5M15 9a1.5 1.5 0 1 0 .01 0"
+												/></svg></span
+										><svg class="preview-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" /></svg
+										><strong>旅行照片.webp</strong><small>2.4 MB</small><small>7 月 19 日</small>
 									</article>
 									<article>
-										<span class="preview-file-icon"
-											><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5Z" /></svg
-										></span>
-										<div><strong>资料索引.pdf</strong><small>840 KB · 7 月 16 日</small></div>
-										<b>···</b>
+										<span class="preview-file-icon pdf"
+											><svg viewBox="0 0 24 24">
+												<path
+													d="M5 5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2ZM14 3v6h5M9 13h6M9 17h6"
+												/></svg></span
+										><svg class="preview-more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" /></svg
+										><strong>资料索引.pdf</strong><small>840 KB</small><small>7 月 16 日</small>
 									</article>
 								</div>
 							</div>
@@ -161,12 +194,10 @@
 				<div class="container">
 					<div class="section-head">
 						<div>
-							<span class="section-kicker">Workspace</span>
-							<h2 class="section-title">一个入口，管理分散的个人数据。</h2>
+							<h2 class="section-title">文件、日历、便签和书签</h2>
 						</div>
 						<p class="section-desc">
-							浏览器负责日常管理，标准 DAV 协议连接系统文件管理器、同步工具与日历客户端。无需额外服务器，核心服务运行在
-							Cloudflare 边缘。
+							用浏览器或 Windows 客户端打开工作区，也可以在系统文件管理器和日历应用中访问同一份数据。
 						</p>
 					</div>
 					<div class="capability-grid">
@@ -175,8 +206,8 @@
 								><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 									<path d="M3 7h7l2 2h9v10H3Z" /></svg
 							></span>
-							<h3>R2 文件库</h3>
-							<p>上传、下载、新建目录、重命名、移动、预览与删除；文件内容存储在自己的 R2 Bucket。</p>
+							<h3>文件管理</h3>
+							<p>按名称、大小或修改时间排序，搜索当前文件夹，预览文件或将整组资料移到新位置。</p>
 						</article>
 						<article class="capability">
 							<span class="capability-icon"
@@ -185,7 +216,7 @@
 									<path d="M20 4v5h-5M4 20v-5h5" /></svg
 							></span>
 							<h3>WebDAV</h3>
-							<p>兼容 PROPFIND、COPY、MOVE、LOCK 等常用方法，可连接 rclone、系统文件管理器与同步工具。</p>
+							<p>把文件库连接到系统文件管理器或 rclone，直接读写云端文件。</p>
 						</article>
 						<article class="capability">
 							<span class="capability-icon"
@@ -193,8 +224,8 @@
 									<rect x="3" y="5" width="18" height="16" rx="2" />
 									<path d="M7 3v4M17 3v4M3 10h18" /></svg
 							></span>
-							<h3>CalDAV 日历</h3>
-							<p>支持日历发现、事件同步、多日历与 iCalendar；可接入 DAVx5、Apple Calendar 等客户端。</p>
+							<h3>日历与 CalDAV</h3>
+							<p>点击日期标题跳到指定日期，按月、周或日查看安排。通过 DAVx5 或 Apple Calendar 同步日程。</p>
 						</article>
 						<article class="capability">
 							<span class="capability-icon"
@@ -203,15 +234,15 @@
 									<path d="M8 11h8M8 15h6" /></svg
 							></span>
 							<h3>Markdown 便签</h3>
-							<p>目录、归档、固定与全文编辑，支持 Markdown、KaTeX、代码高亮和可选 AI 写作助手。</p>
+							<p>写下清单，勾选完成的任务。按标题或正文搜索全部便签，归档内容也能找到。</p>
 						</article>
 						<article class="capability">
 							<span class="capability-icon"
 								><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
 									<path d="M6 3h12v18l-6-4-6 4Z" /></svg
 							></span>
-							<h3>书签中心</h3>
-							<p>读取 R2 中的书签数据，按目录浏览，自动加载站点图标与链接预览。</p>
+							<h3>书签</h3>
+							<p>导入 BookmarkHub 备份，按文件夹浏览，搜索标题和网址，随时导出 JSON 文件。</p>
 						</article>
 						<article class="capability">
 							<span class="capability-icon"
@@ -219,8 +250,8 @@
 									<path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10Z" />
 									<path d="m9 12 2 2 4-4" /></svg
 							></span>
-							<h3>单用户安全模型</h3>
-							<p>固定账号、Basic/Bearer 鉴权、HttpOnly 会话 Cookie 与设备会话管理，边界简单明确。</p>
+							<h3>登录设备</h3>
+							<p>在设置里查看各台设备的最近访问时间，远程退出其他设备。</p>
 						</article>
 					</div>
 				</div>
@@ -230,30 +261,28 @@
 				<div class="container">
 					<div class="section-head">
 						<div>
-							<span class="section-kicker">Architecture</span>
-							<h2 class="section-title">为 Cloudflare 原生服务而设计。</h2>
+							<h2 class="section-title">数据如何存放</h2>
 						</div>
 						<p class="section-desc">
-							协议层、网页层和存储层职责分离。Worker 处理 DAV 与文件/日历 API，Pages 承载前端和 Notes Functions，R2 与
-							D1 保存数据。
+							网页和客户端通过 HTTPS 访问你的工作区。登录后，服务会根据请求读取相应的对象或数据库记录。
 						</p>
 					</div>
 					<div class="architecture" aria-label="TrueSpace 架构">
 						<div class="arch-node">
-							<span class="arch-label">Clients</span><strong>浏览器与 DAV 客户端</strong>
-							<p>Web UI、rclone、DAVx5、Apple Calendar 和系统文件管理器。</p>
+							<span class="arch-label">Clients</span><strong>浏览器与客户端</strong>
+							<p>网页版和 Windows 客户端管理整个工作区，DAV 客户端负责同步文件和日历。</p>
 							<div class="protocols"><code>HTTPS</code><code>WebDAV</code><code>CalDAV</code></div>
 						</div>
 						<span class="arch-arrow" aria-hidden="true"></span>
 						<div class="arch-node primary">
 							<span class="arch-label">Edge</span><strong>Workers + Pages</strong>
-							<p>鉴权、协议处理、JSON API、静态前端与同源笔记接口。</p>
+							<p>Worker 处理登录、文件和日历请求。Pages 提供网页和便签接口。</p>
 							<div class="protocols"><code>Worker</code><code>Pages</code><code>Functions</code></div>
 						</div>
 						<span class="arch-arrow" aria-hidden="true"></span>
 						<div class="arch-node">
 							<span class="arch-label">Storage</span><strong>R2 + D1</strong>
-							<p>文件和 iCalendar 对象进入 R2；笔记、目录和会话进入 D1。</p>
+							<p>文件、书签备份和日历存入 R2，便签正文、目录和会话写入 D1。</p>
 							<div class="protocols"><code>R2 Bucket</code><code>D1 Database</code></div>
 						</div>
 					</div>
@@ -263,11 +292,10 @@
 			<section class="section section-muted">
 				<div class="container cta-band">
 					<div>
-						<span class="section-kicker">Get started</span>
-						<h2>从一个 R2 Bucket 开始。</h2>
-						<p>准备 Cloudflare 账号与 Node.js 22，按文档创建绑定、写入 Secret，然后部署 Worker 与 Pages。</p>
+						<h2>部署你的工作区</h2>
+						<p>准备 Cloudflare 账户和 Node.js，按快速开始指南创建存储、配置登录凭据并部署服务。</p>
 					</div>
-					<a class="btn btn-primary" href="docs/quick-start">Quick Start</a>
+					<a class="btn btn-primary" href="docs/quick-start">快速开始</a>
 				</div>
 			</section>
 		</main>

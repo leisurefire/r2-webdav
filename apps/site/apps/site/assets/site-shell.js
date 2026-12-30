@@ -110,8 +110,8 @@ class SiteNavbar extends HTMLElementBase {
 		const items = [
 			{ label: '介绍', href: siteBase, active: path === normalizePagePath(siteBase) },
 			{ label: '文档', href: docsBase, active: path === normalizePagePath(docsBase) },
-			{ label: 'Quick Start', href: `${docsBase}quick-start` },
-			{ label: 'Deploy', href: `${docsBase}deploy` },
+			{ label: '快速开始', href: `${docsBase}quick-start` },
+			{ label: '部署指南', href: `${docsBase}deploy` },
 			{ label: '客户端', href: `${docsBase}clients` },
 			{ label: 'API', href: `${docsBase}api/server` },
 		];
@@ -127,7 +127,7 @@ class SiteNavbar extends HTMLElementBase {
 		this.innerHTML = `
       <header class="site-header">
         <div class="site-header-inner">
-          <a class="site-logo" href="${siteBase}"><img class="brand-mark" src="${siteBase}assets/images/logo.png" alt="" width="26" height="26"><span>TrueSpace</span>${docsMode ? '<span class="site-logo-section">文档</span>' : ''}</a>
+          <a class="site-logo" href="${siteBase}"><img class="brand-mark" src="${siteBase}assets/images/truespace-mark.svg" alt="" width="26" height="26"><span>TrueSpace</span>${docsMode ? '<span class="site-logo-section">文档</span>' : ''}</a>
           <div class="site-header-end">
             <button class="nav-toggle" type="button" aria-label="打开导航" aria-controls="site-primary-nav" aria-expanded="false">${menuIcon}</button>
             <nav id="site-primary-nav" class="site-nav" aria-label="主导航">
@@ -198,12 +198,12 @@ class SiteFooter extends HTMLElementBase {
       <footer class="site-footer">
         <div class="container">
           <div class="footer-note">
-            <p><strong>TrueSpace</strong> · 把 Cloudflare R2 变成个人文件、日历与知识工作区。</p>
-            <p>单用户、自托管；WebDAV/CalDAV 数据保存在 R2，笔记与会话保存在 D1。</p>
+            <p><strong>TrueSpace</strong> · 自托管个人云端工作区</p>
+            <p>在自己的 Cloudflare 账户里管理文件、日历、便签和书签。</p>
           </div>
           <nav class="footer-links" aria-label="页脚导航">
-            <a href="${docsBase}quick-start">Quick Start</a>
-            <a href="${docsBase}deploy">Deploy</a>
+            <a href="${docsBase}quick-start">快速开始</a>
+            <a href="${docsBase}deploy">部署指南</a>
             <a href="${docsBase}clients">客户端连接</a>
             <a href="${docsBase}credits">关于与致谢</a>
             <a href="${GITHUB_REPO}" target="_blank" rel="noopener">GitHub</a>
