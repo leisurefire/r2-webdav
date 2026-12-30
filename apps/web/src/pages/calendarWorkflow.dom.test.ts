@@ -68,6 +68,31 @@ it('keeps one date navigator across phone and desktop and creates on the tapped 
 	expect(document.querySelectorAll('#cal-today')).toHaveLength(1);
 });
 
+it('jumps across years, keeps the selected view, and ignores cancel and an empty date', async () => {
+	history.replaceState({}, '', '/calendar');
+	document.body.innerHTML = '<div id="page-content"><main id="calendar-view"></main></div>';
+	vi.spyOn(api, 'calendars').mockResolvedValue([calendar]);
+	vi.spyOn(api, 'events').mockResolvedValue([]);
+	await renderCalendar(true);
+	document.querySelector<HTMLButtonElement>('[data-calendar-view="month"]')!.click();
+	const open = () => document.querySelector<HTMLButtonElement>('[data-calendar-jump]')!.click();
+	open();
+	const date = document.querySelector<HTMLInputElement>('#calendar-jump-date')!;
+	const submit = () => date.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+	date.value = '';
+	submit();
+	expect(document.querySelector('dialog[open]')).toBeTruthy();
+	date.value = '2028-02-29';
+	submit();
+	await vi.waitFor(() => expect(document.querySelector('[data-day="2028-02-29"][aria-selected="true"]')).toBeTruthy());
+	open();
+	expect(document.querySelector<HTMLInputElement>('#calendar-jump-date')!.value).toBe('2028-02-29');
+	document.querySelector<HTMLInputElement>('#calendar-jump-date')!.value = '2029-02-20';
+	document.querySelector<HTMLButtonElement>('[data-jump-cancel]')!.click();
+	expect(document.querySelector('[data-day="2028-02-29"][aria-selected="true"]')).toBeTruthy();
+	expect(document.querySelector('dialog[open]')).toBeNull();
+});
+
 it('pages a dense agenda without dropping repeated daily occurrences', async () => {
 	history.replaceState({}, '', '/calendar');
 	document.body.innerHTML = '<div id="page-content"></div>';

@@ -1,3 +1,5 @@
+import { workspaceText } from '../i18n/workspace';
+import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { calendarText } from '../i18n/calendar';
 import { formatNumber, formatYears, formatDate, formatTime, dateFormatter } from '../i18n/format';
 import { mapConcurrent, type CalendarEvent, type CalendarSummary } from '@r2-webdav/shared-types';
@@ -9,6 +11,8 @@ import {
 	assistantActionButtonMarkup,
 	buttonMarkup,
 	controlButtonMarkup,
+	dialogActionsMarkup,
+	formFieldMarkup,
 	emptyStateMarkup,
 	errorBannerMarkup,
 	iconButtonMarkup,
@@ -43,6 +47,7 @@ import {
 	startOfCalendarWeek,
 	type CalendarWeekStart,
 } from './calendarDates';
+import { fitMonthPreviews, MONTH_PREVIEW_LIMIT } from './calendarMonth';
 import { CHINA_HOLIDAY_YEARS } from './calendarHolidayData';
 import { registerSessionDataReset } from '../sessionLifecycle';
 
@@ -523,7 +528,7 @@ function monthMarkup(calendar: CalendarSummary, days: CalendarDay[]): string {
 			const accessibleLabel = [
 				dateLabel,
 				lunar?.full,
-				holiday ? holidayName(holiday) : '',
+				holiday ? `${holidayName(holiday)} · ${calendarText(holiday.kind === 'holiday' ? 'off' : 'work')}` : '',
 				calendarText(dayEvents.length === 1 ? 'eventCountOne' : 'eventCount', {
 					count: formatNumber(dayEvents.length),
 				}),
@@ -536,16 +541,20 @@ function monthMarkup(calendar: CalendarSummary, days: CalendarDay[]): string {
 				label: calendarText('createOnDay'),
 				attributes: { 'data-day-create': key },
 			});
-			const more =
-				dayEvents.length > 4
-					? controlButtonMarkup({
-							content: calendarText('more', { count: formatNumber(dayEvents.length - 4) }),
-							className: 'day-more',
-							attributes: { 'data-agenda-day': key },
-						})
-					: '';
+			const more = dayEvents.length
+				? controlButtonMarkup({
+						content: formatNumber(dayEvents.length),
+						label: calendarText('viewEvents', { day: dateLabel, count: formatNumber(dayEvents.length) }),
+						className: 'day-more',
+						attributes: {
+							'data-agenda-day': key,
+							'data-event-count': dayEvents.length,
+							style: `--event-color:${eventColor(dayEvents[0], calendar)}`,
+						},
+					})
+				: '';
 			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" aria-rowindex="${Math.floor(offset / 7) + 1}" aria-colindex="${(offset % 7) + 1}" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}" aria-label="${html(accessibleLabel)}"${key === today ? ' aria-current="date"' : ''}><div class="day-meta" ${lunar ? `title="${html(lunar.full)}"` : ''}><span class="day-number">${date.getDate()}</span>${lunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}${quickAdd}</div><div class="day-events">${holidayMarkup(date)}${dayEvents
-				.slice(0, 4)
+				.slice(0, MONTH_PREVIEW_LIMIT)
 				.map((event) => eventButton(event, calendar, clock, false, date))
 				.join('')}${more}</div></div>`;
 		})
@@ -614,7 +623,8 @@ function timeViewMarkup(calendar: CalendarSummary, groups: CalendarDay[]): strin
 function agendaMarkup(calendar: CalendarSummary, start: Date, groups: CalendarDay[]): string {
 	if (agendaPage.start !== start.getTime()) agendaPage = { start: start.getTime(), index: 0 };
 	const clock = clockFormatter();
-	const labels = dateFormatter({ weekday: 'long', month: 'long' });
+	const month = dateFormatter({ month: 'long' });
+	const weekday = dateFormatter({ weekday: 'long' });
 	// Count occurrences per date, but materialize only the visible page.
 	const counts = groups.map(
 		({ date, events }) => events.length || (showChinaHolidays && chinaCalendarDay(date) ? 1 : 0),
@@ -639,7 +649,7 @@ function agendaMarkup(calendar: CalendarSummary, start: Date, groups: CalendarDa
 		.map(({ date, events }) => {
 			const key = localDateKey(date);
 			const lunar = showLunar ? lunarDate(date, locale) : null;
-			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${labels.format(date)}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${events
+			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${month.format(date)} · ${weekday.format(date)}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${events
 				.map((event) =>
 					controlButtonMarkup({
 						content: `<span class="agenda-event-time">${html(agendaEventTime(event, date, clock))}</span><span><strong>${html(event.title)}</strong>${event.location ? `<small>${iconMarkup('map-pin')}${html(event.location)}</small>` : ''}</span>${iconMarkup('pencil')}`,
@@ -677,27 +687,32 @@ function bindSurface(calendar: CalendarSummary): void {
 			void openAndRefresh(calendar, undefined, new Date(`${button.dataset.dayCreate}T09:00:00`));
 		}),
 	);
+	fitMonthPreviews(surface);
 	const cells = [...surface.querySelectorAll<HTMLElement>('[data-day]')];
+	const selectDay = (target: HTMLElement) => {
+		calendarCursor = new Date(`${target.dataset.day}T00:00:00`);
+		miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
+		updateCalendarToolbar();
+		document
+			.querySelectorAll<HTMLElement>('[data-mini-day]')
+			.forEach((day) => day.classList.toggle('selected', day.dataset.miniDay === target.dataset.day));
+		cells.forEach((day) => {
+			const selected = day === target;
+			day.classList.toggle('selected', selected);
+			day.tabIndex = selected ? 0 : -1;
+			day.setAttribute('aria-selected', String(selected));
+		});
+	};
 	cells.forEach((cell) =>
 		cell.addEventListener('click', (event) => {
 			if ((event.target as HTMLElement).closest('button')) return;
-			calendarCursor = new Date(`${cell.dataset.day}T00:00:00`);
-			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
-			if (cell.classList.contains('outside') && matchMedia(MOBILE_VIEWPORT_QUERY).matches) {
-				void renderCalendar();
-				return;
-			}
-			updateCalendarToolbar();
-			cells.forEach((day) => {
-				const selected = day === cell;
-				day.classList.toggle('selected', selected);
-				day.tabIndex = selected ? 0 : -1;
-				day.setAttribute('aria-selected', String(selected));
-			});
+			selectDay(cell);
+			if (cell.classList.contains('outside')) void renderCalendar();
 		}),
 	);
 	cells.forEach((cell) =>
 		cell.addEventListener('keydown', (event) => {
+			if (event.target !== cell) return;
 			const cellIndex = cells.indexOf(cell);
 			const current = new Date(`${cell.dataset.day}T00:00:00`);
 			const navigationTarget = calendarGridNavigationDate(current, event.key, Math.max(0, cellIndex % 7));
@@ -707,13 +722,8 @@ function bindSurface(calendar: CalendarSummary): void {
 				miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
 				const key = localDateKey(navigationTarget);
 				const target = cells.find((candidate) => candidate.dataset.day === key);
-				if (target) {
-					cells.forEach((day) => {
-						const selected = day === target;
-						day.classList.toggle('selected', selected);
-						day.tabIndex = selected ? 0 : -1;
-						day.setAttribute('aria-selected', String(selected));
-					});
+				if (target && !target.classList.contains('outside')) {
+					selectDay(target);
 					target.focus();
 				} else {
 					void renderCalendar().then(() =>
@@ -724,7 +734,7 @@ function bindSurface(calendar: CalendarSummary): void {
 			}
 			if (event.key !== 'Enter' && event.key !== ' ') return;
 			event.preventDefault();
-			calendarCursor = new Date(`${cell.dataset.day}T00:00:00`);
+			selectDay(cell);
 			if (event.key === 'Enter') void openAndRefresh(calendar, undefined, new Date(`${cell.dataset.day}T09:00:00`));
 		}),
 	);
@@ -746,6 +756,8 @@ function bindSurface(calendar: CalendarSummary): void {
 		button.addEventListener('click', () => {
 			calendarCursor = new Date(`${button.dataset.agendaDay}T00:00:00`);
 			calendarView = 'agenda';
+			miniCalendarCursor = new Date(calendarCursor.getFullYear(), calendarCursor.getMonth(), 1);
+			agendaPage.index = 0;
 			trySetLocalStorage('r2_calendar_view', calendarView);
 			void renderCalendar();
 		}),
@@ -1088,6 +1100,30 @@ function teardownCalendarResources(): void {
 	calendarSidebarSheet = null;
 }
 
+function jumpToDate(owner: HTMLElement): void {
+	const dialog = createModalDialog('small', 'calendar-jump-dialog');
+	dialog.setAttribute('aria-labelledby', 'calendar-jump-title');
+	dialog.innerHTML = `<form class="dialog-body"><h2 id="calendar-jump-title">${html(calendarText('jump'))}</h2>
+		${formFieldMarkup({ label: calendarText('date'), controlId: 'calendar-jump-date', control: inputMarkup({ type: 'date', className: 'input', value: localDateKey(calendarCursor), attributes: { id: 'calendar-jump-date', required: true, min: '1000-01-01', max: '9999-12-31' } }) })}
+		${dialogActionsMarkup([buttonMarkup({ label: workspaceText('cancel'), attributes: { 'data-jump-cancel': true } }), buttonMarkup({ label: calendarText('go'), tone: 'primary', type: 'submit' })])}</form>`;
+	const input = dialog.querySelector<HTMLInputElement>('#calendar-jump-date')!;
+	dialog.querySelector('[data-jump-cancel]')!.addEventListener('click', () => dialog.close());
+	dialog.querySelector('form')!.addEventListener('submit', (event) => {
+		event.preventDefault();
+		if (!input.reportValidity() || !owner.isConnected) return;
+		const date = new Date(`${input.value}T00:00:00`);
+		if (!Number.isFinite(date.getTime()) || localDateKey(date) !== input.value) return;
+		calendarCursor = date;
+		miniCalendarCursor = new Date(date.getFullYear(), date.getMonth(), 1);
+		agendaPage.index = 0;
+		dialog.close();
+		void renderCalendar();
+	});
+	const stop = onDisconnect(owner, () => dialog.close());
+	showModalDialog(dialog, { dismissOnBackdrop: true, onClose: stop });
+	input.focus();
+}
+
 function buildCalendarShell(): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content')!;
 	// MutationObserver disconnect callbacks run in a later microtask. Tear down
@@ -1121,7 +1157,7 @@ function buildCalendarShell(): void {
 		tone: 'primary',
 		attributes: { 'data-calendar-create': true, 'data-command-id': 'calendar.create' },
 	});
-	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: calendarText('openSidebar'), className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2 id="calendar-title"></h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: calendarText('cached'), id: 'calendar-sync' })}${viewSwitch}${navigation}${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div><footer class="calendar-touch-actions">${createButton}</footer></div>`;
+	content.innerHTML = `<div class="calendar-app"><header class="calendar-toolbar workspace-top-row">${iconButtonMarkup({ icon: 'panel-left', label: calendarText('openSidebar'), className: 'row-action calendar-sidebar-button', attributes: { 'data-calendar-sidebar': true } })}<div class="calendar-heading"><div><h2>${controlButtonMarkup({ content: `<span id="calendar-title"></span>${iconMarkup('chevron-down')}`, className: 'calendar-jump', title: calendarText('jump'), attributes: { 'data-calendar-jump': true, 'aria-haspopup': 'dialog' } })}</h2><span class="calendar-week-badge" id="calendar-week-title"></span></div><small id="calendar-lunar-title"></small></div><span class="calendar-toolbar-spacer"></span><div class="calendar-toolbar-actions">${syncStatusMarkup({ label: calendarText('cached'), id: 'calendar-sync' })}${viewSwitch}${navigation}${assistantButton}</div></header><div class="calendar-workbench"><main class="calendar-stage" id="calendar-view"></main></div><footer class="calendar-touch-actions">${createButton}</footer></div>`;
 	const ownerRoot = content.querySelector<HTMLElement>('.calendar-app')!;
 	calendarOwnerRoot = ownerRoot;
 	const touchLayout = matchMedia(MOBILE_VIEWPORT_QUERY);
@@ -1158,6 +1194,7 @@ function buildCalendarShell(): void {
 			});
 		})().catch((error) => toast(errorMessage(error)));
 	});
+	content.querySelector('[data-calendar-jump]')?.addEventListener('click', () => jumpToDate(ownerRoot));
 	content.querySelector('#cal-prev')?.addEventListener('click', () => {
 		navigateCalendar(-1);
 	});
