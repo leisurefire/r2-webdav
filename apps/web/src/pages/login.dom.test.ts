@@ -47,6 +47,32 @@ it('enters the local workspace in one click with empty required fields and no ne
 	expect(fetch).not.toHaveBeenCalled();
 });
 
+it('keeps the password selection while toggling visibility and preserves masked fields when switching language', () => {
+	renderLogin();
+	const password = document.querySelector<HTMLInputElement>('#password')!;
+	document.querySelector<HTMLInputElement>('#username')!.value = 'draft';
+	password.value = 'sample testing value';
+	password.focus();
+	password.setSelectionRange(2, 6);
+	const toggle = button('#password-toggle');
+	const initialLabel = toggle.getAttribute('aria-label');
+	toggle.click();
+	expect(password.type).toBe('text');
+	expect([password.selectionStart, password.selectionEnd]).toEqual([2, 6]);
+	expect(toggle.getAttribute('aria-label')).not.toBe(initialLabel);
+	expect(toggle.querySelector('[data-lucide="eye-off"]')).toBeTruthy();
+	button('#language-toggle').click();
+	const next = document.querySelector<HTMLInputElement>('#password')!;
+	expect(next.type).toBe('password');
+	expect(next.value).toBe(password.value);
+	expect(document.querySelector<HTMLInputElement>('#username')!.value).toBe('draft');
+	expect(document.activeElement?.id).toBe('language-toggle');
+	expect(document.body.innerHTML).not.toContain(password.value);
+	expect(localStorage.getItem('password')).toBeNull();
+	expect(fetch).not.toHaveBeenCalled();
+	button('#language-toggle').click();
+});
+
 it('guards both login paths while pending and restores controls after an escaped, focused error', async () => {
 	let reject!: (error: Error) => void;
 	const login = vi.spyOn(api, 'login').mockImplementation(

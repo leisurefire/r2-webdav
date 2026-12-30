@@ -1,12 +1,12 @@
 import { defineMessages } from '../i18n';
 export const loginText = defineMessages({
-	eyebrow: { zh: '你的日常，自有空间', en: 'A little space for your everyday' },
-	footer: { zh: '简单 · 专注 · 有序', en: 'Simple. Focused. Organized.' },
+	files: { zh: '上传、移动和预览文档', en: 'Upload, move and preview documents' },
+	calendar: { zh: '按月、周或日查看安排', en: 'Plan by month, week or day' },
+	notes: { zh: '用 Markdown 记录想法', en: 'Write and organize Markdown notes' },
+	bookmarks: { zh: '在收藏夹中快速找回网页', en: 'Find saved links across folders' },
 	or: { zh: '或', en: 'or' },
 	testAccount: { zh: '使用测试账户', en: 'Try a test account' },
-	localOnly: { zh: '数据仅保存在此浏览器', en: 'Data stays in this browser' },
-	testHint: {
-		zh: '测试账户无需密码，不连接后端或 AI 服务。',
-		en: 'No password needed for the test account. No backend or AI connections.',
-	},
+	localOnly: { zh: '数据保存在本机，退出测试账户时清空。', en: 'Test data stays on this device until you sign out.' },
+	showPassword: { zh: '显示密码', en: 'Show password' },
+	hidePassword: { zh: '隐藏密码', en: 'Hide password' },
 });

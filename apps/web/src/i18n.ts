@@ -115,14 +115,13 @@ const common = {
 	expires: { en: 'Expires', zh: '到期时间' },
 	revoke: { en: 'Revoke', zh: '移除' },
 	welcome: { en: 'Welcome back', zh: '欢迎回来' },
-	signIn: { en: 'Sign in to continue to TrueSpace.', zh: '登录后继续访问 TrueSpace。' },
+	signIn: { en: 'Sign in to your TrueSpace workspace.', zh: '登录你的 TrueSpace 工作区。' },
 	username: { en: 'Username', zh: '用户名' },
 	password: { en: 'Password', zh: '密码' },
 	continue: { en: 'Sign in', zh: '登录' },
 	signingIn: { en: 'Signing in…', zh: '登录中…' },
-	secureAccess: { en: 'Secure access', zh: '安全访问' },
-	hero: { en: 'Your files, notes, and time—together.', zh: '文件、便签与日程，尽在一处。' },
-	heroCopy: { en: 'Save bookmarks, organize files, and plan your day.', zh: '保存书签，整理文件，安排每天的日程。' },
+	hero: { en: 'Your personal workspace', zh: '你的个人工作区' },
+	heroCopy: { en: 'Sync across devices with WebDAV and CalDAV.', zh: '通过 WebDAV 和 CalDAV 在设备间同步。' },
 } as const;
 export type MessageKey = keyof typeof common;
 export const t = defineMessages(common);
