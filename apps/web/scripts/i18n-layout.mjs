@@ -173,6 +173,38 @@ async function run(base, language, pseudo) {
 		tag + '-narrow',
 		'.sidebar-context-title,.sidebar-context-tools,.brand-full,.sidebar .nav,.sidebar .nav-button',
 	);
+	const tabs = page.locator('.sidebar .nav-button');
+	assert.equal(await tabs.count(), 4);
+	if (!pseudo) {
+		assert(
+			await tabs
+				.locator('span')
+				.evaluateAll(
+					(labels) =>
+						labels.length === 4 &&
+						labels.every((label) => label.clientWidth > 0 && label.scrollWidth <= label.clientWidth),
+				),
+			tag + ' navigation labels',
+		);
+	}
+	await page.click('#sidebar-toggle');
+	assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false');
+	await checkLayout(page, tag + '-collapsed', '.sidebar .nav-button, .sidebar .sidebar-context-tools .row-action');
+	assert(
+		await tabs.evaluateAll((buttons) =>
+			buttons.every((button) => {
+				const rect = button.getBoundingClientRect();
+				return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+			}),
+		),
+		tag + ' collapsed navigation',
+	);
+	await page.click('.sidebar [data-notes-search-toggle]');
+	await page.waitForSelector('.notes-search-dropdown');
+	await page.keyboard.press('Escape');
+	await page.waitForSelector('.notes-search-dropdown', { state: 'detached' });
+	await page.click('#sidebar-toggle');
+	assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'true');
 	for (const forcedColors of ['none', 'active']) {
 		await page.emulateMedia({ forcedColors });
 		await page.locator('#brand-menu-toggle').focus();

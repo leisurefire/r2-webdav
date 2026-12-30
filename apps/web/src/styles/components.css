@@ -97,8 +97,13 @@
 	color: var(--ink);
 }
 
+.nav-button.active svg {
+	color: var(--module-mark);
+	stroke-width: 2.2;
+}
+
 .nav-button.active::before {
-	background: var(--selection-bg);
+	background: color-mix(in srgb, var(--module-mark) 12%, var(--sidebar-bg));
 }
 
 html {

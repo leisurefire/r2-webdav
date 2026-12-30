@@ -2,6 +2,59 @@
 	display: none;
 }
 
+@media (min-width: 761px) and (min-height: 501px), (min-width: 761px) and (pointer: fine) {
+	.sidebar-collapsed .sidebar .nav {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		flex-shrink: 1;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		padding: 2px;
+		gap: 6px;
+	}
+
+	.sidebar-collapsed .sidebar .nav-button {
+		padding: 0;
+		gap: 0;
+		min-height: 36px;
+		border-radius: 10px;
+	}
+
+	.sidebar-collapsed .sidebar .nav-button span,
+	.sidebar-collapsed .sidebar-context .sidebar-context-title,
+	.sidebar-collapsed .sidebar-context .workspace-context-panel > :not(.sidebar-context-head) {
+		display: none;
+	}
+
+	.sidebar-collapsed .sidebar-context:not(:empty) {
+		display: flex;
+		margin-top: 8px;
+		padding-top: 8px;
+		border-top: 1px solid var(--line);
+	}
+
+	.sidebar-collapsed .sidebar-context .workspace-context-panel {
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+
+	.sidebar-collapsed .sidebar-context .workspace-context-panel .sidebar-context-head {
+		padding: 3px 0;
+		justify-content: center;
+	}
+
+	.sidebar-collapsed .sidebar-context-tools {
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.sidebar-collapsed .sidebar-context .sidebar-context-tools .row-action {
+		width: 34px;
+		height: 34px;
+	}
+}
+
 @media (min-width: 761px) {
 	.sidebar-collapsed .sidebar-head {
 		height: auto;
@@ -263,7 +316,6 @@
 	}
 
 	.sidebar .nav-button.active::before {
-		background: var(--selection-bg);
 		transform: scale(1);
 	}
 
@@ -612,6 +664,19 @@
 
 	.sidebar .nav-button {
 		min-height: 44px;
+	}
+
+	.sidebar-collapsed .sidebar {
+		padding-inline: 4px;
+	}
+	.sidebar-collapsed .sidebar .nav-button,
+	.sidebar-collapsed .sidebar-context .sidebar-context-tools .row-action {
+		width: 44px;
+		height: 44px;
+		min-height: 44px;
+	}
+	.sidebar-collapsed .sidebar .nav {
+		padding-inline: 0;
 	}
 
 	.sidebar-head,

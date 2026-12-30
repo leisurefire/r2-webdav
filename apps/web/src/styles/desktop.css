@@ -45,10 +45,6 @@ html[data-desktop='true'] .sidebar .nav {
 	margin-top: 4px;
 }
 
-html[data-desktop='true'] .sidebar-collapsed .sidebar .nav {
-	display: none;
-}
-
 html[data-desktop='true'] .sidebar-context-head .row-action {
 	width: 26px;
 	min-width: 26px;

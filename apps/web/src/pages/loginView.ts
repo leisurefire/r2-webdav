@@ -1,3 +1,4 @@
+import { workspaceModules } from '../ui/navigation';
 import { loginText } from '../i18n/login';
 import { locale, t } from '../i18n';
 import {
@@ -14,18 +15,12 @@ import {
 
 /** Entry-page composition; session behavior belongs to the login controller. */
 export function loginViewMarkup(): string {
-	const modules = [
-		{ icon: 'folder', label: t('files'), detail: loginText('files') },
-		{ icon: 'calendar-days', label: t('calendar'), detail: loginText('calendar') },
-		{ icon: 'sticky-note', label: t('notes'), detail: loginText('notes') },
-		{ icon: 'bookmark', label: t('links'), detail: loginText('bookmarks') },
-	];
 	return `<main class="login-page">
 		${controlButtonMarkup({ content: `${iconMarkup('languages')}<span lang="${locale === 'zh' ? 'en' : 'zh-CN'}">${html(t('language'))}</span>`, className: 'login-language language-button', attributes: { id: 'language-toggle' } })}
 		<section class="login-intro" aria-labelledby="intro-title">
 			${brandMarkup({ className: 'intro-brand', compact: true })}
 			<div class="intro-copy"><h2 id="intro-title">${html(t('hero'))}</h2>
-				<ul class="login-modules">${modules.map((module) => `<li><span>${iconMarkup(module.icon)}</span><div><strong>${html(module.label)}</strong><p>${html(module.detail)}</p></div></li>`).join('')}</ul>
+				<ul class="login-modules">${workspaceModules.map((module) => `<li data-module="${module.id}"><span>${iconMarkup(module.icon)}</span><div><strong>${html(t(module.id))}</strong><p>${html(loginText(module.id))}</p></div></li>`).join('')}</ul>
 				<p class="login-sync">${iconMarkup('refresh-cw')}${html(t('heroCopy'))}</p>
 			</div>
 		</section>

@@ -54,22 +54,13 @@
 	font-weight: 600;
 }
 .login-modules li > span {
-	color: var(--accent-text);
+	color: var(--module-mark);
 	display: grid;
 	place-items: center;
 	flex: 0 0 38px;
 	height: 38px;
 	border-radius: var(--card-radius);
 	background: color-mix(in srgb, currentColor 9%, transparent);
-}
-.login-modules li:nth-child(2) > span {
-	color: var(--calendar-accent-text);
-}
-.login-modules li:nth-child(3) > span {
-	color: var(--warning-text);
-}
-.login-modules li:nth-child(4) > span {
-	color: var(--secondary-text);
 }
 .login-modules svg {
 	width: 20px;

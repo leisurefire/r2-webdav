@@ -16,6 +16,7 @@ import {
 	loadingStateMarkup,
 	navigationButtonMarkup,
 } from './ui/markup';
+import { workspaceModules, type WorkspacePage } from './ui/navigation';
 import { enhanceCollectionTrees } from './ui/tree';
 import { onDisconnect } from './ui/lifecycle';
 import { MOBILE_VIEWPORT_QUERY } from './ui/viewport';
@@ -24,7 +25,7 @@ import { tryGetLocalStorage, trySetLocalStorage } from './utils/storage';
 export { html } from './ui/markup';
 export { closeActionMenus } from './ui/menus';
 
-export type Page = 'files' | 'calendar' | 'notes' | 'links';
+export type Page = WorkspacePage;
 export const app = document.querySelector<HTMLDivElement>('#app')!;
 export let sidebarCollapsed = tryGetLocalStorage('r2_sidebar_collapsed') === '1';
 
@@ -87,8 +88,8 @@ export function loadingMarkup(compact = false): string {
 }
 
 export function pageFromPath(): Page {
-	const page = location.pathname.replace(/^\//, '').split('/')[0] as Page;
-	return ['files', 'calendar', 'notes', 'links'].includes(page) ? page : 'files';
+	const page = location.pathname.replace(/^\//, '').split('/')[0];
+	return workspaceModules.find(({ id }) => id === page)?.id ?? 'files';
 }
 
 export function navigate(path: string): void {
@@ -114,7 +115,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	app.innerHTML = `<a class="skip-link" href="#main-content">${workspaceText('skipToContent')}</a><div class="app-shell page-entering ${sidebarCollapsed ? 'sidebar-collapsed' : ''}" data-page="${page}">
 		<aside class="sidebar workspace-rail workspace-rail-left">
 			<div class="sidebar-head">
-				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle' } })}
+				${iconButtonMarkup({ icon: sidebarCollapsed ? 'panel-left-open' : 'panel-left-close', label: sidebarLabel, className: 'sidebar-toggle', attributes: { id: 'sidebar-toggle', 'aria-expanded': !sidebarCollapsed, 'aria-controls': 'sidebar-context' } })}
 				<div class="sidebar-utilities">
 					${iconButtonMarkup({ icon: 'keyboard', label: workspaceText('shortcuts'), className: 'row-action', attributes: { 'data-shortcuts-open': true, 'data-command-id': 'global.shortcuts' } })}
 					${iconButtonMarkup({ icon: 'settings', label: t('settings'), className: 'row-action', attributes: { 'data-settings-open': true, 'data-command-id': 'global.settings' } })}
@@ -122,10 +123,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 				${iconButtonMarkup({ icon: 'more-horizontal', label: accountMenuLabel, className: 'mobile-account-toggle', attributes: { id: 'mobile-account-toggle', 'aria-expanded': false, 'aria-haspopup': 'menu' } })}
 			</div>
 			<nav class="nav" aria-label="${workspaceText('navigation')}">
-				${navigationButtonMarkup({ label: t('files'), icon: 'folder', path: '/files', active: page === 'files' })}
-				${navigationButtonMarkup({ label: t('calendar'), icon: 'calendar-days', path: '/calendar', active: page === 'calendar' })}
-				${navigationButtonMarkup({ label: t('notes'), icon: 'sticky-note', path: '/notes', active: page === 'notes' })}
-				${navigationButtonMarkup({ label: t('links'), icon: 'bookmark', path: '/links', active: page === 'links' })}
+				${workspaceModules.map(({ id, icon }) => navigationButtonMarkup({ label: t(id), icon, path: `/${id}`, active: page === id })).join('')}
 			</nav>
 			<section class="sidebar-context" id="sidebar-context" aria-live="polite"></section>
 			<div class="account-menu-wrap brand-menu-wrap">
@@ -270,6 +268,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 		if (sidebarToggle) {
 			sidebarToggle.title = label;
 			sidebarToggle.setAttribute('aria-label', label);
+			sidebarToggle.setAttribute('aria-expanded', String(!sidebarCollapsed));
 			sidebarToggle.innerHTML = iconMarkup(sidebarCollapsed ? 'panel-left-open' : 'panel-left-close');
 			refreshIcons();
 		}

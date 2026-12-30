@@ -1,3 +1,5 @@
+import type { WorkspacePage } from './navigation';
+
 export type MarkupAttributeValue = string | number | boolean | null | undefined;
 
 export function classNames(...values: Array<string | false | null | undefined>): string {
@@ -153,21 +155,12 @@ export function iconToolbarMarkup(buttons: IconButtonOptions[], className = 'sid
 export interface NavigationButtonOptions {
 	label: string;
 	icon: string;
-	path: string;
+	path: `/${WorkspacePage}`;
 	active?: boolean;
 }
 
 export function navigationButtonMarkup(options: NavigationButtonOptions): string {
-	const commandId =
-		options.path === '/files'
-			? 'navigate.files'
-			: options.path === '/calendar'
-				? 'navigate.calendar'
-				: options.path === '/notes'
-					? 'navigate.notes'
-					: options.path === '/links'
-						? 'navigate.links'
-						: undefined;
+	const id = options.path.slice(1);
 	return controlButtonMarkup({
 		content: `${iconMarkup(options.icon)}<span>${html(options.label)}</span>`,
 		className: classNames('nav-button', options.active && 'active'),
@@ -176,7 +169,8 @@ export function navigationButtonMarkup(options: NavigationButtonOptions): string
 		attributes: {
 			'data-route': options.path,
 			'aria-current': options.active ? 'page' : undefined,
-			'data-command-id': commandId,
+			'data-command-id': `navigate.${id}`,
+			'data-module': id,
 		},
 	});
 }

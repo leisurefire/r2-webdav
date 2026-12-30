@@ -103,6 +103,20 @@
 	--ai-provider-baichuan: #ff6a00;
 }
 
+/* The same four marks identify each workspace on the entry screen and in navigation. */
+[data-module='files'] {
+	--module-mark: var(--accent-text);
+}
+[data-module='calendar'] {
+	--module-mark: var(--calendar-accent-text);
+}
+[data-module='notes'] {
+	--module-mark: var(--warning-text);
+}
+[data-module='links'] {
+	--module-mark: var(--secondary-text);
+}
+
 .app-shell[data-page='calendar'],
 .event-dialog,
 .calendar-ai-panel {
