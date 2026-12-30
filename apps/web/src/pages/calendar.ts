@@ -228,6 +228,10 @@ export function hydrateCalendarCache(): void {
 	}
 }
 
+function eventLimitError(): Error {
+	return new Error(calendarText('eventLimit', { count: formatNumber(MAX_CALENDAR_MEMORY_EVENTS) }));
+}
+
 function trimCalendarMemory(visibleRange: DateRange): void {
 	if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) return;
 	const center = (visibleRange.from + visibleRange.to) / 2;
@@ -240,7 +244,7 @@ function trimCalendarMemory(visibleRange: DateRange): void {
 		if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) break;
 		calendarCache.events.delete(key);
 	}
-	if (calendarCache.events.size > MAX_CALENDAR_MEMORY_EVENTS) throw new Error(calendarText('loadLimit'));
+	if (calendarCache.events.size > MAX_CALENDAR_MEMORY_EVENTS) throw eventLimitError();
 	calendarCache.loadedRanges.length = 0;
 	calendarValidatedRanges.length = 0;
 }
@@ -316,8 +320,8 @@ export function mergeCalendarEventBatchBounded(
 			evicted = true;
 		}
 	}
-	if (merged.size > MAX_CALENDAR_MEMORY_EVENTS || characters > MAX_CALENDAR_MEMORY_CHARACTERS)
-		throw new Error(calendarText('loadLimit'));
+	if (merged.size > MAX_CALENDAR_MEMORY_EVENTS) throw eventLimitError();
+	if (characters > MAX_CALENDAR_MEMORY_CHARACTERS) throw new Error(calendarText('contentLimit'));
 	return evicted;
 }
 

@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { afterEach, expect, it, vi } from 'vitest';
+import { calendarText } from '../i18n/calendar';
+import { formatNumber } from '../i18n/format';
 import { normalizeCalendarEvents, normalizeCalendarSummaries } from '../calendarValidation';
 
 afterEach(() => {
@@ -108,12 +110,18 @@ it('defaults a huge source list to a small active set and rejects more than 5k v
 		calendarId: 'source-0',
 	}));
 	const existing = new Map();
-	expect(() => mergeBoundedCalendarEvents(existing, [events], { from, to: from + 86_400_000 })).toThrow(/5000-event/);
+	const range = { from, to: from + 86_400_000 };
+	expect(MAX_CALENDAR_MEMORY_EVENTS).toBe(5000);
+	expect(mergeBoundedCalendarEvents(existing, [events.slice(0, -1)], range).size).toBe(MAX_CALENDAR_MEMORY_EVENTS);
+	expect(() => mergeBoundedCalendarEvents(existing, [events], range)).toThrow(
+		calendarText('eventLimit', { count: formatNumber(MAX_CALENDAR_MEMORY_EVENTS) }),
+	);
 	expect(existing.size).toBe(0);
 });
 
 it('merges source responses incrementally and stops at the global character budget', async () => {
-	const { mergeCalendarEventBatchBounded } = await import('./calendar');
+	const { MAX_CALENDAR_MEMORY_CHARACTERS, mergeCalendarEventBatchBounded } = await import('./calendar');
+	expect(MAX_CALENDAR_MEMORY_CHARACTERS).toBe(8 * 1024 * 1024);
 	const from = Date.UTC(2026, 7, 20);
 	const merged = new Map();
 	const events = (offset: number, length: number) =>
@@ -129,7 +137,9 @@ it('merges source responses incrementally and stops at the global character budg
 	const visibleRange = { from, to: from + 86_400_000 };
 	mergeCalendarEventBatchBounded(merged, events(0, 400), visibleRange);
 	expect(merged.size).toBe(400);
-	expect(() => mergeCalendarEventBatchBounded(merged, events(400, 20), visibleRange)).toThrow(/8 MiB/);
+	expect(() => mergeCalendarEventBatchBounded(merged, events(400, 20), visibleRange)).toThrow(
+		calendarText('contentLimit'),
+	);
 });
 
 it('normalizes bounded network calendar data without rejecting valid CalDAV identifiers', () => {

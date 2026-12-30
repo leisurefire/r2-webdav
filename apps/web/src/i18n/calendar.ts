@@ -49,9 +49,13 @@ export const calendarText = defineMessages({
 	noCalendars: { zh: '没有日历', en: 'No calendars' },
 	syncing: { zh: '同步中', en: 'Syncing' },
 	synced: { zh: '已同步', en: 'Up to date' },
-	loadLimit: {
-		zh: '这段时间的日程较多，请切换到周视图或日视图。',
-		en: 'This period has too many events. Switch to week or day view.',
+	eventLimit: {
+		zh: '一次可显示 {count} 项日程，请缩短日期范围或少选几个日历。',
+		en: 'You can display up to {count} events. Choose a shorter date range or fewer calendars.',
+	},
+	contentLimit: {
+		zh: '这段时间的日程详情较多，请缩短日期范围或少选几个日历。',
+		en: 'The event details are too large to load together. Choose a shorter date range or fewer calendars.',
 	},
 	loadFailed: { zh: '日历加载失败，请刷新后重试。', en: 'Calendar failed to load. Refresh and try again.' },
 	syncFailed: { zh: '同步失败', en: 'Sync failed' },
