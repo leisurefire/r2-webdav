@@ -1,6 +1,6 @@
-# Deploy
+# 部署指南
 
-TrueSpace 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐分别使用 `dav.example.com` 与 `app.example.com`，职责和故障边界最清晰。
+TrueSpace 分别部署 DAV Worker 和 Pages Web App。以下示例用 `dav.example.com` 提供 DAV 与文件、日历接口，用 `app.example.com` 提供工作区网页和便签接口。
 
 ## 资源清单
 
@@ -12,7 +12,7 @@ TrueSpace 由两个独立部署组成：DAV Worker 和 Pages Web App。推荐分
 | Worker Variable | `CORS_ORIGIN`          | DAV Worker                  |
 | Build Variable  | `VITE_API_BASE`        | Pages 前端                  |
 
-`binding` 名称是代码契约，不要随意更改。
+请沿用表中的绑定和变量名称，按实际资源填写 Bucket 名称、数据库 ID 和域名。
 
 ## Worker 配置
 
@@ -44,25 +44,23 @@ npx wrangler secret put USERNAME
 npx wrangler secret put PASSWORD
 ```
 
-`CORS_ORIGIN` 支持逗号分隔的多个精确 Origin。使用 Cookie 的跨域请求不能配置为 `*`。
+`CORS_ORIGIN` 接受一个或多个完整的源地址，多个地址用逗号隔开。使用 Cookie 的跨域请求需要逐个列出允许访问的源，通配符 `*` 对这类请求无效。
 
 ## D1 迁移
 
-首次部署和每次新增 migration 后执行：
+首次部署和升级时都要应用所有待处理的迁移。升级已有数据库前，请先创建可恢复的备份或导出。`0005` 会重建目录表，`0008` 会添加校验触发器。
 
 ```bash
 npm run db:migrate -w @r2-webdav/dav-worker
 ```
 
-该命令会按文件名顺序应用全部待处理 migration；当前基线为 `0001`–`0008`。其中后续迁移除会话、便签、目录和 AI 对话 schema 外，还包含目录表重建与同级名称约束、登录限流、稳定排序索引、并发 lease、AI 限流、安全索引，以及目录父级、循环和 100 层总深度校验 trigger。不要只挑选早期文件执行。
+命令按文件名顺序执行 `apps/dav-worker/migrations` 下的迁移。`0001` 至 `0008` 创建会话、便签、嵌套目录和 AI 对话所需的数据结构，补充同级目录名称约束、排序与安全索引、并发控制和限流，并校验目录父级、循环引用和 100 层深度上限。`0009` 创建 MCP 令牌表。
 
-检查远端状态：
+运行以下命令检查远端状态。确认待处理列表为空后，先部署 Worker，再部署 Pages。
 
 ```bash
 npx wrangler d1 migrations list notes --remote --config wrangler.toml
 ```
-
-升级已有部署前先创建可恢复的 D1 备份或导出；`0005` 会重建目录表，`0008` 会增加 trigger。升级顺序应为：应用全部待处理 migration，再次检查远端列表已清空，然后部署 Worker，最后部署 Pages。运行时幂等初始化和 Pages Functions 都不能替代这一步。
 
 ## Pages 配置
 
@@ -92,16 +90,18 @@ npm run build -w @r2-webdav/web
 npm run deploy:web -- --project-name my-r2-webdav-ui
 ```
 
-::: danger 不要只上传静态目录
-在仓库根目录直接运行 `wrangler pages deploy apps/web/dist` 可能遗漏 Pages Functions，导致笔记 API 不存在。
+::: warning 一起发布网页和便签接口
+上述命令会在 `apps/web` 中部署 `dist` 和 `functions`。单独上传静态目录会遗漏便签读写、搜索等接口。部署后用个人账户登录，选择「搜索全部便签」验证接口。
 :::
 
 ## AI 数据出站
 
-Notes 与 Calendar AI 是可选功能；启用时需在 Pages 项目中将 `API_KEY` 配置为加密 Secret。Pages Function 当前固定请求第三方上游 `https://newapi.127631.xyz/v1`。生成请求会向该服务发送用户选区、指令、相关笔记上下文（可能包括编辑上下文和近期对话）或日历请求及事件上下文，并以 Bearer 方式携带 `API_KEY`。
+启用便签或日历 AI 时，在 Pages 项目中将 `API_KEY` 配置为加密 Secret。留空时 AI 接口保持关闭。
 
-::: warning 启用前完成隐私与密钥评估
-部署者应评估第三方的数据保留、隐私、合规和可用性边界，向用户披露数据出站行为，并使用可撤销、权限受限且不与其他系统共用的密钥。不要向 AI 功能提交密码、访问令牌等秘密。未配置 `API_KEY` 时 AI 接口保持禁用。
+Pages Functions 固定请求第三方服务 `https://newapi.127631.xyz/v1`，使用 Bearer 方式携带 `API_KEY`。便签生成请求会发送选区、指令和相关便签内容，可能包含编辑上下文和近期对话。日历请求会发送用户指令和相关日程。
+
+::: warning 启用前检查数据和密钥
+请评估第三方的数据保留、隐私、合规和可用性，向使用者说明会发送的内容。使用可撤销、权限受限的专用密钥。提交前请从选区和上下文中移除密码、访问令牌等敏感信息。
 :::
 
 ## 自定义域名
@@ -119,7 +119,7 @@ https://app.example.com  -> Pages
 2. Pages 构建变量 `VITE_API_BASE=https://dav.example.com`
 3. 重新部署 Worker 和 Pages
 
-所有 DAV 客户端都应使用 HTTPS。Basic 凭据会被每个请求携带，不要通过明文 HTTP 连接。
+使用 Basic 认证时，每次请求都会携带凭据。请为所有 DAV 客户端配置 HTTPS 地址。
 
 ## 存储布局
 
@@ -134,21 +134,22 @@ D1
 ├── r2_webdav_note_folders
 ├── r2_webdav_login_attempts
 ├── r2_webdav_metadata_leases
-└── r2_webdav_ai_rate_limits
+├── r2_webdav_ai_rate_limits
+└── r2_webdav_mcp_tokens
 ```
 
-Worker 会在第一次认证请求时懒创建文件根集合与默认日历。
+首次通过认证时，Worker 会自动创建文件根集合与默认日历。
 
 ## 旧 Bucket 迁移
 
 早期版本把 WebDAV 对象放在 Bucket 根目录。升级前需要将这些对象复制到 `fs/default/`，并保留 HTTP metadata 与 custom metadata。
 
-不要移动以下内容：
+以下内容保留在原位置。
 
 - `caldav/default/` 下的日历对象
 - 任何系统前缀或 D1 数据
 
-建议先复制到临时 Bucket 或预发布前缀，验证 PROPFIND、目录、锁与下载，再切换正式 Worker。项目不会自动移动旧数据，因为批量移动难以安全回滚。
+请手动将旧数据复制到新前缀。建议先在临时 Bucket 中验证 PROPFIND、目录、锁与下载，再切换正式 Worker。保留原始文件用于回滚。
 
 ## 上线检查
 
@@ -159,17 +160,18 @@ npm run build
 npm run format:check
 ```
 
-手工检查：
+部署后按以下清单验证工作区。
 
 1. 网页登录与退出
 2. 文件上传、下载、目录、移动和删除
-3. 笔记创建、编辑、刷新与目录移动
+3. 便签创建、编辑、刷新、目录移动与归档搜索
 4. 网页日历与 CalDAV 客户端双向同步
 5. WebDAV 客户端的上传、重命名和锁
-6. 设备页面撤销其他会话
+6. 在「设备管理」中让其他设备退出登录
+7. 用示例数据导入、搜索和下载书签备份
 
 ## 回滚原则
 
 - Worker 与 Pages 可以分别回滚到上一部署。
-- D1 migration 默认只做向前变更；上线前应确认变更兼容旧代码。
-- R2 数据迁移优先复制验证，不要直接批量移动或删除生产对象。
+- D1 迁移默认向前执行。上线前请确认新结构兼容旧版代码。
+- 迁移 R2 数据时保留原对象，先复制到目标位置并验证副本。

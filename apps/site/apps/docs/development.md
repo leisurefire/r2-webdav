@@ -82,6 +82,6 @@ npm run verify
 - `apps/dav-worker/src/api`：浏览器使用的 JSON API
 - `apps/dav-worker/src/auth`：Basic、Cookie、Bearer 与会话
 - `apps/web/src/pages`：文件、日历、登录、设备、设置页面
-- `apps/web/src/notes`：笔记缓存、同步、目录树与编辑器
+- `apps/web/src/notes`：便签缓存、同步、搜索、目录树与编辑器
 
 JSON API 应复用协议层相同的存储与鉴权逻辑，避免形成两套行为不一致的数据实现。

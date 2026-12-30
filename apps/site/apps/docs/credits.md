@@ -9,7 +9,7 @@ import { withBase } from 'vitepress';
 
 # 关于与致谢
 
-TrueSpace 是文件、便签与日历工作区。感谢开源社区提供的代码、图标和基础能力。以下许可适用于对应的第三方内容。
+TrueSpace 用于管理文件、日历、便签和书签。感谢开源社区提供的代码、图标和基础能力。以下许可适用于对应的第三方内容。
 
 ## 使用的项目
 
@@ -31,11 +31,11 @@ TrueSpace 是文件、便签与日历工作区。感谢开源社区提供的代�
 
 ## 历史参考
 
-早期 WebDAV 实现参考并沿用了 [abersheeran/r2-webdav](https://github.com/abersheeran/r2-webdav) 的部分代码（上游目前采用 Apache-2.0）。TrueSpace 的架构与功能此后已大幅演进；此处仅标注相应代码的历史来源，不将整个项目套用上游许可证。
+早期 WebDAV 实现参考并沿用了 [abersheeran/r2-webdav](https://github.com/abersheeran/r2-webdav) 的部分代码（上游目前采用 Apache-2.0）。这部分代码的来源与许可记录收录在下方的第三方声明中。
 
 ## 版权与许可全文
 
-品牌名称与标识归各自权利人所有，不表示其认可或背书。下列文件保留版权信息、完整许可、依赖版本及源码链接，涵盖运行时和相关构建依赖，具体范围见文件开头。MPL 组件源码可通过其中的精确版本链接获取。
+品牌名称与标识归各自权利人所有，此处用于标明来源。下列文件保留版权信息、完整许可、依赖版本及源码链接，涵盖运行时和相关构建依赖，具体范围见文件开头。MPL 组件源码可通过其中的精确版本链接获取。
 
 - <a :href="withBase('/legal/references-licenses.txt')">参考项目、图标、字体及补充授权全文</a>
 - <a :href="withBase('/legal/npm-licenses.txt')">JavaScript 依赖授权全文</a>
