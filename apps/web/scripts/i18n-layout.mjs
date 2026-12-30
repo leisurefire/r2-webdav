@@ -201,8 +201,16 @@ async function run(base, language, pseudo) {
 	);
 	await page.click('.sidebar [data-notes-search-toggle]');
 	await page.waitForSelector('.notes-search-dropdown');
+	assert(
+		await page.locator('.notes-search-dropdown [data-notes-search]').evaluate((el) => el === document.activeElement),
+		tag + ' search focus',
+	);
 	await page.keyboard.press('Escape');
 	await page.waitForSelector('.notes-search-dropdown', { state: 'detached' });
+	assert(
+		await page.locator('.sidebar [data-notes-search-toggle]').evaluate((el) => el === document.activeElement),
+		tag + ' search trigger focus',
+	);
 	await page.click('#sidebar-toggle');
 	assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'true');
 	for (const forcedColors of ['none', 'active']) {

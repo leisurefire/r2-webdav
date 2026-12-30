@@ -78,6 +78,19 @@ describe('adaptive note search', () => {
 		expect(document.querySelector('[data-notes-search-toggle]')).not.toBeNull();
 	});
 
+	it('focuses desktop search on open so Escape works before the next animation frame', () => {
+		vi.useFakeTimers();
+		installViewport(false);
+		const trigger = renderSidebar();
+		trigger.focus();
+		trigger.click();
+		expect(document.activeElement).toBe(document.querySelector('[data-notes-search]'));
+		document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(document.querySelector('.notes-search-dropdown')).toBeNull();
+		expect(trigger.getAttribute('aria-expanded')).toBe('false');
+		expect(document.activeElement).toBe(trigger);
+	});
+
 	it('opens an anchored dropdown and filters results on desktop', () => {
 		vi.useFakeTimers();
 		installViewport(false);
@@ -171,7 +184,10 @@ describe('adaptive note search', () => {
 		document.querySelector<HTMLButtonElement>('[data-notes-search-retry]')!.click();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(document.querySelectorAll('[data-notes-search-result]')).toHaveLength(40);
-		document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+		const next = document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!;
+		next.focus();
+		next.click();
+		expect(document.activeElement).toBe(document.querySelector('[data-notes-search-results]'));
 		await vi.advanceTimersByTimeAsync(0);
 		expect(search).toHaveBeenLastCalledWith('plan', 2, expect.any(AbortSignal));
 		expect(document.querySelectorAll('[data-notes-search-result]')).toHaveLength(1);
@@ -206,7 +222,7 @@ describe('adaptive note search', () => {
 
 		const dialog = document.querySelector<HTMLDialogElement>('.notes-search-dialog');
 		expect(dialog?.open).toBe(true);
-		expect(dialog?.querySelector('[data-notes-search]')).not.toBeNull();
+		expect(document.activeElement).toBe(dialog?.querySelector('[data-notes-search]'));
 		expect(document.querySelector('.notes-search-dropdown')).toBeNull();
 	});
 });

@@ -65,7 +65,7 @@ export function noteSearchSurfaceMarkup(): string {
 		<header class="notes-search-surface-head"><strong>${html(label)}</strong>${iconButtonMarkup({ icon: 'x', label: notesText('close'), attributes: { 'data-notes-search-close': true } })}</header>
 		<div class="notes-search-input-row"><label class="notes-search-field"><span class="visually-hidden">${html(label)}</span>${iconMarkup('search')}${inputMarkup({ type: 'search', className: 'input', value: noteSearchQuery, attributes: { 'data-notes-search': true, placeholder: notesText('searchPlaceholder'), autocomplete: 'off', maxlength: NOTE_SEARCH_QUERY_LIMIT, spellcheck: 'false' } })}</label>${iconButtonMarkup({ icon: 'x-circle', label: notesText('clear'), className: 'row-action notes-search-clear', attributes: { 'data-notes-search-clear': true, hidden: !noteSearchQuery } })}</div>
 		<div class="notes-search-meta"><span class="notes-search-result-status" role="status"></span>${controlButtonMarkup({ content: html(notesText('searchAll')), className: 'notes-search-scope', attributes: { 'data-notes-search-all': true, hidden: true } })}</div>
-		<div class="notes-search-results" data-notes-search-results></div><div class="notes-search-pages"></div>
+		<div class="notes-search-results" tabindex="-1" data-notes-search-results></div><div class="notes-search-pages"></div>
 	</section>`;
 }
 
@@ -124,7 +124,7 @@ export function bindNoteSearchSurface(
 		scope.textContent = notesText(all ? 'showLocal' : 'searchAll');
 		return input.value.trim();
 	};
-	const local = (page = 1) => {
+	const local = (page = 1, focusFirst = false) => {
 		const query = prepare(false);
 		if (!query) {
 			status.textContent = '';
@@ -136,15 +136,17 @@ export function bindNoteSearchSurface(
 		const notes = archived?.length
 			? [...new Map([...active, ...archived].map((note) => [note.id, note])).values()]
 			: active;
-		show(searchNotePage(notes, query, page), query, page !== 1 || pages.contains(document.activeElement));
+		show(searchNotePage(notes, query, page), query, focusFirst);
 	};
-	const searchAll = async (page = 1) => {
+	const searchAll = async (page = 1, focusFirst = false) => {
 		if (!validNoteSearchQuery(input.value)) return;
 		const query = prepare(true);
 		const request = new AbortController();
 		pending = request;
 		const current = () =>
 			!request.signal.aborted && surface.isConnected && session === notesSessionVersion && query === input.value.trim();
+		// Paging and retries remove their buttons. Keep Escape inside the surface during the request.
+		if (focusFirst) results.focus({ preventScroll: true });
 		status.textContent = notesText('searching');
 		results.innerHTML = `<div class="notes-search-empty">${spinnerMarkup}</div>`;
 		pages.replaceChildren();
@@ -155,7 +157,7 @@ export function bindNoteSearchSurface(
 				found = await api.searchNotes(query, Math.ceil(found.total / NOTE_SEARCH_PAGE_SIZE), request.signal);
 				if (!current()) return;
 			}
-			show(found, query, document.activeElement !== input);
+			show(found, query, document.activeElement === results || document.activeElement === scope);
 		} catch {
 			if (!current()) return;
 			status.textContent = notesText('everywhere');
@@ -164,6 +166,8 @@ export function bindNoteSearchSurface(
 				'search',
 				buttonMarkup({ label: notesText('retrySearch'), attributes: { 'data-notes-search-retry': true } }),
 			);
+			if (document.activeElement === results)
+				results.querySelector<HTMLButtonElement>('[data-notes-search-retry]')?.focus({ preventScroll: true });
 		} finally {
 			if (pending === request) pending = undefined;
 		}
@@ -202,13 +206,13 @@ export function bindNoteSearchSurface(
 			return;
 		}
 		if (button.hasAttribute('data-notes-search-retry')) {
-			void searchAll();
+			void searchAll(1, true);
 			return;
 		}
 		if (button.dataset.pageKey === 'note-search') {
 			const page = Number(button.dataset.pageIndex) + 1;
-			if (all) void searchAll(page);
-			else local(page);
+			if (all) void searchAll(page, true);
+			else local(page, true);
 			return;
 		}
 		if (button.dataset.notesSearchResult) {
@@ -244,11 +248,7 @@ export function bindNoteSearchSurface(
 		}
 	});
 	local();
-	const frame = requestAnimationFrame(() => {
-		if (surface.isConnected) input.focus({ preventScroll: true });
-	});
-	onDisconnect(surface, () => {
-		stop();
-		cancelAnimationFrame(frame);
-	});
+	// Both hosts are mounted here. Route immediate typing and Escape to the search surface.
+	input.focus({ preventScroll: true });
+	onDisconnect(surface, stop);
 }
