@@ -94,6 +94,19 @@ describe('local test account', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it('moves nested content and keeps a populated folder intact on a name conflict', async () => {
+		await api.login('test', 'test');
+		await api.mkdir('Projects');
+		await api.mkdir('Projects/Folder');
+		await api.saveTextFile('Projects/Folder/readme.txt', 'kept', 'text/plain');
+		await api.mkdir('Archive');
+		await api.move('Projects', 'Archive/Projects');
+		const path = 'Archive/Projects/Folder/readme.txt';
+		await expect(api.move('Welcome.txt', 'Archive/Projects', undefined, true)).rejects.toThrow();
+		expect(await (await api.previewFile(path)).text()).toBe('kept');
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it('resolves internal-link candidates by exact title without loading note bodies', async () => {
 		await api.login('test', 'test');
 		await api.createNote('Project Plan', 'private body');

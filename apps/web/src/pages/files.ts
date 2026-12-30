@@ -49,6 +49,7 @@ import { spinnerMarkup } from '../ui/markup';
 import { withControlsBusy } from '../ui/controls';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
+import { chooseFileDestination } from './fileDestination';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
 import { bindCollectionResults } from '../ui/collectionResults';
@@ -714,6 +715,11 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					attributes: { 'data-rename': entry.path },
 				}),
 				menuItemMarkup({
+					icon: 'folder-input',
+					label: filesText('moveTo'),
+					attributes: { 'data-file-move': entry.path },
+				}),
+				menuItemMarkup({
 					icon: 'trash-2',
 					label: t('delete'),
 					className: 'danger',
@@ -736,7 +742,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						openFileDirectory(item.dataset.open!);
 					} else {
 						const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
-						if (entry) await openFilePreview(entry);
+						if (entry) await openFilePreview(entry).catch((error) => toast(errorMessage(error)));
 					}
 				}),
 			);
@@ -761,11 +767,16 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						}
 						const parent = source.split('/').slice(0, -1).join('/');
 						const destination = parent ? `${parent}/${name}` : name;
+						if (destination === source) return;
 						const sourceEntry = listing.entries.find((entry) => entry.path === source);
 						if (!sourceEntry) return;
 						const destinationEntry = listing.entries.find((entry) => entry.path === destination);
 						let overwrite = false;
-						if (destinationEntry && destinationEntry.path !== source) {
+						if (destinationEntry) {
+							if (sourceEntry.type === 'directory' || destinationEntry.type === 'directory') {
+								toast(filesText('renameFolderConflict'));
+								return;
+							}
 							overwrite = await confirmAction(
 								filesText('replaceItem'),
 								filesText('replaceHint', { name: destinationEntry.name }),
@@ -778,7 +789,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						invalidateBookmarkFile(source, destination);
 						forgetSubtree(source);
 						forgetSubtree(destination);
-						await api.clearFilePreview(source);
+						await Promise.all([api.clearFilePreview(source), api.clearFilePreview(destination)]);
 						if (sessionGeneration !== fileSessionGeneration) return;
 						toast(filesText('renamed'));
 						await reloadDirectory(parent);
@@ -789,6 +800,47 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					}
 				}),
 			);
+			browser.querySelectorAll<HTMLElement>('[data-file-move]').forEach((item) => {
+				item.addEventListener('click', async () => {
+					if (item.dataset.busy === 'true' || sessionGeneration !== fileSessionGeneration) return;
+					const entry = listing.entries.find((candidate) => candidate.path === item.dataset.fileMove);
+					if (!entry) return;
+					item.dataset.busy = 'true';
+					try {
+						item
+							.closest('[data-action-menu]')
+							?.querySelector<HTMLElement>('[data-menu-toggle]')
+							?.focus({ preventScroll: true });
+						const destination = await chooseFileDestination(
+							entry,
+							async (path) => {
+								if (sessionGeneration !== fileSessionGeneration) return null;
+								if (path === listing.path) return listing;
+								const cached = freshDirectory(path) && !listingRequests.has(path) ? cachedFiles(path) : null;
+								return cached ?? requestListing(path);
+							},
+							(path) => canonicalFilePath(path, false),
+						);
+						if (!destination || sessionGeneration !== fileSessionGeneration) return;
+						await api.move(entry.path, destination, entry.etag, false);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						const target = destination.split('/').slice(0, -1).join('/');
+						invalidateBookmarkFile(entry.path, destination);
+						invalidateDirectory(target);
+						forgetFileListing(target);
+						forgetSubtree(destination);
+						await Promise.all([api.clearFilePreview(entry.path), api.clearFilePreview(destination)]);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						toast(filesText('moved', { folder: target || filesText('root') }));
+						await reconcileDirectory(listing.path, entry.name, 'delete');
+						if (currentPath === target && pageFromPath() === 'files') await renderFiles(true);
+					} catch (error) {
+						if (sessionGeneration === fileSessionGeneration) toast(errorMessage(error));
+					} finally {
+						delete item.dataset.busy;
+					}
+				});
+			});
 			browser.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
 				item.addEventListener('click', async () => {
 					if (item.dataset.busy === 'true') return;

@@ -404,13 +404,10 @@ export const localTestApi = {
 		const destinations = new Set(moving.map((file) => `${destination}${file.path.slice(source.length)}`));
 		const conflicts = data.files.filter((file) => !movingPaths.has(file.path) && destinations.has(file.path));
 		if (conflicts.length && !overwrite) throw new Error('Destination already exists');
-		if (overwrite) {
-			const destinationRoots = new Set(conflicts.map((file) => file.path));
-			data.files = data.files.filter(
-				(file) =>
-					movingPaths.has(file.path) ||
-					![...destinationRoots].some((root) => file.path === root || file.path.startsWith(`${root}/`)),
-			);
+		if (overwrite && conflicts.length) {
+			if (sourceEntry.type === 'directory' || conflicts.some((file) => file.type === 'directory'))
+				throw new Error('Destination already exists');
+			data.files = data.files.filter((file) => file.path !== destination);
 		}
 		for (const file of data.files) {
 			if (file.path === source || file.path.startsWith(`${source}/`))
