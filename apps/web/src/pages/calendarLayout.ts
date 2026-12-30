@@ -21,6 +21,51 @@ export function eventOverlapsRange(event: CalendarEvent, from: number, to: numbe
 	return eventStart < to && eventEnd > from;
 }
 
+interface CalendarInterval {
+	event: CalendarEvent;
+	start: number;
+	end: number;
+}
+
+export function orderedCalendarEvents(events: Iterable<CalendarEvent>): CalendarInterval[] {
+	const ordered: CalendarInterval[] = [];
+	for (const event of events) {
+		const start = Date.parse(event.start);
+		const end = Date.parse(event.end);
+		if (end >= start) ordered.push({ event, start, end });
+	}
+	return ordered.sort((a, b) => a.start - b.start);
+}
+
+export interface CalendarDay {
+	date: Date;
+	events: CalendarEvent[];
+}
+
+/** Sweep in start order. Only visit the local dates each event actually covers. */
+export function groupCalendarDays(ordered: readonly CalendarInterval[], first: Date, count: number): CalendarDay[] {
+	const start = startOfLocalDay(first);
+	const days: CalendarDay[] = [];
+	const boundaries = [start.getTime()];
+	for (let index = 0; index < count; index++) {
+		days.push({ date: new Date(boundaries[index]), events: [] });
+		const next = new Date(start);
+		next.setDate(start.getDate() + index + 1);
+		boundaries.push(next.getTime());
+	}
+	let firstDay = 0;
+	for (const { event, start, end } of ordered) {
+		while (firstDay < count && boundaries[firstDay + 1] <= start) firstDay++;
+		if (firstDay === count) break;
+		// CalDAV permits an instant. It belongs to its start day, even at midnight.
+		const exclusiveEnd = end === start ? start + 1 : end;
+		for (let index = firstDay; index < count && boundaries[index] < exclusiveEnd; index++) {
+			days[index].events.push(event);
+		}
+	}
+	return days;
+}
+
 export function eventOccursOnDay(event: CalendarEvent, date: Date): boolean {
 	const start = startOfLocalDay(date).getTime();
 	const end = new Date(start);
@@ -57,12 +102,15 @@ export function layoutTimedEvents(events: CalendarEvent[], date: Date): TimedEve
 	dayEndDate.setDate(dayEndDate.getDate() + 1);
 	const dayEnd = dayEndDate.getTime();
 	const entries = events
-		.filter((event) => !event.allDay && eventOccursOnDay(event, date))
-		.map((event) => ({
-			event,
-			start: Math.max(dayStart, Date.parse(event.start)),
-			end: Math.min(dayEnd, Math.max(Date.parse(event.start) + 1, Date.parse(event.end))),
-		}))
+		.filter((event) => !event.allDay)
+		.map((event) => {
+			const start = Date.parse(event.start);
+			return {
+				event,
+				start: Math.max(dayStart, start),
+				end: Math.min(dayEnd, Math.max(start + 1, Date.parse(event.end))),
+			};
+		})
 		.filter((entry) => entry.end > entry.start)
 		.sort((left, right) => left.start - right.start || right.end - left.end);
 	const result: TimedEventLayout[] = [];

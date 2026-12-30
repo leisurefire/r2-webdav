@@ -1,6 +1,13 @@
 import type { CalendarEvent } from '@r2-webdav/shared-types';
 import { describe, expect, it } from 'vitest';
-import { eventDayPosition, eventOccursOnDay, layoutTimedEvents, normalizeAllDayRange } from './calendarLayout';
+import {
+	groupCalendarDays,
+	orderedCalendarEvents,
+	eventDayPosition,
+	eventOccursOnDay,
+	layoutTimedEvents,
+	normalizeAllDayRange,
+} from './calendarLayout';
 
 function event(start: Date, end: Date, overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 	return {
@@ -15,6 +22,46 @@ function event(start: Date, end: Date, overrides: Partial<CalendarEvent> = {}): 
 }
 
 describe('calendar event layout', () => {
+	it.each([new Date(2026, 2, 6, 12), new Date(2026, 9, 30, 12)])(
+		'groups instants, half-open intervals and all-day events by local calendar day from %s',
+		(first) => {
+			const date = (offset: number, hour = 0) =>
+				new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset, hour);
+			const items = [
+				event(date(1), date(1)),
+				event(date(-4), date(2), { allDay: true }),
+				event(date(-1), date(0)),
+				event(date(1, 23), date(3, 1)),
+				event(date(3), date(4)),
+				event(date(0, 2), date(1)),
+				event(date(4), date(5)),
+				event(date(0), date(0)),
+				event(date(2), date(2)),
+			];
+			const ordered = orderedCalendarEvents(items);
+			const days = groupCalendarDays(ordered, first, 4);
+			expect(days).toHaveLength(4);
+			for (const [offset, day] of days.entries()) {
+				expect(day.date).toEqual(date(offset));
+				expect(day.events).toEqual(
+					items
+						.filter((item) => eventOccursOnDay(item, day.date))
+						.sort((a, b) => Date.parse(a.start) - Date.parse(b.start)),
+				);
+			}
+			expect(groupCalendarDays(ordered, first, 0)).toEqual([]);
+		},
+	);
+	it('uses absolute times for events with different offsets and preserves ties', () => {
+		const early = event(new Date(), new Date(), {
+			start: '2026-12-01T09:00:00+08:00',
+			end: '2026-12-01T09:30:00+08:00',
+		});
+		const late = { ...early, start: '2026-12-01T05:00:00Z', end: '2026-12-01T06:00:00Z' };
+		const same = { ...early, uid: 'same' };
+		expect(orderedCalendarEvents([late, early, same]).map((x) => x.event)).toEqual([early, same, late]);
+	});
+
 	it('shows an all-day event on every covered day with continuation state', () => {
 		const item = event(new Date(2026, 7, 20), new Date(2026, 7, 23), { allDay: true });
 		expect(eventOccursOnDay(item, new Date(2026, 7, 19))).toBe(false);

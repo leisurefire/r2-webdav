@@ -1,5 +1,6 @@
 import { defineMessages } from '../i18n';
 export const testAccountText = defineMessages({
+	calendar: { zh: '本地日历', en: 'Local calendar' },
 	localOnly: { zh: '测试数据仅保存在此浏览器中。', en: 'This test workspace is stored only in this browser.' },
 	title: { zh: '本地测试空间', en: 'Test workspace' },
 	intro: {

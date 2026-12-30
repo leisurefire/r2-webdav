@@ -433,7 +433,7 @@ export const localTestApi = {
 					.sort((a, b) => a.uid.localeCompare(b.uid)),
 			),
 		);
-		return [{ id: 'default', displayName: 'Local calendar', color: '#0f6fec', ctag: revision }];
+		return [{ id: 'default', displayName: testAccountText('calendar'), color: '#0f6fec', ctag: revision }];
 	},
 	events(calendarId: string, from: string, to: string): CalendarEvent[] {
 		const start = Date.parse(from);

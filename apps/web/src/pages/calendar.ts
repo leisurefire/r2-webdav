@@ -25,7 +25,14 @@ import { bindPagination, listPage, paginationMarkup } from '../ui/pagination';
 import { MOBILE_VIEWPORT_QUERY } from '../ui/viewport';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { MAX_CALENDAR_SUMMARIES, normalizeCalendarEvents, normalizeCalendarSummaries } from '../calendarValidation';
-import { eventDayPosition, eventOccursOnDay, eventOverlapsRange, layoutTimedEvents } from './calendarLayout';
+import {
+	eventDayPosition,
+	groupCalendarDays,
+	orderedCalendarEvents,
+	type CalendarDay,
+	eventOverlapsRange,
+	layoutTimedEvents,
+} from './calendarLayout';
 import {
 	calendarDateRangeLabel,
 	calendarGridNavigationDate,
@@ -381,29 +388,37 @@ export function activeCalendarSourceCount(): number {
 	return activeCalendarIds.size;
 }
 
-function eventsInRange(start: Date, end: Date): CalendarEvent[] {
-	const from = start.getTime();
-	const to = end.getTime();
-	return [...calendarCache.events.values()]
-		.filter((event) => activeCalendarIds.has(event.calendarId) && eventOverlapsRange(event, from, to))
-		.sort((left, right) => left.start.localeCompare(right.start));
+function activeEvents() {
+	return orderedCalendarEvents(
+		[...calendarCache.events.values()].filter((event) => activeCalendarIds.has(event.calendarId)),
+	);
 }
 
-function eventButton(event: CalendarEvent, calendar: CalendarSummary, compact = false, date?: Date): string {
-	const position = date ? eventDayPosition(event, date) : null;
-	const time = event.allDay || position?.continuesBefore ? '' : formatTime(new Date(event.start));
+function clockFormatter() {
+	return dateFormatter({ hour: '2-digit', minute: '2-digit' });
+}
+
+function eventButton(
+	event: CalendarEvent,
+	calendar: CalendarSummary,
+	clock: Intl.DateTimeFormat,
+	compact: boolean,
+	date: Date,
+): string {
+	const position = eventDayPosition(event, date);
+	const time = event.allDay || position.continuesBefore ? '' : clock.format(new Date(event.start));
 	return controlButtonMarkup({
 		content: `<span class="event-chip-title">${time ? `<time>${html(time)}</time>` : ''}${html(event.title)}</span><span class="event-chip-edit" aria-hidden="true">${iconMarkup('pencil')}</span>`,
-		className: `event-chip ${event.kind === 'birthday' ? 'birthday' : ''} ${compact ? 'compact' : ''} ${position?.continuesBefore ? 'continues-before' : ''} ${position?.continuesAfter ? 'continues-after' : ''}`,
+		className: `event-chip ${event.kind === 'birthday' ? 'birthday' : ''} ${compact ? 'compact' : ''} ${position.continuesBefore ? 'continues-before' : ''} ${position.continuesAfter ? 'continues-after' : ''}`,
 		title: event.title,
 		attributes: { style: `--event-color:${eventColor(event, calendar)}`, 'data-event': eventCacheKey(event) },
 	});
 }
 
-function agendaEventTime(event: CalendarEvent, date: Date): string {
+function agendaEventTime(event: CalendarEvent, date: Date, clock: Intl.DateTimeFormat): string {
 	if (event.allDay) return calendarText('allDay');
 	if (eventDayPosition(event, date).continuesBefore) return calendarText('continues');
-	return formatTime(new Date(event.start));
+	return clock.format(new Date(event.start));
 }
 
 function holidayMarkup(date: Date, compact = false): string {
@@ -492,24 +507,19 @@ function weekdayLabels(firstDay: number, width: 'narrow' | 'short'): string[] {
 	return Array.from({ length: 7 }, (_, offset) => format.format(new Date(2023, 0, 1 + firstDay + offset, 12)));
 }
 
-function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[]): string {
+function monthMarkup(calendar: CalendarSummary, days: CalendarDay[]): string {
+	const clock = clockFormatter();
+	const longDate = dateFormatter({ year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+	const cursor = localDateKey(calendarCursor);
 	const today = localDateKey(new Date());
 	const weekdays = weekdayLabels(weekStartsOn, 'short');
-	return `<div class="calendar month-view"><div class="weekday-row" role="row">${weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join('')}</div><div class="month-grid" id="month-grid" role="grid" aria-label="${calendarText('monthGrid')}" aria-colcount="7" aria-rowcount="6">${Array.from(
-		{ length: 42 },
-		(_, offset) => {
-			const date = addDays(start, offset);
+	return `<div class="calendar month-view"><div class="weekday-row" role="row">${weekdays.map((day) => `<div class="weekday" role="columnheader">${day}</div>`).join('')}</div><div class="month-grid" id="month-grid" role="grid" aria-label="${calendarText('monthGrid')}" aria-colcount="7" aria-rowcount="6">${days
+		.map(({ date, events: dayEvents }, offset) => {
 			const key = localDateKey(date);
 			const lunar = showLunar ? lunarDate(date, locale) : null;
 			const holiday = showChinaHolidays ? chinaCalendarDay(date) : null;
-			const dayEvents = events.filter((event) => eventOccursOnDay(event, date));
-			const selected = key === localDateKey(calendarCursor);
-			const dateLabel = formatDate(date, {
-				year: 'numeric',
-				month: 'long',
-				day: 'numeric',
-				weekday: 'long',
-			});
+			const selected = key === cursor;
+			const dateLabel = longDate.format(date);
 			const accessibleLabel = [
 				dateLabel,
 				lunar?.full,
@@ -536,10 +546,10 @@ function monthMarkup(calendar: CalendarSummary, start: Date, events: CalendarEve
 					: '';
 			return `<div class="day-cell ${date.getMonth() !== calendarCursor.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${selected ? 'selected' : ''} ${holiday ? `calendar-${holiday.kind}` : ''}" data-day="${key}" role="gridcell" aria-rowindex="${Math.floor(offset / 7) + 1}" aria-colindex="${(offset % 7) + 1}" tabindex="${selected ? '0' : '-1'}" aria-selected="${selected}" aria-label="${html(accessibleLabel)}"${key === today ? ' aria-current="date"' : ''}><div class="day-meta" ${lunar ? `title="${html(lunar.full)}"` : ''}><span class="day-number">${date.getDate()}</span>${lunar ? `<span class="lunar-day">${html(lunar.short)}</span>` : ''}${quickAdd}</div><div class="day-events">${holidayMarkup(date)}${dayEvents
 				.slice(0, 4)
-				.map((event) => eventButton(event, calendar, false, date))
+				.map((event) => eventButton(event, calendar, clock, false, date))
 				.join('')}${more}</div></div>`;
-		},
-	).join('')}</div></div>`;
+		})
+		.join('')}</div></div>`;
 }
 
 function currentTimeMarkup(days: Date[]): string {
@@ -550,13 +560,13 @@ function currentTimeMarkup(days: Date[]): string {
 	return `<div class="calendar-current-time" data-current-time style="--current-minute:${minutes}"><time>${label}</time><span></span></div>`;
 }
 
-function timeViewMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[], dayCount: 1 | 7): string {
+function timeViewMarkup(calendar: CalendarSummary, groups: CalendarDay[]): string {
 	const today = localDateKey(new Date());
 	const hourFormatter = dateFormatter({ hour: 'numeric' });
+	const clock = clockFormatter();
 	const hours = Array.from({ length: 24 }, (_, hour) => hour);
-	const days = Array.from({ length: dayCount }, (_, offset) => addDays(start, offset));
-	const allDay = events.filter((event) => event.allDay);
-	const timed = events.filter((event) => !event.allDay);
+	const days = groups.map((group) => group.date);
+	const dayCount = days.length;
 	return `<div class="calendar time-view ${dayCount === 1 ? 'day-view' : 'week-view'}" style="--calendar-day-count:${dayCount}"><div class="week-header-viewport"><div class="week-days-head"><div class="week-time-zone">${Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ')}</div>${days
 		.map((date) => {
 			const lunar = showLunar ? lunarDate(date, locale) : null;
@@ -567,28 +577,28 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 				attributes: { 'data-focus-day': localDateKey(date) },
 			});
 		})
-		.join('')}</div><div class="week-all-day"><span>${calendarText('allDayRow')}</span>${days
+		.join('')}</div><div class="week-all-day"><span>${calendarText('allDayRow')}</span>${groups
 		.map(
-			(date) =>
-				`<div>${holidayMarkup(date, true)}${allDay
-					.filter((event) => eventOccursOnDay(event, date))
-					.map((event) => eventButton(event, calendar, true, date))
+			({ date, events }) =>
+				`<div>${holidayMarkup(date, true)}${events
+					.filter((event) => event.allDay)
+					.map((event) => eventButton(event, calendar, clock, true, date))
 					.join('')}</div>`,
 		)
 		.join(
 			'',
-		)}</div></div><div class="week-scroll" id="week-scroll"><div class="week-time-grid"><div class="week-hours">${hours.map((hour) => `<time>${hourFormatter.format(new Date(2000, 0, 1, hour))}</time>`).join('')}</div>${days
-		.map((date) => {
+		)}</div></div><div class="week-scroll" id="week-scroll"><div class="week-time-grid"><div class="week-hours">${hours.map((hour) => `<time>${hourFormatter.format(new Date(2000, 0, 1, hour))}</time>`).join('')}</div>${groups
+		.map(({ date, events }) => {
 			const key = localDateKey(date);
 			return `<div class="week-day-column ${key === today ? 'today' : ''}" data-week-day="${key}">${layoutTimedEvents(
-				timed,
+				events,
 				date,
 			)
 				.map((layout) => {
 					const starts = new Date(date);
 					starts.setHours(0, layout.top, 0, 0);
 					return controlButtonMarkup({
-						content: `<time>${formatTime(starts)}</time><strong>${html(layout.event.title)}</strong>${layout.event.location ? `<small>${html(layout.event.location)}</small>` : ''}<span class="event-chip-edit">${iconMarkup('pencil')}</span>`,
+						content: `<time>${clock.format(starts)}</time><strong>${html(layout.event.title)}</strong>${layout.event.location ? `<small>${html(layout.event.location)}</small>` : ''}<span class="event-chip-edit">${iconMarkup('pencil')}</span>`,
 						className: 'week-event',
 						attributes: {
 							style: `--event-color:${eventColor(layout.event, calendar)};--event-top:${layout.top};--event-height:${layout.duration};--event-lane:${layout.lane};--event-columns:${layout.columns}`,
@@ -601,46 +611,38 @@ function timeViewMarkup(calendar: CalendarSummary, start: Date, events: Calendar
 		.join('')}${currentTimeMarkup(days)}</div></div></div>`;
 }
 
-function weekMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[]): string {
-	return timeViewMarkup(calendar, start, events, 7);
-}
-
-function dayMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[]): string {
-	return timeViewMarkup(calendar, start, events, 1);
-}
-
-function agendaMarkup(calendar: CalendarSummary, start: Date, events: CalendarEvent[]): string {
+function agendaMarkup(calendar: CalendarSummary, start: Date, groups: CalendarDay[]): string {
 	if (agendaPage.start !== start.getTime()) agendaPage = { start: start.getTime(), index: 0 };
-	const occurrences: { date: Date; event: CalendarEvent | null }[] = [];
-	for (let offset = 0; offset < 31; offset += 1) {
-		const date = addDays(start, offset);
-		const matches = events.filter((event) => eventOccursOnDay(event, date));
-		if (matches.length) occurrences.push(...matches.map((event) => ({ date, event })));
-		else if (showChinaHolidays && chinaCalendarDay(date)) occurrences.push({ date, event: null });
-	}
-	const page = listPage(occurrences.length, agendaPage.index);
-	agendaPage.index = page.index;
-	const groups = new Map<string, CalendarEvent[]>();
-	for (const { date, event } of occurrences.slice(page.start, page.end)) {
-		const key = localDateKey(date);
-		if (!groups.has(key)) groups.set(key, []);
-		if (event) groups.get(key)!.push(event);
-	}
-	const days = Array.from({ length: 31 }, (_, offset) => addDays(start, offset)).filter((date) =>
-		groups.has(localDateKey(date)),
+	const clock = clockFormatter();
+	const labels = dateFormatter({ weekday: 'long', month: 'long' });
+	// Count occurrences per date, but materialize only the visible page.
+	const counts = groups.map(
+		({ date, events }) => events.length || (showChinaHolidays && chinaCalendarDay(date) ? 1 : 0),
 	);
+	const page = listPage(
+		counts.reduce((total, count) => total + count, 0),
+		agendaPage.index,
+	);
+	agendaPage.index = page.index;
+	const days: CalendarDay[] = [];
+	let offset = 0;
+	for (const [index, { date, events }] of groups.entries()) {
+		const count = counts[index];
+		if (offset >= page.end) break;
+		if (count && offset + count > page.start)
+			days.push({ date, events: events.slice(Math.max(0, page.start - offset), page.end - offset) });
+		offset += count;
+	}
 	if (days.length === 0)
 		return `<div class="calendar agenda-view"><div class="calendar-empty"><i data-lucide="calendar-check-2"></i><h3>${calendarText('clear')}</h3><p>${calendarText('empty')}</p>${buttonMarkup({ label: calendarText('addEvent'), tone: 'primary', attributes: { 'data-day-create': localDateKey(start) } })}</div></div>`;
 	return `<div class="calendar agenda-view"><div class="agenda-list">${days
-		.map((date) => {
+		.map(({ date, events }) => {
 			const key = localDateKey(date);
 			const lunar = showLunar ? lunarDate(date, locale) : null;
-			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${formatDate(date, { weekday: 'long', month: 'long' })}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${(
-				groups.get(key) ?? []
-			)
+			return `<section class="agenda-day ${key === localDateKey(new Date()) ? 'today' : ''}"><header><time><strong>${date.getDate()}</strong><span>${labels.format(date)}</span></time>${lunar ? `<small title="${html(lunar.full)}">${html(lunar.full)}</small>` : ''}</header><div>${holidayMarkup(date)}${events
 				.map((event) =>
 					controlButtonMarkup({
-						content: `<span class="agenda-event-time">${html(agendaEventTime(event, date))}</span><span><strong>${html(event.title)}</strong>${event.location ? `<small>${iconMarkup('map-pin')}${html(event.location)}</small>` : ''}</span>${iconMarkup('pencil')}`,
+						content: `<span class="agenda-event-time">${html(agendaEventTime(event, date, clock))}</span><span><strong>${html(event.title)}</strong>${event.location ? `<small>${iconMarkup('map-pin')}${html(event.location)}</small>` : ''}</span>${iconMarkup('pencil')}`,
 						className: 'agenda-event',
 						attributes: { style: `--event-color:${eventColor(event, calendar)}`, 'data-event': eventCacheKey(event) },
 					}),
@@ -796,16 +798,14 @@ export function paintCalendarGrid(calendar: CalendarSummary, gridStart: Date): v
 	if (!surface) return;
 	const previousScroll = surface.querySelector<HTMLElement>('#week-scroll');
 	const scrollPosition = previousScroll ? { top: previousScroll.scrollTop, left: previousScroll.scrollLeft } : null;
-	const end = calendarView === 'month' ? addDays(gridStart, 42) : visibleWindow().end;
-	const events = eventsInRange(gridStart, end);
+	const events = activeEvents();
+	const days = groupCalendarDays(events, gridStart, { month: 42, week: 7, day: 1, agenda: 31 }[calendarView]);
 	surface.innerHTML =
 		calendarView === 'month'
-			? monthMarkup(calendar, gridStart, events)
-			: calendarView === 'week'
-				? weekMarkup(calendar, gridStart, events)
-				: calendarView === 'day'
-					? dayMarkup(calendar, gridStart, events)
-					: agendaMarkup(calendar, gridStart, events);
+			? monthMarkup(calendar, days)
+			: calendarView === 'agenda'
+				? agendaMarkup(calendar, gridStart, days)
+				: timeViewMarkup(calendar, days);
 	if (calendarTransitionDirection) {
 		const transitionClass = calendarTransitionDirection > 0 ? 'calendar-slide-from-right' : 'calendar-slide-from-left';
 		calendarTransitionDirection = 0;
@@ -833,19 +833,26 @@ export function paintCalendarGrid(calendar: CalendarSummary, gridStart: Date): v
 			nextScroll.dispatchEvent(new Event('scroll'));
 		}
 	}
-	paintMiniCalendar();
-	paintCalendarSidebar(calendar);
+	paintCalendarSidebar(calendar, events);
 }
 
-export function paintCalendarSidebar(calendar: CalendarSummary): void {
+export function paintCalendarSidebar(calendar: CalendarSummary, events = activeEvents()): void {
 	const context = sidebarContext();
 	if (!context || pageFromPath() !== 'calendar') return;
 	const now = Date.now();
-	const events = [...calendarCache.events.values()].filter((event) => activeCalendarIds.has(event.calendarId));
-	const upcoming = events
-		.filter((event) => Date.parse(event.end) >= now)
-		.sort((left, right) => Date.parse(left.start) - Date.parse(right.start));
-	const recent = (upcoming.length ? upcoming : events.sort((a, b) => b.start.localeCompare(a.start))).slice(0, 8);
+	const recent: CalendarEvent[] = [];
+	for (const interval of events) {
+		if (interval.end >= now) recent.push(interval.event);
+		if (recent.length === 8) break;
+	}
+	const showPast = recent.length === 0 && events.length > 0;
+	if (showPast)
+		recent.push(
+			...events
+				.slice(-8)
+				.reverse()
+				.map((item) => item.event),
+		);
 	const sourceMarkup = (calendarCache.calendars ?? [])
 		.map(
 			(source) =>
@@ -868,7 +875,7 @@ export function paintCalendarSidebar(calendar: CalendarSummary): void {
 	context.innerHTML = workspaceSidebarMarkup({
 		label: calendarText('calendar'),
 		tools,
-		body: `<div id="calendar-picker"></div><div class="calendar-source-list"><p>${calendarText('sources')}</p>${sourceMarkup}<label>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-toggle', checked: showLunar } })}<span class="calendar-source-icon">${iconMarkup('moon-star')}</span><strong>${calendarText('lunar')}</strong></label><label title="${calendarText('verified', { years: formatYears(CHINA_HOLIDAY_YEARS) })}">${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-holiday-toggle', checked: showChinaHolidays } })}<span class="calendar-source-icon holiday">${iconMarkup('flag')}</span><strong>${calendarText('holidays', { years: formatYears(CHINA_HOLIDAY_YEARS) })}</strong></label></div><section class="calendar-up-next"><h3>${calendarText('upNext')}</h3><div class="recent-events calendar-agenda-tree">${recentMarkup}</div></section>`,
+		body: `<div id="calendar-picker"></div><div class="calendar-source-list"><p>${calendarText('sources')}</p>${sourceMarkup}<label>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-toggle', checked: showLunar } })}<span class="calendar-source-icon">${iconMarkup('moon-star')}</span><strong>${calendarText('lunar')}</strong></label><label title="${calendarText('verified', { years: formatYears(CHINA_HOLIDAY_YEARS) })}">${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-holiday-toggle', checked: showChinaHolidays } })}<span class="calendar-source-icon holiday">${iconMarkup('flag')}</span><strong>${calendarText('holidays', { years: formatYears(CHINA_HOLIDAY_YEARS) })}</strong></label></div><section class="calendar-up-next"><h3>${calendarText(showPast ? 'recent' : 'upNext')}</h3><div class="recent-events calendar-agenda-tree">${recentMarkup}</div></section>`,
 		treeClass: 'calendar-sidebar-content',
 		treeAttributes: { 'data-bottom-sheet-scroll': true },
 	});
