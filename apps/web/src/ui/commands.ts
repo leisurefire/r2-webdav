@@ -270,6 +270,22 @@ const commands: AppCommand[] = [
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const commandById = new Map(commands.map((command) => [command.id, command]));
+// Resolve a keystroke before checking the page or any command-specific DOM state.
+const byShortcut = new Map<string, AppCommand[]>();
+const chordStarts = new Map<string, AppCommand[]>();
+function indexCommand(index: Map<string, AppCommand[]>, stroke: string, command: AppCommand) {
+	const existing = index.get(stroke);
+	if (existing) existing.push(command);
+	else index.set(stroke, [command]);
+}
+for (const command of commands) {
+	for (const shortcut of command.shortcuts ?? []) {
+		const value = shortcut.toUpperCase();
+		indexCommand(byShortcut, value, command);
+		const space = value.indexOf(' ');
+		if (space > 0) indexCommand(chordStarts, value.slice(0, space), command);
+	}
+}
 let chord: { stroke: string; expires: number } | null = null;
 let installed = false;
 
@@ -294,13 +310,9 @@ function eventStroke(event: KeyboardEvent): string {
 	return [...modifiers, key].join('+');
 }
 
-function relevantCommands(includeUnavailable = false): AppCommand[] {
+function relevantCommands(): AppCommand[] {
 	const page = document.querySelector<HTMLElement>('.app-shell')?.dataset.page;
-	return commands.filter(
-		(command) =>
-			(command.scope === 'global' || (page && command.scope === page)) &&
-			(includeUnavailable || !command.when || command.when()),
-	);
+	return commands.filter((command) => command.scope === 'global' || command.scope === page);
 }
 
 function fuzzyMatch(value: string, query: string): boolean {
@@ -420,7 +432,7 @@ export function openShortcutHelp(): void {
 	dialog.setAttribute('aria-label', title);
 	dialog.innerHTML = `<div class="command-shell"><header><strong>${title}</strong><kbd>Esc</kbd></header>${shortcutReferenceMarkup(title)}</div>`;
 	showModalDialog(dialog, { dismissOnBackdrop: true });
-	const source = relevantCommands(true).sort(
+	const source = relevantCommands().sort(
 		(left, right) => Number(left.scope === 'global') - Number(right.scope === 'global'),
 	);
 	bindShortcutReference(dialog, source);
@@ -480,9 +492,12 @@ export function installCommandHintSync(): () => void {
 		if (!pending.size || hintFrame) return;
 		hintFrame = requestAnimationFrame(() => {
 			hintFrame = 0;
-			for (const node of pending)
-				if (node.isConnected && ![...pending].some((other) => other !== node && other.contains(node)))
-					syncCommandHints(node);
+			for (const node of pending) {
+				if (!node.isConnected) continue;
+				let ancestor = node.parentElement;
+				while (ancestor && !pending.has(ancestor)) ancestor = ancestor.parentElement;
+				if (!ancestor) syncCommandHints(node);
+			}
 			pending.clear();
 		});
 	});
@@ -503,27 +518,27 @@ export function installCommandSystem(): void {
 	addEventListener('pagehide', stopHints, { once: true });
 	document.addEventListener('keydown', (event) => {
 		if (event.defaultPrevented || event.isComposing) return;
-		const stroke = eventStroke(event);
-		const modalOpen = Boolean(document.querySelector('dialog[open]'));
+		const stroke = eventStroke(event).toUpperCase();
+		const previous = chord && chord.expires > performance.now() ? chord : null;
+		chord = null;
+		const candidates = byShortcut.get(previous ? `${previous.stroke} ${stroke}` : stroke);
+		const starts = previous ? undefined : chordStarts.get(stroke);
+		if (!candidates && !starts) return;
 		const editable = isEditable(event.target);
-		const now = performance.now();
-		if (chord && chord.expires <= now) chord = null;
-		const prefix = chord && chord.expires > now ? `${chord.stroke} ${stroke}` : stroke;
-		const candidates = relevantCommands().filter((command) =>
-			(command.shortcuts ?? []).some((shortcut) => shortcut.toUpperCase() === prefix.toUpperCase()),
-		);
-		const possibleChord = relevantCommands().some((command) =>
-			(command.shortcuts ?? []).some((shortcut) => shortcut.toUpperCase().startsWith(`${stroke.toUpperCase()} `)),
-		);
-		if (!chord && possibleChord && !editable && !modalOpen) {
+		if (editable && !candidates?.some((command) => command.allowInInput)) return;
+		const modalOpen = Boolean(document.querySelector('dialog[open]'));
+		const page = document.querySelector<HTMLElement>('.app-shell')?.dataset.page;
+		const available = (command: AppCommand) =>
+			(command.scope === 'global' || command.scope === page) &&
+			(!editable || command.allowInInput) &&
+			(!modalOpen || command.id.startsWith('global.')) &&
+			(!command.when || command.when());
+		if (!editable && !modalOpen && starts?.some(available)) {
 			event.preventDefault();
-			chord = { stroke, expires: now + 1200 };
+			chord = { stroke, expires: performance.now() + 1200 };
 			return;
 		}
-		chord = null;
-		const command = candidates.find(
-			(candidate) => (!editable || candidate.allowInInput) && (!modalOpen || candidate.id.startsWith('global.')),
-		);
+		const command = candidates?.find(available);
 		if (!command) return;
 		event.preventDefault();
 		void command.run();

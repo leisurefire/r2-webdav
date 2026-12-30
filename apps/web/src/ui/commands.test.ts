@@ -28,6 +28,47 @@ it('leaves Ctrl+K and Cmd+K to the host and retains module shortcuts', async () 
 	window.dispatchEvent(new Event('pagehide'));
 });
 
+it('skips document queries for typing, including shortcut letters and IME composition', async () => {
+	document.body.innerHTML =
+		'<main class="app-shell" data-page="files"><input type="search"><div class="cm-editor"><span></span></div></main>';
+	const { installCommandSystem } = await import('./commands');
+	installCommandSystem();
+	const input = document.querySelector('input')!;
+	const editor = document.querySelector('span')!;
+	const query = vi.spyOn(document, 'querySelector');
+	for (const target of [input, editor]) {
+		for (const key of 'truespacegsearch?/') {
+			const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+			target.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(false);
+		}
+		target.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, isComposing: true, bubbles: true }));
+	}
+	expect(query).not.toHaveBeenCalled();
+});
+
+it('routes overlapping shortcuts by page and respects modal visibility and chord expiry', async () => {
+	document.body.innerHTML = '<main class="app-shell" data-page="files"></main><dialog></dialog>';
+	const { installCommandSystem } = await import('./commands');
+	installCommandSystem();
+	const dispatch = (key: string) => !document.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+	const modal = document.querySelector('dialog')!;
+	const shell = document.querySelector<HTMLElement>('.app-shell')!;
+	const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
+	expect(dispatch('g')).toBe(true);
+	expect(dispatch('r')).toBe(false);
+	expect(dispatch('g')).toBe(true);
+	clock.mockReturnValue(1300);
+	expect(dispatch('r')).toBe(true);
+	shell.dataset.page = 'notes';
+	expect(dispatch('r')).toBe(false);
+	shell.dataset.page = 'links';
+	expect(dispatch('r')).toBe(true);
+	modal.open = true;
+	expect(dispatch('r')).toBe(false);
+	expect(dispatch('g')).toBe(false);
+});
+
 it('updates newly inserted command controls without rescanning on editor text changes', async () => {
 	document.body.innerHTML =
 		'<main><div class="cm-content"></div><button data-command-id="global.settings"></button></main>';
