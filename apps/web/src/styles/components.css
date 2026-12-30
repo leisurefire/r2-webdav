@@ -1147,6 +1147,10 @@ dialog::backdrop {
 	overflow-wrap: anywhere;
 }
 
+:where(.toast[popover]) {
+	inset: auto;
+	margin: 0;
+}
 .toast {
 	pointer-events: none;
 	overflow-wrap: anywhere;

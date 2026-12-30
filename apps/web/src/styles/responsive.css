@@ -431,7 +431,7 @@
 
 	.settings-sidebar {
 		padding-left: max(8px, var(--safe-area-left));
-		padding-right: max(48px, calc(var(--safe-area-right) + 44px));
+		padding-right: max(56px, calc(var(--safe-area-right) + 56px));
 	}
 
 	.settings-modal-close.row-action {
@@ -577,7 +577,7 @@
 		text-align: center;
 	}
 
-	body:has(.collection-footer:not(:empty)) .toast {
+	body:has(.collection-footer:not(:empty)):not(:has(dialog[open])):not(.has-virtual-keyboard) .toast {
 		bottom: calc(var(--mobile-tabbar-height) + var(--safe-area-bottom) + var(--control-height) + 24px);
 	}
 

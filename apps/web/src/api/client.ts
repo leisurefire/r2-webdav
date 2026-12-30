@@ -1,3 +1,4 @@
+import { validModelId } from './modelId';
 import { extractSseFrames, parseAiSseFrame } from './sse';
 export { extractSseFrames, sseFrameData } from './sse';
 import type {
@@ -291,10 +292,7 @@ export function availableAiModels(): string[] {
 		const models = Array.isArray(stored)
 			? stored
 					.slice(0, MAX_STORED_AI_MODELS)
-					.filter(
-						(item): item is string =>
-							typeof item === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(item.trim()),
-					)
+					.filter((item): item is string => typeof item === 'string' && validModelId(item.trim()))
 			: [];
 		return groupAiModelsByProvider(models);
 	} catch {
@@ -306,7 +304,7 @@ export function availableAiModels(): string[] {
 export function saveAvailableAiModels(models: string[]): void {
 	const serialized = JSON.stringify(
 		groupAiModelsByProvider(models)
-			.filter((model) => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(model))
+			.filter((model) => validModelId(model))
 			.slice(0, MAX_STORED_AI_MODELS),
 	);
 	if (serialized.length <= MAX_AI_MODELS_STORAGE_CHARACTERS) trySetLocalStorage(AI_MODELS_KEY, serialized);
@@ -315,12 +313,12 @@ export function saveAvailableAiModels(models: string[]): void {
 
 export function aiModelForAction(action: AiAction): string {
 	const stored = tryGetLocalStorage(`${AI_MODEL_ACTION_PREFIX}${action}`)?.trim() ?? '';
-	return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(stored) ? stored : AI_MODEL_FALLBACK[0];
+	return validModelId(stored) ? stored : AI_MODEL_FALLBACK[0];
 }
 
 export function saveAiModelForAction(action: AiAction, model: string): void {
 	const value = model.trim();
-	if (/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/.test(value)) {
+	if (validModelId(value)) {
 		trySetLocalStorage(`${AI_MODEL_ACTION_PREFIX}${action}`, value);
 	}
 }

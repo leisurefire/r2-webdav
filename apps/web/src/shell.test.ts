@@ -25,6 +25,21 @@ it('cancels a detached toast timer and advances its queue only once', async () =
 	expect(document.querySelector('.toast')).toBeNull();
 });
 
+it('puts feedback in the active modal and releases it when the dialog goes away', async () => {
+	vi.useFakeTimers();
+	const { toast } = await import('./shell');
+	document.body.innerHTML = '<dialog open></dialog><dialog open></dialog>';
+	const modal = document.querySelectorAll('dialog')[1];
+	toast('Copied');
+	expect(modal.querySelector('[role="status"]')?.textContent).toBe('Copied');
+	modal.remove();
+	await Promise.resolve();
+	toast('Again');
+	expect(document.querySelector('dialog > .toast')?.textContent).toBe('Again');
+	vi.runAllTimers();
+	expect(document.querySelector('.toast')).toBeNull();
+});
+
 it('removes account-menu document listeners when the shell is replaced', async () => {
 	vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
 	document.body.innerHTML = '<div id="app"></div>';

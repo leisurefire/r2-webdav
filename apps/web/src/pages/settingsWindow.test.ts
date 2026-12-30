@@ -133,6 +133,51 @@ it('persists custom model typing before a native close can skip change and blur'
 	await vi.waitFor(() => expect(mocks.close).toHaveBeenCalledTimes(1));
 });
 
+it('shows invalid custom model syntax and stores the corrected model', async () => {
+	await renderSettingsWindow('ai');
+	const select = document.querySelector<HTMLSelectElement>('[data-ai-model-select="chat"]')!;
+	select.value = '__custom__';
+	select.dispatchEvent(new Event('change'));
+	const input = document.querySelector<HTMLInputElement>('[data-ai-model-custom="chat"]')!;
+	const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
+	for (const bad of ['', 'two words', 'a'.repeat(201)]) {
+		input.value = bad;
+		input.dispatchEvent(new Event('input'));
+		expect(hint.hidden).toBe(false);
+		expect(input.getAttribute('aria-invalid')).toBe('true');
+		expect(mocks.saveModel).not.toHaveBeenCalled();
+	}
+	input.value = 'provider/name:latest';
+	input.dispatchEvent(new Event('input'));
+	expect(hint.hidden).toBe(true);
+	expect(input.getAttribute('aria-invalid')).toBe('false');
+	expect(mocks.saveModel).toHaveBeenCalledWith('chat', input.value);
+});
+
+it('lets the user retry the device list without reopening settings', async () => {
+	mocks.devices.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce([]);
+	await renderSettingsWindow('devices');
+	await vi.waitFor(() => expect(document.querySelector('[data-retry-devices]')).toBeTruthy());
+	document.querySelector<HTMLButtonElement>('[data-retry-devices]')!.click();
+	await vi.waitFor(() =>
+		expect(document.querySelector('[data-settings-devices]')?.textContent).toContain('No signed-in devices'),
+	);
+	expect(mocks.devices).toHaveBeenCalledTimes(2);
+	expect(document.querySelector('[data-retry-devices]')).toBeNull();
+});
+
+it('uses a selection fallback if the clipboard is blocked', async () => {
+	await renderSettingsWindow('connection');
+	const writeText = vi.fn().mockRejectedValue(new Error('Clipboard blocked'));
+	vi.stubGlobal('navigator', { clipboard: { writeText } });
+	const input = document.querySelector<HTMLInputElement>('#settings-caldav-url')!;
+	document.querySelector<HTMLButtonElement>('#settings-caldav-url + [data-copy]')!.click();
+	await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('selected')));
+	expect(writeText).toHaveBeenCalledWith('https://dav.example.com/caldav/');
+	expect(document.activeElement).toBe(input);
+	expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+});
+
 it('reuses the window when changing language and releases the previous dropdowns and listeners', async () => {
 	await renderSettingsWindow('language');
 	const chromeChanged = vi.fn();

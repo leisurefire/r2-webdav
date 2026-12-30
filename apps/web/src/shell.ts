@@ -47,7 +47,17 @@ function showNextToast(): void {
 	node.textContent = message;
 	node.setAttribute('role', 'status');
 	node.setAttribute('aria-live', 'polite');
-	document.body.append(node);
+	// A modal makes the rest of the page inert and paints above ordinary fixed elements.
+	const dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
+	(dialog ?? document.body).append(node);
+	if (dialog && typeof node.showPopover === 'function') {
+		node.popover = 'manual';
+		try {
+			node.showPopover();
+		} catch {
+			node.removeAttribute('popover');
+		}
+	}
 	let finished = false;
 	let unregisterDisconnect = () => {};
 	const finish = () => {

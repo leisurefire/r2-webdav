@@ -1,3 +1,5 @@
+import { validModelId } from '../api/modelId';
+import { isTestSession } from '../api/localTestAccount';
 import { settingsText } from '../i18n/settings';
 import { formatYears, formatDateTime } from '../i18n/format';
 import type { DeviceSession } from '@r2-webdav/shared-types';
@@ -27,6 +29,7 @@ import {
 } from '../platform/desktopSettings';
 import { enhanceSelect, type CustomSelectHandle } from '../ui/dropdown';
 import {
+	brandMarkup,
 	buttonMarkup,
 	controlButtonMarkup,
 	emptyStateMarkup,
@@ -86,12 +89,27 @@ function aiModelField(action: (typeof aiActions)[number], models: string[]): str
 			value: known ? '' : current,
 			attributes: {
 				'data-ai-model-custom': action.id,
+				'aria-label': settingsText('modelLabel', { task: actionLabel }),
+				'aria-describedby': `model-hint-${action.id}`,
 				placeholder: settingsText('modelId'),
 				autocomplete: 'off',
 				spellcheck: 'false',
 				hidden: known,
 			},
-		})}`,
+		})}<small class="settings-model-hint" role="status" id="model-hint-${action.id}" hidden>${html(settingsText('modelSyntax'))}</small>`,
+	});
+}
+
+function endpointMarkup(protocol: 'webdav' | 'caldav', origin: string): string {
+	const web = protocol === 'webdav';
+	const label = t(web ? 'webdavUrl' : 'caldavUrl');
+	const id = `settings-${protocol}-url`;
+	const value = web ? `${origin}/` : `${origin}/caldav/`;
+	return formFieldMarkup({
+		label,
+		controlId: id,
+		description: settingsText(web ? 'webdavHint' : 'caldavHint'),
+		control: `<div class="input-row">${inputMarkup({ className: 'input', value, attributes: { id, readonly: true, spellcheck: 'false' } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${label}`, className: 'button icon-button', attributes: { 'data-copy': value, 'data-url-label': label } })}</div>`,
 	});
 }
 
@@ -116,6 +134,7 @@ export async function renderSettingsWindow(initialTab: SettingsTab = 'connection
 async function mountSettings(initialTab: SettingsTab, standalone: boolean): Promise<void> {
 	disposeSettings();
 	const davOrigin = API_BASE || location.origin;
+	const local = isTestSession();
 	let models = availableAiModels();
 	const calendarWeekStart = tryGetLocalStorage('r2_calendar_week_start') === 'sunday' ? 'sunday' : 'monday';
 	const calendarLunar = tryGetLocalStorage('r2_calendar_lunar') !== '0';
@@ -159,11 +178,11 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 	dialog.innerHTML = `<div class="settings-modal-shell">
 		${standalone ? '' : iconButtonMarkup({ icon: 'x', label: settingsText('close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
-			<aside class="settings-sidebar"><div class="settings-sidebar-head"><strong>TrueSpace</strong><span>${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
+			<aside class="settings-sidebar"><div class="settings-sidebar-head">${brandMarkup({ compact: true })}<span class="settings-caption">${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
 			<div class="settings-panels">
 		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${settingsText('connectionHint')}</p></header>
-					${formFieldMarkup({ label: t('webdavUrl'), controlId: 'settings-webdav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/`, attributes: { id: 'settings-webdav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('webdavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/` } })}</div>` })}
-					${formFieldMarkup({ label: t('caldavUrl'), controlId: 'settings-caldav-url', control: `<div class="input-row">${inputMarkup({ className: 'input', value: `${davOrigin}/caldav/`, attributes: { id: 'settings-caldav-url', readonly: true } })}${iconButtonMarkup({ icon: 'copy', label: `${t('copy')} ${t('caldavUrl')}`, className: 'button icon-button', attributes: { 'data-copy': `${davOrigin}/caldav/` } })}</div>` })}
+					${endpointMarkup('webdav', davOrigin)}
+					${endpointMarkup('caldav', davOrigin)}
 				</section>
 				<section role="tabpanel" id="settings-panel-language" aria-labelledby="settings-tab-language" data-settings-panel="language" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-language">${t('settingsLanguage')}</h2><p>${t('settingsLanguageHint')}</p></header>${formFieldMarkup({ label: t('settingsLanguage'), controlId: 'language-select', control: selectMarkup({ options: languageOptions, className: 'input', attributes: { id: 'language-select' } }) })}</section>
 				<section role="tabpanel" id="settings-panel-calendar" aria-labelledby="settings-tab-calendar" data-settings-panel="calendar" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-calendar">${settingsText('calendar')}</h2><p>${settingsText('calendarHint')}</p></header>
@@ -171,10 +190,10 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 					<div class="settings-calendar-group"><h3>${settingsText('displayed')}</h3><label class="settings-toggle-row"><span>${iconMarkup('moon-star')}<span><strong>${settingsText('lunar')}</strong><small>${settingsText('lunarHint')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-lunar-setting', checked: calendarLunar } })}</label></div>
 					<div class="settings-calendar-group"><h3>${settingsText('holidays')}</h3><label class="settings-toggle-row"><span>${iconMarkup('flag')}<span><strong>${settingsText('holidayYears', { years: formatYears(CHINA_HOLIDAY_YEARS) })}</strong><small>${settingsText('holidayHint')}</small></span></span>${inputMarkup({ type: 'checkbox', attributes: { id: 'calendar-china-holidays-setting', checked: calendarChinaHolidays } })}</label></div>
 				</section>
-				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${settingsText('modelsHint')}</p></header>
-					<p class="muted" data-ai-privacy-notice>${settingsText('aiDisclosure')}</p>
+				<section role="tabpanel" id="settings-panel-ai" aria-labelledby="settings-tab-ai" data-settings-panel="ai" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-ai">${t('settingsAi')}</h2><p>${t('settingsAiHint')}</p></header>
 					<div class="settings-ai-grid"></div>
-					<div class="settings-inline-action">${buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${t('settingsAiHint')}</span></div>
+					<div class="settings-inline-action">${local ? '' : buttonMarkup({ label: t('aiPullModels'), icon: 'refresh-cw', attributes: { id: 'ai-pull-models' } })}<span class="muted">${settingsText(local ? 'testModels' : 'modelsHint')}</span></div>
+					<div class="settings-ai-notice">${iconMarkup('info')}<p data-ai-privacy-notice>${html(settingsText('aiDisclosure'))}</p></div>
 				</section>
 				<section role="tabpanel" id="settings-panel-devices" aria-labelledby="settings-tab-devices" data-settings-panel="devices" hidden><header class="settings-modal-head"><h2 id="settings-modal-title-devices">${settingsText('devices')}</h2><p>${t('devicesDesc')}</p></header><div class="settings-device-list" data-settings-devices>${loadingMarkup(true)}</div></section>
 				<section role="tabpanel" id="settings-panel-about" aria-labelledby="settings-tab-about" data-settings-panel="about" hidden>${aboutMarkup()}</section>
@@ -211,6 +230,12 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 		if (devicesLoading || (devicesLoaded && !force)) return;
 		const host = dialog.querySelector<HTMLElement>('[data-settings-devices]');
 		if (!host) return;
+		if (local) {
+			devicesLoaded = true;
+			host.innerHTML = emptyStateMarkup(settingsText('testDevices'), { icon: 'laptop', compact: true });
+			refreshIcons();
+			return;
+		}
 		devicesLoading = true;
 		host.innerHTML = loadingMarkup(true);
 		try {
@@ -224,7 +249,15 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 				button.addEventListener('click', async () => {
 					if (button.disabled) return;
 					const device = devices.find((item) => item.id === button.dataset.revoke);
-					if (!(await confirmAction(`${t('revoke')}?`, device?.name ?? '', t('revoke')))) return;
+					if (
+						!device ||
+						!(await confirmAction(
+							settingsText('signOutDevice', { name: device.name }),
+							settingsText('signOutHint'),
+							t('revoke'),
+						))
+					)
+						return;
 					if (disposed) return;
 					button.disabled = true;
 					try {
@@ -245,13 +278,20 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			});
 		} catch (error) {
 			if (disposed || !dialog.isConnected) return;
-			host.innerHTML = errorBannerMarkup(errorMessage(error));
+			host.innerHTML =
+				errorBannerMarkup(errorMessage(error)) +
+				buttonMarkup({ label: settingsText('retry'), icon: 'refresh-cw', attributes: { 'data-retry-devices': true } });
+			host.querySelector('[data-retry-devices]')?.addEventListener('click', () => void loadDevices(true));
+			refreshIcons();
 		} finally {
 			devicesLoading = false;
 		}
 	};
+	const panels = dialog.querySelector<HTMLElement>('.settings-panels')!;
+	const scrollPositions = new Map<SettingsTab, number>();
 	const activate = (tab: SettingsTab) => {
 		if (disposed) return;
+		scrollPositions.set(activeTab, panels.scrollTop);
 		activeTab = tab;
 		dialog.setAttribute('aria-labelledby', `settings-modal-title-${tab}`);
 		dialog.querySelectorAll<HTMLElement>('[data-settings-tab]').forEach((button) => {
@@ -266,6 +306,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			.forEach((panel) => (panel.hidden = panel.dataset.settingsPanel !== tab));
 		if (tab === 'devices') void loadDevices();
 		if (tab === 'ai') initializeAiControls();
+		panels.scrollTop = scrollPositions.get(tab) ?? 0;
 	};
 	dialog
 		.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')
@@ -275,28 +316,39 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 		const buttons = [...dialog.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')];
 		const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
 		const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+		const nextRow = buttons.findIndex((button) => button.offsetTop > buttons[0].offsetTop);
+		const stride = (event.key === 'ArrowDown' || event.key === 'ArrowUp') && nextRow > 0 ? nextRow : 1;
 		const index =
 			event.key === 'Home'
 				? 0
 				: event.key === 'End'
 					? buttons.length - 1
-					: (current + (forward ? 1 : -1) + buttons.length) % buttons.length;
+					: (current + (forward ? stride : -stride) + buttons.length) % buttons.length;
 		event.preventDefault();
 		buttons[index].focus();
 		activate(buttons[index].dataset.settingsTab as SettingsTab);
 	});
 	dialog.querySelector('[data-settings-close]')?.addEventListener('click', close);
-	dialog.querySelectorAll<HTMLElement>('[data-copy]').forEach((button) =>
+	dialog.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) =>
 		button.addEventListener('click', async () => {
+			const label = button.dataset.urlLabel!;
+			const input = button.parentElement!.querySelector<HTMLInputElement>('input')!;
+			let copied = false;
 			try {
-				await navigator.clipboard.writeText(button.dataset.copy!);
-				toast(t('copied'));
-			} catch (error) {
-				const input = button.parentElement?.querySelector<HTMLInputElement>('input');
-				input?.select();
-				if (input && typeof document.execCommand === 'function' && document.execCommand('copy')) toast(t('copied'));
-				else toast(errorMessage(error));
+				await navigator.clipboard.writeText(input.value);
+				copied = true;
+			} catch {
+				if (disposed || activeTab !== 'connection') return;
+				input.focus();
+				input.select();
+				try {
+					copied = document.execCommand?.('copy') ?? false;
+				} catch {
+					/* The selected URL remains ready for manual copy. */
+				}
 			}
+			if (disposed || activeTab !== 'connection') return;
+			toast(copied ? settingsText('copiedUrl', { label }) : settingsText('copySelection'));
 		}),
 	);
 	dialog.querySelector<HTMLSelectElement>('#language-select')?.addEventListener('change', (event) => {
@@ -329,6 +381,11 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 		trySetLocalStorage('r2_calendar_china_holidays', (event.currentTarget as HTMLInputElement).checked ? '1' : '0');
 		document.dispatchEvent(new CustomEvent('truespace:calendar-settings-changed'));
 	});
+	const showModelHint = (custom: HTMLInputElement, invalid: boolean) => {
+		custom.setAttribute('aria-invalid', String(invalid));
+		const hint = dialog.querySelector<HTMLElement>(`#model-hint-${custom.dataset.aiModelCustom}`)!;
+		hint.hidden = !invalid;
+	};
 	const modelDropdowns = new Map<HTMLSelectElement, CustomSelectHandle>();
 	const refreshModelSelects = () => {
 		dialog.querySelectorAll<HTMLSelectElement>('[data-ai-model-select]').forEach((select) => {
@@ -343,6 +400,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			if (custom) {
 				custom.hidden = !isCustom;
 				if (isCustom && document.activeElement !== custom) custom.value = current;
+				showModelHint(custom, isCustom && !validModelId(custom.value.trim()));
 			}
 			modelDropdowns.get(select)?.refresh();
 		});
@@ -358,7 +416,10 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 				const action = select.dataset.aiModelSelect as AiAction;
 				const custom = dialog.querySelector<HTMLInputElement>(`[data-ai-model-custom="${action}"]`);
 				const isCustom = select.value === '__custom__';
-				if (custom) custom.hidden = !isCustom;
+				if (custom) {
+					custom.hidden = !isCustom;
+					showModelHint(custom, false);
+				}
 				if (isCustom) custom?.focus();
 				else saveAiModelForAction(action, select.value);
 			});
@@ -379,7 +440,13 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 			dropdowns.push(dropdown);
 		});
 		dialog.querySelectorAll<HTMLInputElement>('[data-ai-model-custom]').forEach((input) => {
-			const save = () => saveAiModelForAction(input.dataset.aiModelCustom as AiAction, input.value);
+			const save = () => {
+				if (input.hidden) return;
+				const model = input.value.trim();
+				const valid = validModelId(model);
+				showModelHint(input, !valid);
+				if (valid) saveAiModelForAction(input.dataset.aiModelCustom as AiAction, model);
+			};
 			// A native close need not blur the WebView's focused control first.
 			input.addEventListener('input', save);
 			input.addEventListener('change', save);

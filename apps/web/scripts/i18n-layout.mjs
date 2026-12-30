@@ -118,7 +118,18 @@ async function run(base, language, pseudo) {
 	await checkLayout(
 		page,
 		tag + '-settings',
-		'.settings-dialog, [data-settings-tab="about"], .settings-dialog h2, .settings-dialog p',
+		'.settings-dialog, [data-settings-tab], .settings-dialog h2, .settings-dialog p',
+	);
+	assert(
+		await page.locator('[data-settings-tab]').evaluateAll(
+			(buttons) =>
+				buttons.length === 6 &&
+				buttons.every((button) => {
+					const rect = button.getBoundingClientRect();
+					return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+				}),
+		),
+		tag + ' all six settings tabs should be visible',
 	);
 	await page.click('[data-settings-close]');
 	const filename = 'a'.repeat(180) + '.txt';
