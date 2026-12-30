@@ -1,5 +1,6 @@
 import { BOOKMARK_FILE, parseBackup } from '../bookmarks/backup';
 import { searchNotePage } from '../notes/search';
+import { ApiError } from './error';
 import { testAccountText } from '../i18n/testAccount';
 import type {
 	BookmarkHub,
@@ -72,7 +73,7 @@ function cleanPath(path: string, allowRoot = true): string {
 		) ||
 		textEncoder.encode(normalized ? `files/${normalized}` : 'files').byteLength > MAX_LOCAL_FILE_KEY_BYTES
 	)
-		throw new Error('Invalid local workspace path');
+		throw new ApiError('Invalid local workspace path', 400, 'BAD_REQUEST');
 	return normalized;
 }
 const parentPath = (path: string) => path.split('/').slice(0, -1).join('/');
@@ -229,11 +230,12 @@ function load(): LocalData {
 
 function save(data: LocalData): void {
 	const normalized = normalizeLocalTestData(data);
-	if (!normalized) throw new Error('Local test workspace data is invalid or exceeds its item limits');
+	if (!normalized)
+		throw new ApiError('Local test workspace data is invalid or exceeds its item limits', 400, 'BAD_REQUEST');
 	const serialized = JSON.stringify(normalized);
-	if (serialized.length > MAX_LOCAL_TEST_DATA_CHARACTERS)
-		throw new Error('Local test workspace storage limit exceeded');
-	if (!trySetLocalStorage(TEST_DATA_KEY, serialized)) throw new Error('Unable to persist the local test workspace');
+	if (serialized.length > MAX_LOCAL_TEST_DATA_CHARACTERS) throw new Error(testAccountText('storageLimit'));
+	if (!trySetLocalStorage(TEST_DATA_KEY, serialized))
+		throw new ApiError('Unable to persist the local test workspace', 507, 'INSUFFICIENT_STORAGE');
 	cachedWorkspace = { serialized, data: structuredClone(normalized) };
 }
 
@@ -269,7 +271,7 @@ function fileEntry(file: LocalFile): FileEntry {
 function requireParentDirectory(data: LocalData, path: string): void {
 	const parent = parentPath(path);
 	if (parent && data.files.find((file) => file.path === parent)?.type !== 'directory')
-		throw new Error('Parent directory not found');
+		throw new ApiError('Parent directory not found', 404, 'NOT_FOUND');
 }
 
 export function isTestSession(): boolean {
@@ -310,26 +312,26 @@ export const localTestApi = {
 	},
 	fileInfo(path: string) {
 		const file = load().files.find((item) => item.path === cleanPath(path, false) && item.type === 'file');
-		if (!file) throw new Error('File not found');
+		if (!file) throw new ApiError('File not found', 404, 'NOT_FOUND');
 		return { downloadUrl: '', contentType: file.contentType, size: new Blob([file.content]).size, etag: etag(file) };
 	},
 	previewFile(path: string): Blob {
 		const file = load().files.find((item) => item.path === cleanPath(path, false) && item.type === 'file');
-		if (!file) throw new Error('File not found');
+		if (!file) throw new ApiError('File not found', 404, 'NOT_FOUND');
 		return new Blob([file.content], { type: file.contentType });
 	},
 	saveTextFile(path: string, content: string, contentType: string, expectedEtag?: string): string {
 		const data = load();
 		const normalized = cleanPath(path, false);
-		if (textEncoder.encode(content).byteLength > MAX_LOCAL_FILE_BYTES) throw new Error('Local test file is too large');
-		if (!contentType || contentType.length > 1_024) throw new Error('Invalid local test file content type');
+		if (textEncoder.encode(content).byteLength > MAX_LOCAL_FILE_BYTES) throw new Error(testAccountText('fileLimit'));
+		if (!contentType || contentType.length > 1_024)
+			throw new ApiError('Invalid local test file content type', 400, 'BAD_REQUEST');
 		const existing = data.files.find((item) => item.path === normalized);
-		if (existing?.type === 'directory') throw new Error('A directory already exists at this path');
+		if (existing?.type === 'directory') throw new Error(testAccountText('nameConflict'));
 		if ((existing && (!expectedEtag || etag(existing) !== expectedEtag)) || (!existing && expectedEtag))
-			throw new Error('File changed in another session');
+			throw new ApiError('File changed in another session', 412, 'CONFLICT');
 		requireParentDirectory(data, normalized);
-		if (!existing && data.files.length >= MAX_LOCAL_TEST_FILES)
-			throw new Error('Local test workspace file limit reached');
+		if (!existing && data.files.length >= MAX_LOCAL_TEST_FILES) throw new Error(testAccountText('storageLimit'));
 		const file = { path: normalized, type: 'file' as const, content, contentType, modifiedAt: now() };
 		if (existing) Object.assign(existing, file);
 		else data.files.push(file);
@@ -337,7 +339,7 @@ export const localTestApi = {
 		return etag(file);
 	},
 	async upload(path: string, file: File, expectedEtag?: string): Promise<void> {
-		if (file.size > MAX_LOCAL_FILE_BYTES) return Promise.reject(new Error('Local test file is too large'));
+		if (file.size > MAX_LOCAL_FILE_BYTES) throw new Error(testAccountText('fileLimit'));
 		if (
 			!file.type.startsWith('text/') &&
 			file.type !== 'application/json' &&
@@ -345,17 +347,17 @@ export const localTestApi = {
 			!file.name.toLocaleLowerCase().endsWith('.md') &&
 			path !== BOOKMARK_FILE
 		)
-			throw new Error('Binary uploads are not supported by the local test account');
+			throw new Error(testAccountText('binaryUpload'));
 		let content: string;
 		try {
 			content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
 		} catch {
-			throw new Error('Binary uploads are not supported by the local test account');
+			throw new Error(testAccountText('binaryUpload'));
 		}
 		const normalized = cleanPath(path, false);
 		const existing = load().files.find((item) => item.path === normalized);
 		if ((existing && (!expectedEtag || etag(existing) !== expectedEtag)) || (!existing && expectedEtag))
-			throw new Error('File changed in another session');
+			throw new ApiError('File changed in another session', 412, 'CONFLICT');
 		this.saveTextFile(normalized, content, file.type || 'application/octet-stream', expectedEtag);
 	},
 	download(path: string): void {
@@ -383,10 +385,10 @@ export const localTestApi = {
 		const data = load();
 		const normalized = cleanPath(path, false);
 		const existing = data.files.find((item) => item.path === normalized);
-		if (existing?.type === 'file') throw new Error('A file already exists at this path');
+		if (existing?.type === 'file') throw new Error(testAccountText('nameConflict'));
 		requireParentDirectory(data, normalized);
 		if (!existing) {
-			if (data.files.length >= MAX_LOCAL_TEST_FILES) throw new Error('Local test workspace file limit reached');
+			if (data.files.length >= MAX_LOCAL_TEST_FILES) throw new Error(testAccountText('storageLimit'));
 			data.files.push({ path: normalized, type: 'directory', content: '', contentType: '', modifiedAt: now() });
 		}
 		save(data);
@@ -395,34 +397,36 @@ export const localTestApi = {
 		const data = load();
 		const source = cleanPath(from, false);
 		const destination = cleanPath(to, false);
-		if (source === destination) throw new Error('Source and destination must differ');
-		if (destination.startsWith(`${source}/`)) throw new Error('A path cannot be moved inside itself');
+		if (source === destination) throw new Error(testAccountText('chooseDestination'));
+		if (destination.startsWith(`${source}/`)) throw new Error(testAccountText('chooseDestination'));
 		const moving = data.files.filter((file) => file.path === source || file.path.startsWith(`${source}/`));
-		if (!moving.length) throw new Error('File not found');
+		if (!moving.length) throw new ApiError('File not found', 404, 'NOT_FOUND');
 		const sourceEntry = moving.find((file) => file.path === source)!;
-		if (expectedEtag && etag(sourceEntry) !== expectedEtag) throw new Error('File changed in another session');
+		if (expectedEtag && etag(sourceEntry) !== expectedEtag)
+			throw new ApiError('File changed in another session', 412, 'CONFLICT');
 		const movingPaths = new Set(moving.map((file) => file.path));
 		const destinations = new Set(moving.map((file) => `${destination}${file.path.slice(source.length)}`));
 		const conflicts = data.files.filter((file) => !movingPaths.has(file.path) && destinations.has(file.path));
-		if (conflicts.length && !overwrite) throw new Error('Destination already exists');
+		if (conflicts.length && !overwrite) throw new Error(testAccountText('nameConflict'));
 		if (overwrite && conflicts.length) {
 			if (sourceEntry.type === 'directory' || conflicts.some((file) => file.type === 'directory'))
-				throw new Error('Destination already exists');
+				throw new Error(testAccountText('nameConflict'));
 			data.files = data.files.filter((file) => file.path !== destination);
 		}
 		for (const file of data.files) {
 			if (file.path === source || file.path.startsWith(`${source}/`))
 				file.path = cleanPath(`${destination}${file.path.slice(source.length)}`, false);
 		}
-		if (!normalizeLocalTestData(data)) throw new Error('Move would create an invalid file tree');
+		if (!normalizeLocalTestData(data)) throw new ApiError('Move would create an invalid file tree', 400, 'BAD_REQUEST');
 		save(data);
 	},
 	deleteFile(path: string, expectedEtag?: string): void {
 		const data = load();
 		const normalized = cleanPath(path, false);
 		const existing = data.files.find((file) => file.path === normalized);
-		if (!existing) throw new Error('File not found');
-		if (existing && expectedEtag && etag(existing) !== expectedEtag) throw new Error('File changed in another session');
+		if (!existing) throw new ApiError('File not found', 404, 'NOT_FOUND');
+		if (existing && expectedEtag && etag(existing) !== expectedEtag)
+			throw new ApiError('File changed in another session', 412, 'CONFLICT');
 		data.files = data.files.filter((file) => file.path !== normalized && !file.path.startsWith(`${normalized}/`));
 		save(data);
 	},
@@ -445,7 +449,7 @@ export const localTestApi = {
 	},
 	putEvent(calendarId: string, changes: Partial<CalendarEvent> & { resourceName?: string }): CalendarEvent {
 		const data = load();
-		if (!validCalendarId(calendarId)) throw new Error('Invalid calendar identifier');
+		if (!validCalendarId(calendarId)) throw new ApiError('Invalid calendar identifier', 400, 'BAD_REQUEST');
 		const existing = data.events.find(
 			(event) =>
 				event.calendarId === calendarId &&
@@ -454,11 +458,11 @@ export const localTestApi = {
 					: event.uid === changes.uid),
 		);
 		if (existing && changes.resourceName && changes.uid !== undefined && existing.uid !== changes.uid)
-			throw new Error('Calendar resource UID does not match');
-		if (!existing && changes.etag) throw new Error('Calendar event changed in another session');
+			throw new ApiError('Calendar resource UID does not match', 409, 'CONFLICT');
+		if (!existing && changes.etag) throw new ApiError('Calendar event changed in another session', 412, 'CONFLICT');
 		const uid = changes.uid ?? existing?.uid ?? id();
 		if (existing && (!changes.etag || changes.etag !== existing.etag))
-			throw new Error('Calendar event changed in another session');
+			throw new ApiError('Calendar event changed in another session', 412, 'CONFLICT');
 		const candidate: CalendarEvent = {
 			uid,
 			title: changes.title?.trim() || '(Untitled)',
@@ -469,12 +473,13 @@ export const localTestApi = {
 			calendarId,
 		};
 		const event = normalizeLocalEvent(candidate);
-		if (!event || Date.parse(event.end) <= Date.parse(event.start)) throw new Error('Invalid local calendar event');
+		if (!event || Date.parse(event.end) <= Date.parse(event.start))
+			throw new ApiError('Invalid local calendar event', 400, 'BAD_REQUEST');
 		(event as CalendarEvent & { resourceName?: string }).resourceName = changes.resourceName ?? `local-${id()}.ics`;
 		event.etag = `"local-event-${stableHash(JSON.stringify({ ...event, etag: undefined }))}"`;
 		if (existing) Object.assign(existing, event);
 		else {
-			if (data.events.length >= MAX_LOCAL_TEST_EVENTS) throw new Error('Local calendar event limit reached');
+			if (data.events.length >= MAX_LOCAL_TEST_EVENTS) throw new Error(testAccountText('storageLimit'));
 			data.events.push(event);
 		}
 		save(data);
@@ -489,10 +494,11 @@ export const localTestApi = {
 					? (event as CalendarEvent & { resourceName?: string }).resourceName === resourceName
 					: event.uid === uid),
 		);
-		if (!existing) throw new Error('Calendar event not found');
-		if (resourceName && existing.uid !== uid) throw new Error('Calendar resource UID does not match');
+		if (!existing) throw new ApiError('Calendar event not found', 404, 'NOT_FOUND');
+		if (resourceName && existing.uid !== uid)
+			throw new ApiError('Calendar resource UID does not match', 409, 'CONFLICT');
 		if (existing && (!expectedEtag || existing.etag !== expectedEtag))
-			throw new Error('Calendar event changed in another session');
+			throw new ApiError('Calendar event changed in another session', 412, 'CONFLICT');
 		data.events = data.events.filter((event) => event !== existing);
 		save(data);
 	},
@@ -506,7 +512,8 @@ export const localTestApi = {
 	): NotePage {
 		const safePage = Number.isSafeInteger(page) ? Math.max(1, page) : 1;
 		const safeLimit = Number.isSafeInteger(limit) ? Math.min(50, Math.max(1, limit)) : 50;
-		if (folderId !== undefined && folderId !== null && !isUuid(folderId)) throw new Error('Invalid note folder');
+		if (folderId !== undefined && folderId !== null && !isUuid(folderId))
+			throw new ApiError('Invalid note folder', 400, 'BAD_REQUEST');
 		const matching = load()
 			.notes.filter(
 				(note) =>
@@ -542,7 +549,7 @@ export const localTestApi = {
 	},
 	getNote(noteId: string): Note {
 		const note = load().notes.find((item) => item.id === noteId);
-		if (!note) throw new Error('Note not found');
+		if (!note) throw new ApiError('Note not found', 404, 'NOT_FOUND');
 		return note;
 	},
 	noteFolders(): NoteFolder[] {
@@ -559,19 +566,20 @@ export const localTestApi = {
 	},
 	createNoteFolder(name: string, parentId: string | null): NoteFolder {
 		const data = load();
-		if (data.folders.length >= MAX_LOCAL_TEST_FOLDERS) throw new Error('Local note folder limit reached');
+		if (data.folders.length >= MAX_LOCAL_TEST_FOLDERS) throw new Error(testAccountText('storageLimit'));
 		const normalizedName = name.replace(/\s+/g, ' ').trim();
-		if (!validNoteLabel(name, 100) || !normalizedName) throw new Error('Invalid note folder name');
-		if (parentId !== null && !isUuid(parentId)) throw new Error('Invalid parent folder');
+		if (!validNoteLabel(name, 100) || !normalizedName)
+			throw new ApiError('Invalid note folder name', 400, 'BAD_REQUEST');
+		if (parentId !== null && !isUuid(parentId)) throw new ApiError('Invalid parent folder', 400, 'BAD_REQUEST');
 		if (parentId !== null && !data.folders.some((folder) => folder.id === parentId))
-			throw new Error('Parent folder not found');
+			throw new ApiError('Parent folder not found', 404, 'NOT_FOUND');
 		if (
 			data.folders.some(
 				(folder) =>
 					folder.parentId === parentId && folder.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
 			)
 		)
-			throw new Error('A folder with this name already exists here');
+			throw new Error(testAccountText('nameConflict'));
 		const timestamp = now();
 		const folder = {
 			id: id(),
@@ -591,19 +599,21 @@ export const localTestApi = {
 		expectedUpdatedAt: string,
 	): NoteFolder {
 		const data = load();
-		if (!isUuid(folderId)) throw new Error('Invalid note folder');
+		if (!isUuid(folderId)) throw new ApiError('Invalid note folder', 400, 'BAD_REQUEST');
 		if (changes.parentId !== undefined && changes.parentId !== null && !isUuid(changes.parentId))
-			throw new Error('Invalid parent folder');
+			throw new ApiError('Invalid parent folder', 400, 'BAD_REQUEST');
 		const folder = data.folders.find((item) => item.id === folderId);
-		if (!folder) throw new Error('Folder not found');
-		if (folder.updatedAt !== expectedUpdatedAt) throw new Error('Note folder changed in another session');
+		if (!folder) throw new ApiError('Folder not found', 404, 'NOT_FOUND');
+		if (folder.updatedAt !== expectedUpdatedAt)
+			throw new ApiError('Note folder changed in another session', 409, 'CONFLICT');
 		const name = changes.name === undefined ? folder.name : changes.name.replace(/\s+/g, ' ').trim();
 		const parentId = changes.parentId === undefined ? folder.parentId : changes.parentId;
-		if (!validNoteLabel(changes.name ?? folder.name, 100) || !name) throw new Error('Invalid note folder name');
+		if (!validNoteLabel(changes.name ?? folder.name, 100) || !name)
+			throw new ApiError('Invalid note folder name', 400, 'BAD_REQUEST');
 		if (parentId !== null && !data.folders.some((candidate) => candidate.id === parentId))
-			throw new Error('Parent folder not found');
+			throw new ApiError('Parent folder not found', 404, 'NOT_FOUND');
 		for (let currentId = parentId; currentId; ) {
-			if (currentId === folderId) throw new Error('A folder cannot contain itself or a descendant');
+			if (currentId === folderId) throw new Error(testAccountText('chooseDestination'));
 			currentId = data.folders.find((candidate) => candidate.id === currentId)?.parentId ?? null;
 		}
 		if (
@@ -614,7 +624,7 @@ export const localTestApi = {
 					candidate.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
 			)
 		)
-			throw new Error('A folder with this name already exists here');
+			throw new Error(testAccountText('nameConflict'));
 		Object.assign(
 			folder,
 			{ name, parentId },
@@ -628,8 +638,9 @@ export const localTestApi = {
 	deleteNoteFolder(folderId: string, expectedUpdatedAt: string): { deleted: boolean } {
 		const data = load();
 		const existing = data.folders.find((folder) => folder.id === folderId);
-		if (!existing) throw new Error('Folder not found');
-		if (existing.updatedAt !== expectedUpdatedAt) throw new Error('Note folder changed in another session');
+		if (!existing) throw new ApiError('Folder not found', 404, 'NOT_FOUND');
+		if (existing.updatedAt !== expectedUpdatedAt)
+			throw new ApiError('Note folder changed in another session', 409, 'CONFLICT');
 		const childNames = new Set<string>();
 		for (const child of data.folders.filter((folder) => folder.parentId === folderId)) {
 			const key = child.name.toLocaleLowerCase();
@@ -642,7 +653,7 @@ export const localTestApi = {
 						sibling.name.toLocaleLowerCase() === key,
 				)
 			)
-				throw new Error('Move or rename conflicting subfolders before deleting this folder');
+				throw new Error(testAccountText('folderConflict'));
 			childNames.add(key);
 		}
 		data.folders = data.folders.filter((folder) => folder.id !== folderId);
@@ -661,7 +672,7 @@ export const localTestApi = {
 	},
 	createNote(title: string, content: string, folderId?: string | null, requestedId?: string): Note {
 		const data = load();
-		if (data.notes.length >= MAX_LOCAL_TEST_NOTES) throw new Error('Local note limit reached');
+		if (data.notes.length >= MAX_LOCAL_TEST_NOTES) throw new Error(testAccountText('storageLimit'));
 		if (
 			!validNoteLabel(title, 200) ||
 			content.length > MAX_NOTE_BODY_CHARACTERS ||
@@ -672,10 +683,13 @@ export const localTestApi = {
 				...(requestedId ? { id: requestedId } : {}),
 			})
 		)
-			throw new Error('Local note is too large');
-		if (folderId !== undefined && folderId !== null && !isUuid(folderId)) throw new Error('Invalid note folder');
-		if (requestedId !== undefined && !isUuid(requestedId)) throw new Error('Invalid note identifier');
-		if (requestedId && data.notes.some((note) => note.id === requestedId)) throw new Error('Note already exists');
+			throw new ApiError('Local note is too large', 413, 'PAYLOAD_TOO_LARGE');
+		if (folderId !== undefined && folderId !== null && !isUuid(folderId))
+			throw new ApiError('Invalid note folder', 400, 'BAD_REQUEST');
+		if (requestedId !== undefined && !isUuid(requestedId))
+			throw new ApiError('Invalid note identifier', 400, 'BAD_REQUEST');
+		if (requestedId && data.notes.some((note) => note.id === requestedId))
+			throw new ApiError('Note already exists', 409, 'CONFLICT');
 		const timestamp = now();
 		const candidate: Note = {
 			id: requestedId ?? id(),
@@ -689,7 +703,7 @@ export const localTestApi = {
 			accessedAt: timestamp,
 		};
 		const note = normalizeNote(candidate);
-		if (!note) throw new Error('Invalid local note');
+		if (!note) throw new ApiError('Invalid local note', 400, 'BAD_REQUEST');
 		data.notes.unshift(note);
 		save(data);
 		return note;
@@ -700,17 +714,17 @@ export const localTestApi = {
 		expectedUpdatedAt?: string,
 	): Note {
 		const data = load();
-		if (!isUuid(noteId)) throw new Error('Invalid note identifier');
+		if (!isUuid(noteId)) throw new ApiError('Invalid note identifier', 400, 'BAD_REQUEST');
 		const note = data.notes.find((item) => item.id === noteId);
-		if (!note) throw new Error('Note not found');
+		if (!note) throw new ApiError('Note not found', 404, 'NOT_FOUND');
 		if (expectedUpdatedAt !== undefined && note.updatedAt !== expectedUpdatedAt)
-			throw new Error('Note changed in another session');
+			throw new ApiError('Note changed in another session', 409, 'CONFLICT');
 		if (!noteMutationRequestFits({ ...changes, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) }))
-			throw new Error('Local note is too large');
+			throw new ApiError('Local note is too large', 413, 'PAYLOAD_TOO_LARGE');
 		const timestamp = timestampAfter(note.updatedAt);
 		const accessedAt = changes.title !== undefined || changes.content !== undefined ? timestamp : note.accessedAt;
 		const normalized = normalizeNote({ ...note, ...changes, updatedAt: timestamp, accessedAt });
-		if (!normalized) throw new Error('Invalid local note update');
+		if (!normalized) throw new ApiError('Invalid local note update', 400, 'BAD_REQUEST');
 		Object.assign(note, normalized);
 		save(data);
 		return note;
@@ -718,8 +732,9 @@ export const localTestApi = {
 	deleteNote(noteId: string, expectedUpdatedAt: string): { deleted: boolean } {
 		const data = load();
 		const existing = data.notes.find((note) => note.id === noteId);
-		if (!existing) throw new Error('Note not found');
-		if (existing && existing.updatedAt !== expectedUpdatedAt) throw new Error('Note changed in another session');
+		if (!existing) throw new ApiError('Note not found', 404, 'NOT_FOUND');
+		if (existing && existing.updatedAt !== expectedUpdatedAt)
+			throw new ApiError('Note changed in another session', 409, 'CONFLICT');
 		data.notes = data.notes.filter((note) => note.id !== noteId);
 		save(data);
 		return { deleted: true };

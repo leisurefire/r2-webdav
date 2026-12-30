@@ -13,6 +13,10 @@ const errorText = defineMessages({
 		zh: '请登录个人账户，使用云端同步和 AI 功能。',
 		en: 'Sign in to your own account for sync and AI features.',
 	},
+	persist: {
+		zh: '本机保存失败，请检查可用空间和浏览器的存储权限。',
+		en: 'Saving failed. Check free space and browser storage permissions.',
+	},
 	storage: {
 		zh: '请允许浏览器保存本地数据，再打开测试账户。',
 		en: 'Allow browser storage and try opening the test account again.',
@@ -56,6 +60,7 @@ export function errorMessage(error: unknown, context?: 'login' | 'testLogin' | '
 	if (error instanceof ApiError) {
 		if (error.code === 'NETWORK_ERROR' || error.status === 0) return errorText('network');
 		if (error.status === 401 && context === 'login') return errorText('credentials');
+		if (error.status === 507 && isTestSession()) return errorText('persist');
 		if (error.status === 403 && isTestSession()) return errorText('local');
 		const key = byStatus[error.status];
 		return errorText(key ?? (context === 'ai' ? 'ai' : 'failed'));

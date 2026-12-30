@@ -32,6 +32,7 @@ import {
 	tryRemoveLocalStorage,
 	trySetLocalStorage,
 } from '../utils/storage';
+import { ApiError } from './error';
 import { isNoteSearchPage, validNoteSearchQuery } from '../notes/search';
 import { noteMutationRequestFits, type NoteMutationRequest } from '../notes/validation';
 import {
@@ -202,15 +203,7 @@ async function handleUnauthorizedResponse(response: Response, requestGeneration:
 	if (response.status === 401) await endLocalSession(requestGeneration);
 }
 
-export class ApiError extends Error {
-	constructor(
-		message: string,
-		public readonly status: number,
-		public readonly code = 'INTERNAL_ERROR',
-	) {
-		super(message);
-	}
-}
+export { ApiError } from './error';
 
 function assertCurrentSession(generation: number): void {
 	if (generation !== accountSessionGeneration)
@@ -641,12 +634,7 @@ export const api = {
 		return request(`/fs?path=${encodeURIComponent(path)}`);
 	},
 	fileInfo(path: string): Promise<{ downloadUrl: string; contentType: string; size: number; etag: string }> {
-		if (isTestSession())
-			return localResult(() => localTestApi.fileInfo(path)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'File not found')
-					throw new ApiError(error.message, 404, 'NOT_FOUND');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.fileInfo(path));
 		return request(`/fs/content?path=${encodeURIComponent(path)}`);
 	},
 	async previewFile(path: string, etag?: string, maxBytes = 100 * 1024, signal?: AbortSignal): Promise<Blob> {
@@ -742,15 +730,7 @@ export const api = {
 		}
 	},
 	async saveTextFile(path: string, content: string, contentType: string, etag?: string): Promise<string> {
-		if (isTestSession()) {
-			try {
-				return localTestApi.saveTextFile(path, content, contentType, etag);
-			} catch (error) {
-				if (error instanceof Error && error.message === 'File changed in another session')
-					throw new ApiError(error.message, 412, 'CONFLICT');
-				throw error;
-			}
-		}
+		if (isTestSession()) return localTestApi.saveTextFile(path, content, contentType, etag);
 		const generation = accountSessionGeneration;
 		const request = sessionRequestController(undefined, 30_000);
 		const headers = new Headers({ 'Content-Type': contentType || 'text/plain; charset=utf-8' });
@@ -953,14 +933,7 @@ export const api = {
 		});
 	},
 	deleteFile(path: string, expectedEtag?: string): Promise<unknown> {
-		if (isTestSession())
-			return localResult(() => localTestApi.deleteFile(path, expectedEtag)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'File not found')
-					throw new ApiError(error.message, 404, 'NOT_FOUND');
-				if (error instanceof Error && error.message === 'File changed in another session')
-					throw new ApiError(error.message, 412, 'CONFLICT');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.deleteFile(path, expectedEtag));
 		return request(`/fs?path=${encodeURIComponent(path)}`, {
 			method: 'DELETE',
 			headers: expectedEtag ? { 'If-Match': expectedEtag } : undefined,
@@ -978,14 +951,7 @@ export const api = {
 		);
 	},
 	putEvent(calendarId: string, event: Partial<CalendarEvent> & { resourceName?: string }): Promise<CalendarEvent> {
-		if (isTestSession())
-			return localResult(() => localTestApi.putEvent(calendarId, event)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'Calendar event changed in another session')
-					throw new ApiError(error.message, 412, 'CONFLICT');
-				if (error instanceof Error && error.message === 'Calendar resource UID does not match')
-					throw new ApiError(error.message, 409, 'CONFLICT');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.putEvent(calendarId, event));
 		return request(`/calendars/${encodeURIComponent(calendarId)}/events`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -993,18 +959,7 @@ export const api = {
 		});
 	},
 	deleteEvent(calendarId: string, uid: string, etag?: string, resourceName?: string): Promise<unknown> {
-		if (isTestSession())
-			return localResult(() => localTestApi.deleteEvent(calendarId, uid, etag, resourceName)).catch(
-				(error: unknown) => {
-					if (error instanceof Error && error.message === 'Calendar event changed in another session')
-						throw new ApiError(error.message, 412, 'CONFLICT');
-					if (error instanceof Error && error.message === 'Calendar event not found')
-						throw new ApiError(error.message, 404, 'NOT_FOUND');
-					if (error instanceof Error && error.message === 'Calendar resource UID does not match')
-						throw new ApiError(error.message, 409, 'CONFLICT');
-					throw error;
-				},
-			);
+		if (isTestSession()) return localResult(() => localTestApi.deleteEvent(calendarId, uid, etag, resourceName));
 		const resource = resourceName ? `?resourceName=${encodeURIComponent(resourceName)}` : '';
 		return request(`/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(uid)}${resource}`, {
 			method: 'DELETE',
@@ -1079,14 +1034,7 @@ export const api = {
 		changes: { name?: string; parentId?: string | null },
 		expectedUpdatedAt: string,
 	): Promise<NoteFolder> {
-		if (isTestSession())
-			return localResult(() => localTestApi.updateNoteFolder(id, changes, expectedUpdatedAt)).catch(
-				(error: unknown) => {
-					if (error instanceof Error && error.message === 'Note folder changed in another session')
-						throw new ApiError(error.message, 409, 'CONFLICT');
-					throw error;
-				},
-			);
+		if (isTestSession()) return localResult(() => localTestApi.updateNoteFolder(id, changes, expectedUpdatedAt));
 		return notesRequest(`/folders/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
@@ -1094,12 +1042,7 @@ export const api = {
 		});
 	},
 	deleteNoteFolder(id: string, expectedUpdatedAt: string): Promise<{ deleted: boolean }> {
-		if (isTestSession())
-			return localResult(() => localTestApi.deleteNoteFolder(id, expectedUpdatedAt)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'Note folder changed in another session')
-					throw new ApiError(error.message, 409, 'CONFLICT');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.deleteNoteFolder(id, expectedUpdatedAt));
 		return notesRequest(`/folders/${encodeURIComponent(id)}`, {
 			method: 'DELETE',
 			headers: { 'If-Match': JSON.stringify(expectedUpdatedAt) },
@@ -1138,12 +1081,7 @@ export const api = {
 		const body: NoteMutationRequest = { ...changes, ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}) };
 		if (!noteMutationRequestFits(body))
 			return Promise.reject(new ApiError('The note is too large to save', 413, 'PAYLOAD_TOO_LARGE'));
-		if (isTestSession())
-			return localResult(() => localTestApi.updateNote(id, changes, expectedUpdatedAt)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'Note changed in another session')
-					throw new ApiError(error.message, 409, 'CONFLICT');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.updateNote(id, changes, expectedUpdatedAt));
 		return notesRequest(`/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
@@ -1151,14 +1089,7 @@ export const api = {
 		});
 	},
 	deleteNote(id: string, expectedUpdatedAt: string): Promise<{ deleted: boolean }> {
-		if (isTestSession())
-			return localResult(() => localTestApi.deleteNote(id, expectedUpdatedAt)).catch((error: unknown) => {
-				if (error instanceof Error && error.message === 'Note changed in another session')
-					throw new ApiError(error.message, 409, 'CONFLICT');
-				if (error instanceof Error && error.message === 'Note not found')
-					throw new ApiError(error.message, 404, 'NOT_FOUND');
-				throw error;
-			});
+		if (isTestSession()) return localResult(() => localTestApi.deleteNote(id, expectedUpdatedAt));
 		return notesRequest(`/${encodeURIComponent(id)}`, {
 			method: 'DELETE',
 			headers: { 'If-Match': JSON.stringify(expectedUpdatedAt) },

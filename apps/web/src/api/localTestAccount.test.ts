@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLocale } from '../i18n';
+import { errorMessage } from '../i18n/errors';
 import { api, hasSession } from './client';
 import {
 	BACKEND_SESSION_TOKEN_KEY,
@@ -194,7 +196,7 @@ describe('local test account', () => {
 			'Invalid local workspace path',
 		);
 		await expect(api.saveTextFile('large.txt', 'x'.repeat(2 * 1024 * 1024 + 1), 'text/plain')).rejects.toThrow(
-			'Local test file is too large',
+			'up to 2 MiB',
 		);
 		expect((await api.listFiles('')).entries.map((entry) => entry.name)).not.toContain('large.txt');
 		await expect(api.listFiles('/aliased')).rejects.toThrow('Invalid local workspace path');
@@ -210,15 +212,36 @@ describe('local test account', () => {
 				new File([new Uint8Array([0xff, 0x00, 0xfe])], 'binary.bin', { type: 'application/octet-stream' }),
 				() => {},
 			),
-		).rejects.toThrow('Binary uploads are not supported');
+		).rejects.toThrow('UTF-8 text');
 		await expect(
 			api.upload(
 				'spoofed.txt',
 				new File([new Uint8Array([0xc3, 0x28])], 'spoofed.txt', { type: 'text/plain' }),
 				() => {},
 			),
-		).rejects.toThrow('Binary uploads are not supported');
+		).rejects.toThrow('UTF-8 text');
 		expect((await api.listFiles('')).entries.map((entry) => entry.name)).not.toContain('binary.bin');
+	});
+
+	it('keeps file conflicts typed and shows local recovery instructions in the selected language', async () => {
+		setLocale('zh');
+		try {
+			await api.login('test', 'test');
+			const original = await api.fileInfo('Welcome.txt');
+			await api.saveTextFile('Welcome.txt', 'Changed', 'text/plain', original.etag);
+			const failed = await api.move('Welcome.txt', 'other.txt', original.etag).catch((error: unknown) => error);
+			expect(failed).toMatchObject({ status: 412, code: 'CONFLICT' });
+			expect(errorMessage(failed)).toContain('内容已更改');
+			expect(await api.previewFile('Welcome.txt').then((blob) => blob.text())).toBe('Changed');
+			await expect(
+				api.upload('photo.png', new File([''], 'photo.png', { type: 'image/png' }), () => {}),
+			).rejects.toThrow('请在测试账户上传 UTF-8');
+			setLocale('en');
+			expect(errorMessage(failed)).toContain('This item changed');
+			expect(fetch).not.toHaveBeenCalled();
+		} finally {
+			setLocale('en');
+		}
 	});
 
 	it('rejects orphan and cyclic folder relationships in persisted state', () => {
@@ -268,8 +291,8 @@ describe('local test account', () => {
 		await expect(api.mkdir('Welcome.txt/child')).rejects.toThrow('Parent directory not found');
 		await api.mkdir('folder');
 		await api.mkdir('folder/child');
-		await expect(api.move('folder', 'folder/child/nested')).rejects.toThrow('inside itself');
-		await expect(api.move('folder', 'folder')).rejects.toThrow('must differ');
+		await expect(api.move('folder', 'folder/child/nested')).rejects.toThrow('outside the current folder');
+		await expect(api.move('folder', 'folder')).rejects.toThrow('outside the current folder');
 	});
 
 	it('preserves a valid lunar event and rejects a zero-duration event', async () => {
