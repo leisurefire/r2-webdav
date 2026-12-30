@@ -11,6 +11,7 @@ import type {
 	Note,
 	NoteFolder,
 	NotePage,
+	NoteSearchPage,
 } from '@r2-webdav/shared-types';
 import { isRecord, isSessionToken, readJsonBody } from '@r2-webdav/shared-types';
 import {
@@ -31,6 +32,7 @@ import {
 	tryRemoveLocalStorage,
 	trySetLocalStorage,
 } from '../utils/storage';
+import { isNoteSearchPage, validNoteSearchQuery } from '../notes/search';
 import { noteMutationRequestFits, type NoteMutationRequest } from '../notes/validation';
 import {
 	isDesktop,
@@ -1035,6 +1037,21 @@ export const api = {
 		const pageSize = Math.min(50, Math.max(1, options.limit ?? 50));
 		const content = options.content === false ? '&content=0' : '';
 		return notesRequest(`?page=${page}&limit=${pageSize}&archived=${archived ? '1' : '0'}${folder}${content}`);
+	},
+	async searchNotes(query: string, page = 1, signal?: AbortSignal): Promise<NoteSearchPage> {
+		const value = query.trim();
+		if (!validNoteSearchQuery(value) || !Number.isSafeInteger(page) || page < 1)
+			throw new ApiError('Invalid note search', 400, 'BAD_REQUEST');
+		if (signal?.aborted) throw new ApiError('Search cancelled', 0, 'NETWORK_ERROR');
+		if (isTestSession()) return localTestApi.searchNotes(value, page);
+		const result = await notesRequest<unknown>('/search', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ query: value, page }),
+			signal,
+		});
+		if (!isNoteSearchPage(result, page)) throw new ApiError('Invalid search results', 502);
+		return result;
 	},
 	notesByTitle(title: string, page = 1): Promise<NotePage> {
 		const value = title.trim();

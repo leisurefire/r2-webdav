@@ -1,17 +1,7 @@
 import { notesText } from '../i18n/notes';
-import { formatNumber } from '../i18n/format';
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
-import {
-	closeActionMenus,
-	confirmAction,
-	errorMessage,
-	html,
-	loadingMarkup,
-	pageFromPath,
-	refreshIcons,
-	toast,
-} from '../shell';
+import { closeActionMenus, confirmAction, errorMessage, html, loadingMarkup, pageFromPath, toast } from '../shell';
 import { t } from '../i18n';
 import {
 	actionMenuMarkup,
@@ -20,7 +10,6 @@ import {
 	expandTreeBranch,
 	iconButtonMarkup,
 	iconMarkup,
-	inputMarkup,
 	menuItemMarkup,
 	openFolderDialog,
 	openTextDialog,
@@ -29,6 +18,7 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { createModalDialog, showModalDialog } from '../ui/dialogs';
+import { paintIcons } from '../ui/icons';
 import { spinnerMarkup } from '../ui/markup';
 import { onDisconnect } from '../ui/lifecycle';
 import { bindPagination, LIST_PAGE_SIZE, listPage, paginationMarkup } from '../ui/pagination';
@@ -98,168 +88,34 @@ import {
 import { sortNotes } from './sorting';
 import type { NoteChanges } from './outbox';
 import { cacheNotes, invalidateNoteCaches } from './cache';
-
-let noteSearchQuery = '';
-const noteFolderActionsInFlight = new Set<string>();
-
-const NOTE_SEARCH_RESULT_LIMIT = 40;
+import {
+	bindNoteSearchSurface,
+	noteSearchSurfaceMarkup,
+	noteSearchQuery,
+	syncNoteSearchTriggers,
+} from './searchSurface';
+import { registerSessionDataReset } from '../sessionLifecycle';
 
 interface ActiveNoteSearch {
 	trigger: HTMLButtonElement;
 	close: (restoreFocus?: boolean) => void;
 }
 
+const noteFolderActionsInFlight = new Set<string>();
 let activeNoteSearch: ActiveNoteSearch | null = null;
 let pagedSelection: string | undefined;
 
-function searchableNotes(data: NotePage): Note[] {
-	const byId = new Map<string, Note>();
-	for (const note of notesData?.items ?? data.items) byId.set(note.id, note);
-	for (const note of archivedNotesData?.items ?? []) byId.set(note.id, note);
-	return [...byId.values()];
-}
-
-function matchingNotes(data: NotePage): Note[] {
-	const query = noteSearchQuery.trim().toLocaleLowerCase();
-	if (!query) return [];
-	return searchableNotes(data).filter((note) => `${note.title}\n${note.content}`.toLocaleLowerCase().includes(query));
-}
-
-function noteSearchResultsMarkup(data: NotePage): string {
-	const query = noteSearchQuery.trim();
-	if (!query) {
-		return `<div class="notes-search-empty">${iconMarkup('search')}<span>${notesText('searchScope')}</span></div>`;
-	}
-	const matches = matchingNotes(data);
-	if (!matches.length) {
-		return `<div class="notes-search-empty">${iconMarkup('file-question')}<span>${notesText('noMatches')}</span></div>`;
-	}
-	const visible = matches.slice(0, NOTE_SEARCH_RESULT_LIMIT);
-	const resultLabel =
-		matches.length > visible.length
-			? notesText('matchesLimited', { count: formatNumber(matches.length), visible: formatNumber(visible.length) })
-			: notesText(matches.length === 1 ? 'matchesOne' : 'matches', { count: formatNumber(matches.length) });
-	const rows = visible
-		.map((note) => {
-			const folderPath = noteFolderPath(noteFolders, note.folderId)
-				.map((folder) => folder.name)
-				.join(' / ');
-			const location = note.archived ? t('archived') : folderPath || notesText('root');
-			const excerpt = note.content.replace(/\s+/g, ' ').trim().slice(0, 96);
-			return controlButtonMarkup({
-				content: `<span class="notes-search-result-icon">${iconMarkup(note.archived ? 'archive' : note.pinned ? 'pin' : 'file-text')}</span><span class="notes-search-result-copy"><strong>${html(note.title || notesText('untitled'))}</strong><small>${html(location)}</small>${excerpt ? `<span>${html(excerpt)}</span>` : ''}</span>`,
-				className: 'notes-search-result',
-				attributes: { 'data-notes-search-result': note.id },
-			});
-		})
-		.join('');
-	return `<div class="notes-search-result-status">${html(resultLabel)}</div><div class="notes-search-result-list" role="list">${rows}</div>`;
-}
-
-function noteSearchSurfaceMarkup(data: NotePage): string {
-	const searchLabel = notesText('search');
-	const clearLabel = notesText('clear');
-	const closeLabel = notesText('close');
-	return `<section class="notes-search-surface" aria-label="${searchLabel}">
-		<header class="notes-search-surface-head"><strong>${searchLabel}</strong>${iconButtonMarkup({ icon: 'x', label: closeLabel, attributes: { 'data-notes-search-close': true } })}</header>
-		<div class="notes-search-input-row"><label class="notes-search-field"><span class="visually-hidden">${searchLabel}</span>${iconMarkup('search')}${inputMarkup({ type: 'search', className: 'input', value: noteSearchQuery, attributes: { 'data-notes-search': true, placeholder: notesText('searchPlaceholder'), autocomplete: 'off', spellcheck: 'false' } })}</label>${iconButtonMarkup({ icon: 'x-circle', label: clearLabel, className: 'row-action notes-search-clear', attributes: { 'data-notes-search-clear': true, hidden: !noteSearchQuery } })}</div>
-		<div class="notes-search-results" data-notes-search-results aria-live="polite">${noteSearchResultsMarkup(data)}</div>
-	</section>`;
-}
-
-function syncNoteSearchUi(data: NotePage): void {
-	document.querySelectorAll<HTMLInputElement>('[data-notes-search]').forEach((input) => {
-		if (input.value !== noteSearchQuery) input.value = noteSearchQuery;
-	});
-	document.querySelectorAll<HTMLButtonElement>('[data-notes-search-toggle]').forEach((trigger) => {
-		trigger.classList.toggle('selected', Boolean(noteSearchQuery.trim()));
-		trigger.setAttribute('data-search-active', String(Boolean(noteSearchQuery.trim())));
-	});
-	document.querySelectorAll<HTMLElement>('.notes-search-surface').forEach((surface) => {
-		const results = surface.querySelector<HTMLElement>('[data-notes-search-results]');
-		if (results) results.innerHTML = noteSearchResultsMarkup(data);
-		const clear = surface.querySelector<HTMLButtonElement>('[data-notes-search-clear]');
-		if (clear) clear.hidden = !noteSearchQuery;
-	});
-	refreshIcons();
-}
-
-function bindNoteSearchSurface(
-	surface: HTMLElement,
-	data: NotePage,
-	close: (restoreFocus?: boolean) => void,
-	selectNote: (noteId: string) => void,
-): void {
-	const input = surface.querySelector<HTMLInputElement>('[data-notes-search]');
-	let searchTimer = 0;
-	const flushSearch = () => {
-		window.clearTimeout(searchTimer);
-		searchTimer = 0;
-		if (surface.isConnected) syncNoteSearchUi(data);
-	};
-	input?.addEventListener('input', () => {
-		noteSearchQuery = input.value;
-		window.clearTimeout(searchTimer);
-		searchTimer = window.setTimeout(flushSearch, 150);
-	});
-	surface.querySelector('[data-notes-search-clear]')?.addEventListener('click', () => {
-		noteSearchQuery = '';
-		flushSearch();
-		input?.focus();
-	});
-	surface.querySelector('[data-notes-search-close]')?.addEventListener('click', () => close(true));
-	surface.addEventListener('click', (event) => {
-		const target =
-			event.target instanceof Element ? event.target.closest<HTMLElement>('[data-notes-search-result]') : null;
-		const noteId = target?.dataset.notesSearchResult;
-		if (!noteId) return;
-		close(false);
-		selectNote(noteId);
-	});
-	surface.addEventListener('keydown', (event) => {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			close(true);
-			return;
-		}
-		if (event.target === input && event.key === 'ArrowDown') {
-			if (searchTimer) flushSearch();
-			event.preventDefault();
-			surface.querySelector<HTMLButtonElement>('[data-notes-search-result]')?.focus();
-		} else if (event.target === input && event.key === 'Enter') {
-			if (searchTimer) flushSearch();
-			const first = surface.querySelector<HTMLButtonElement>('[data-notes-search-result]');
-			if (first) {
-				event.preventDefault();
-				first.click();
-			}
-		} else if (
-			event.target instanceof HTMLButtonElement &&
-			event.target.matches('[data-notes-search-result]') &&
-			(event.key === 'ArrowDown' || event.key === 'ArrowUp')
-		) {
-			event.preventDefault();
-			const results = [...surface.querySelectorAll<HTMLButtonElement>('[data-notes-search-result]')];
-			const index = results.indexOf(event.target);
-			if (event.key === 'ArrowUp' && index === 0) input?.focus();
-			else results[(index + (event.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length]?.focus();
-		}
-	});
-	const focusFrame = requestAnimationFrame(() => {
-		if (surface.isConnected) input?.focus({ preventScroll: true });
-	});
-	onDisconnect(surface, () => {
-		window.clearTimeout(searchTimer);
-		cancelAnimationFrame(focusFrame);
-	});
-}
+registerSessionDataReset(() => {
+	activeNoteSearch?.close(false);
+	pagedSelection = undefined;
+});
 
 function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
 	const host = document.createElement('div');
 	host.className = 'notes-search-dropdown';
 	host.setAttribute('role', 'dialog');
 	host.setAttribute('aria-label', notesText('search'));
-	host.innerHTML = noteSearchSurfaceMarkup(data);
+	host.innerHTML = noteSearchSurfaceMarkup();
 	document.body.append(host);
 	trigger.setAttribute('aria-expanded', 'true');
 	const surface = host.querySelector<HTMLElement>('.notes-search-surface')!;
@@ -278,14 +134,17 @@ function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selec
 			viewportLeft + edge,
 			Math.min(rect.right - width, viewportLeft + viewportWidth - width - edge),
 		);
-		const availableBelow = viewportTop + viewportHeight - rect.bottom - edge;
-		const availableAbove = rect.top - viewportTop - edge;
-		const maxHeight = Math.max(180, Math.min(440, Math.max(availableBelow, availableAbove)));
+		const gap = 6;
+		const below = viewportTop + viewportHeight - rect.bottom - edge - gap;
+		const above = rect.top - viewportTop - edge - gap;
+		const opensAbove = below < 300 && above > below;
+		const available = opensAbove ? above : below;
+		const height = Math.min(440, viewportHeight - edge * 2, Math.max(220, available));
+		const top = opensAbove ? rect.top - height - gap : rect.bottom + gap;
 		host.style.width = `${width}px`;
 		host.style.left = `${left}px`;
-		host.style.maxHeight = `${maxHeight}px`;
-		const renderedHeight = Math.min(host.scrollHeight, maxHeight);
-		host.style.top = `${availableBelow >= Math.min(renderedHeight, 240) ? rect.bottom + 6 : Math.max(viewportTop + edge, rect.top - renderedHeight - 6)}px`;
+		host.style.height = `${height}px`;
+		host.style.top = `${Math.max(viewportTop + edge, Math.min(top, viewportTop + viewportHeight - height - edge))}px`;
 	};
 	const onPointerDown = (event: PointerEvent) => {
 		const target = event.target;
@@ -303,6 +162,8 @@ function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selec
 		document.removeEventListener('focusin', onFocusIn, true);
 		window.removeEventListener('resize', place);
 		window.removeEventListener('scroll', place, true);
+		window.visualViewport?.removeEventListener('resize', place);
+		window.visualViewport?.removeEventListener('scroll', place);
 		host.remove();
 		trigger.setAttribute('aria-expanded', 'false');
 		if (activeNoteSearch?.trigger === trigger) activeNoteSearch = null;
@@ -314,15 +175,17 @@ function openDesktopNoteSearch(trigger: HTMLButtonElement, data: NotePage, selec
 	document.addEventListener('focusin', onFocusIn, true);
 	window.addEventListener('resize', place);
 	window.addEventListener('scroll', place, true);
+	window.visualViewport?.addEventListener('resize', place);
+	window.visualViewport?.addEventListener('scroll', place);
 	unregisterDisconnect = onDisconnect(trigger, () => close(false));
-	refreshIcons();
+	paintIcons(host);
 	place();
 }
 
 function openMobileNoteSearch(trigger: HTMLButtonElement, data: NotePage, selectNote: (noteId: string) => void): void {
 	const dialog = createModalDialog('medium', 'notes-search-dialog');
 	dialog.setAttribute('aria-label', notesText('search'));
-	dialog.innerHTML = noteSearchSurfaceMarkup(data);
+	dialog.innerHTML = noteSearchSurfaceMarkup();
 	trigger.setAttribute('aria-expanded', 'true');
 	let unregisterDisconnect = () => {};
 	let closed = false;
@@ -334,7 +197,6 @@ function openMobileNoteSearch(trigger: HTMLButtonElement, data: NotePage, select
 		if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
 	};
 	activeNoteSearch = { trigger, close };
-	bindNoteSearchSurface(dialog, data, close, selectNote);
 	showModalDialog(dialog, {
 		dismissOnBackdrop: true,
 		onClose: () => {
@@ -343,8 +205,9 @@ function openMobileNoteSearch(trigger: HTMLButtonElement, data: NotePage, select
 			if (activeNoteSearch?.trigger === trigger) activeNoteSearch = null;
 		},
 	});
+	bindNoteSearchSurface(dialog, data, close, selectNote);
 	unregisterDisconnect = onDisconnect(trigger, () => close(false));
-	refreshIcons();
+	paintIcons(dialog);
 }
 
 function bindNoteSearchControl(content: HTMLElement, data: NotePage, selectNote: (noteId: string) => void): void {
@@ -359,7 +222,7 @@ function bindNoteSearchControl(content: HTMLElement, data: NotePage, selectNote:
 			else openDesktopNoteSearch(trigger, data, selectNote);
 		});
 	});
-	syncNoteSearchUi(data);
+	syncNoteSearchTriggers();
 }
 
 export function noteSortMenuMarkup(): string {
@@ -943,6 +806,8 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			void fetchNoteForNavigation(noteId, () => location.pathname === requestedPath && pageFromPath() === 'notes')
 				.then((full) => {
 					if (!full) return;
+					for (const folder of noteFolderPath(noteFolders, full.folderId)) noteExpandedFolders.add(folder.id);
+					setSelectedNoteFolderId(full.folderId && knownNoteFolderIds().has(full.folderId) ? full.folderId : null);
 					if (full.archived) {
 						setArchiveExpanded(true);
 						paintNotes(notesData ?? emptyNotePage(), full.id, true);

@@ -35,6 +35,30 @@ describe('local test account', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it('searches all local note text with excerpts and paging, without sending drafts over the network', async () => {
+		await api.login('test', 'test');
+		const data = JSON.parse(localStorage.getItem(TEST_DATA_KEY)!);
+		data.notes = Array.from({ length: 41 }, (_, i) => ({
+			...data.notes[0],
+			id: crypto.randomUUID(),
+			title: 'Sample ' + i,
+			content: 'x'.repeat(500) + '计划 pLan %_' + 'x'.repeat(600),
+			pinned: i === 0,
+			archived: i === 40,
+		}));
+		localStorage.setItem(TEST_DATA_KEY, JSON.stringify(data));
+		const first = await api.searchNotes('计划 Plan %_');
+		const next = await api.searchNotes('计划 Plan %_', 2);
+		expect(first).toMatchObject({ total: 41, page: 1, hasMore: true });
+		expect(first.items[0]).toMatchObject({ title: 'Sample 0', pinned: true });
+		expect(first.items[0].excerpt).toContain('计划 pLan %_');
+		expect(first.items[0].excerpt.length).toBeLessThanOrEqual(240);
+		expect(first.items[0]).not.toHaveProperty('content');
+		expect(next.items).toHaveLength(1);
+		expect(next.items[0].archived).toBe(true);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it('reuses validated data, observes external changes, and rolls back failed persistence', async () => {
 		await api.login('test', 'test');
 		const parse = vi.spyOn(JSON, 'parse');

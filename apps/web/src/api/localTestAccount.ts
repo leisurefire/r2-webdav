@@ -1,4 +1,5 @@
 import { BOOKMARK_FILE, parseBackup } from '../bookmarks/backup';
+import { searchNotePage } from '../notes/search';
 import { testAccountText } from '../i18n/testAccount';
 import type {
 	BookmarkHub,
@@ -528,6 +529,16 @@ export const localTestApi = {
 			total: matching.length,
 			hasMore: offset + safeLimit < matching.length,
 		};
+	},
+	searchNotes(query: string, page = 1) {
+		const sorted = [...load().notes].sort(
+			(a, b) =>
+				Number(a.archived) - Number(b.archived) ||
+				Number(b.pinned) - Number(a.pinned) ||
+				b.updatedAt.localeCompare(a.updatedAt) ||
+				b.id.localeCompare(a.id),
+		);
+		return searchNotePage(sorted, query, page);
 	},
 	getNote(noteId: string): Note {
 		const note = load().notes.find((item) => item.id === noteId);

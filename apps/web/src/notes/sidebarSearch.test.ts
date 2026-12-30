@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
-import type { Note, NotePage } from '@r2-webdav/shared-types';
+import type { Note, NotePage, NoteSearchPage } from '@r2-webdav/shared-types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '../api/client';
+import { searchNotePage } from './search';
 import { setLocale } from '../i18n';
 import { bindNoteSidebar, notesFolderSidebarMarkup } from './sidebar';
 
@@ -60,6 +62,7 @@ describe('adaptive note search', () => {
 		setLocale('en');
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
+		vi.restoreAllMocks();
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
 		Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
 	});
@@ -112,6 +115,71 @@ describe('adaptive note search', () => {
 		vi.advanceTimersByTime(200);
 		expect(document.querySelector('[data-notes-search-result]')).toBeNull();
 		expect(document.activeElement).toBe(trigger);
+	});
+
+	it('keeps the IME candidate private until composition finishes and ignores a late response', async () => {
+		vi.useFakeTimers();
+		installViewport(false);
+		const search = vi.spyOn(api, 'searchNotes');
+		let resolve!: (page: NoteSearchPage) => void;
+		const delayed = new Promise<NoteSearchPage>((done) => {
+			resolve = done;
+		});
+		search.mockReturnValueOnce(delayed);
+		renderSidebar().click();
+		const input = document.querySelector<HTMLInputElement>('[data-notes-search]')!;
+		const scope = document.querySelector<HTMLButtonElement>('[data-notes-search-all]')!;
+		input.dispatchEvent(new Event('compositionstart'));
+		input.value = 'pin';
+		input.dispatchEvent(new Event('input'));
+		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+		vi.advanceTimersByTime(200);
+		expect(search).not.toHaveBeenCalled();
+		expect(scope.hidden).toBe(true);
+		input.value = '计划';
+		input.dispatchEvent(new Event('compositionend'));
+		scope.click();
+		expect(search).toHaveBeenCalledWith('计划', 1, expect.any(AbortSignal));
+		input.value = 'beta';
+		input.dispatchEvent(new Event('input'));
+		expect(search.mock.calls[0][2]?.aborted).toBe(true);
+		vi.advanceTimersByTime(150);
+		resolve(searchNotePage(notes, 'alpha'));
+		await delayed;
+		expect(document.querySelector('[data-notes-search-result]')?.textContent).toContain('Beta list');
+	});
+
+	it('retries the same query, pages through results and escapes the highlighted preview', async () => {
+		vi.useFakeTimers();
+		installViewport(false);
+		const items = Array.from({ length: 41 }, (_, i) => ({
+			...notes[0],
+			id: crypto.randomUUID(),
+			title: `<b>Plan ${i}</b>`,
+			content: '<i>plan</i>',
+		}));
+		const search = vi
+			.spyOn(api, 'searchNotes')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockImplementation(async (query, page) => searchNotePage(items, query, page));
+		renderSidebar().click();
+		const input = document.querySelector<HTMLInputElement>('[data-notes-search]')!;
+		input.value = 'plan';
+		input.dispatchEvent(new Event('input'));
+		document.querySelector<HTMLButtonElement>('[data-notes-search-all]')!.click();
+		await vi.advanceTimersByTimeAsync(0);
+		document.querySelector<HTMLButtonElement>('[data-notes-search-retry]')!.click();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(document.querySelectorAll('[data-notes-search-result]')).toHaveLength(40);
+		document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(search).toHaveBeenLastCalledWith('plan', 2, expect.any(AbortSignal));
+		expect(document.querySelectorAll('[data-notes-search-result]')).toHaveLength(1);
+		const copy = document.querySelector('.notes-search-result-copy')!;
+		expect(copy.textContent).toContain('<b>Plan 40</b>');
+		expect(copy.querySelector('b,i')).toBeNull();
+		expect(copy.querySelectorAll('mark')).toHaveLength(2);
+		expect(document.activeElement?.getAttribute('data-notes-search-result')).toBe(items[40].id);
 	});
 
 	it('opens a modal popup on mobile', () => {

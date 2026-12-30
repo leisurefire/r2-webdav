@@ -2458,8 +2458,12 @@ details.markdown-callout > .markdown-callout-title::marker {
 	background: var(--search-bg);
 }
 
+.notes-search-field .input::-webkit-search-cancel-button {
+	display: none;
+}
+
 .notes-search-results {
-	min-height: 112px;
+	min-height: 0;
 	flex: 1;
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -2485,10 +2489,50 @@ details.markdown-callout > .markdown-callout-title::marker {
 	height: 20px;
 }
 
+.notes-search-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 0 12px;
+}
 .notes-search-result-status {
-	padding: 3px 8px 7px;
-	color: var(--quiet);
-	font-size: 11px;
+	color: var(--muted);
+	font-size: var(--caption-size);
+}
+.notes-search-scope {
+	background: transparent;
+	color: var(--accent-text);
+	font-weight: 600;
+	font-size: var(--caption-size);
+	border: 0;
+	border-radius: var(--control-radius);
+	min-height: var(--compact-control-height);
+	padding: 4px 6px;
+}
+.notes-search-scope:hover {
+	background: var(--accent-soft);
+}
+.notes-search-pages:not(:empty) {
+	border-top: 1px solid var(--line);
+}
+.notes-search-pages .list-pagination {
+	padding-block: 6px;
+}
+.notes-search-result-copy mark {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-weight: 650;
+	border-radius: 2px;
+}
+.notes-search-surface .notes-search-pages {
+	flex: none;
+}
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+	.notes-search-dialog .notes-search-scope {
+		min-height: 44px;
+	}
 }
 
 .notes-search-result-list {
@@ -2549,13 +2593,18 @@ details.markdown-callout > .markdown-callout-title::marker {
 }
 
 .notes-search-result-copy small {
-	color: var(--accent-text);
-	font-size: 10px;
+	color: var(--muted);
+	font-size: 11px;
 }
 
 .notes-search-result-copy > span {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	white-space: normal;
+	overflow-wrap: anywhere;
 	color: var(--muted);
-	font-size: 11px;
+	font-size: var(--caption-size);
 }
 
 .notes-search-dialog.ui-modal--medium {
@@ -2568,7 +2617,7 @@ details.markdown-callout > .markdown-callout-title::marker {
 }
 
 .notes-search-dialog .notes-search-results {
-	min-height: min(300px, 42dvh);
+	flex-basis: min(300px, 42dvh);
 }
 
 .notes-search-dialog .notes-search-surface {
