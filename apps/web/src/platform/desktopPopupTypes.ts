@@ -22,6 +22,7 @@ export interface MenuPopupRequest extends PopupRequestBase {
 
 export interface ConfirmPopupRequest extends PopupRequestBase {
 	kind: 'confirm';
+	tone: 'danger' | 'primary';
 	title: string;
 	message: string;
 	confirmLabel: string;

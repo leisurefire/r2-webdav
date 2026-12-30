@@ -52,7 +52,7 @@ export function mountPopupDialog(
 			}),
 			buttonMarkup({
 				label: request.kind === 'input' ? request.saveLabel : request.confirmLabel,
-				tone: request.kind === 'input' ? 'primary' : 'danger',
+				tone: request.kind === 'input' ? 'primary' : request.tone,
 				type: 'submit',
 				attributes: { 'data-dialog-confirm': true },
 			}),

@@ -285,8 +285,9 @@ export function confirmAction(
 	title: string,
 	message: string,
 	confirmLabel = workspaceText('delete'),
+	tone: 'danger' | 'primary' = 'danger',
 ): Promise<boolean> {
-	return openConfirmDialog(title, message, confirmLabel, workspaceText('cancel'));
+	return openConfirmDialog(title, message, confirmLabel, workspaceText('cancel'), tone);
 }
 
 export async function confirmLogout(): Promise<void> {

@@ -96,11 +96,21 @@ describe('shared browser forms', () => {
 		const result = openConfirmDialog('Delete folder?', 'Folder', 'Delete', 'Cancel');
 		const dialog = document.querySelector<HTMLDialogElement>('dialog')!;
 		expect(dialog.querySelector('.shared-dialog-form')).not.toBeNull();
+		expect(dialog.querySelector('[data-dialog-confirm].danger')).not.toBeNull();
 		expect(document.activeElement).toBe(dialog.querySelector('[data-dialog-cancel]'));
 		dialog.querySelector<HTMLButtonElement>('[data-dialog-confirm]')!.click();
 		expect(await result).toBe(true);
 		expect(dialog.isConnected).toBe(false);
 		expect(document.activeElement).toBe(opener);
+	});
+
+	it('styles a new import as a primary action with the same focus and cancellation behavior', async () => {
+		const result = openConfirmDialog('Import?', 'Backup', 'Import', 'Cancel', 'primary');
+		const dialog = document.querySelector<HTMLDialogElement>('dialog')!;
+		expect(dialog.querySelector('[data-dialog-confirm].primary')).not.toBeNull();
+		expect(document.activeElement).toBe(dialog.querySelector('[data-dialog-cancel]'));
+		dialog.querySelector<HTMLButtonElement>('[data-dialog-cancel]')!.click();
+		expect(await result).toBe(false);
 	});
 
 	it('keeps an invalid text prompt open and completes with the corrected trimmed value', async () => {

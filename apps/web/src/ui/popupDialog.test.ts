@@ -5,6 +5,7 @@ import { MAX_POPUP_INPUT_BYTES, mountPopupDialog, type PopupDialogHandle } from 
 
 const confirmRequest: ConfirmPopupRequest = {
 	kind: 'confirm',
+	tone: 'danger',
 	requestId: 'confirm-1',
 	theme: 'light',
 	locale: 'en',

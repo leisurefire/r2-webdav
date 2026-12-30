@@ -66,10 +66,18 @@ export async function openConfirmDialog(
 	message: string,
 	confirmLabel: string,
 	cancelLabel: string,
+	tone: ConfirmPopupRequest['tone'] = 'danger',
 ): Promise<boolean> {
 	if (isDesktop) {
 		try {
-			return await desktopInvoke<boolean>('desktop_confirm', { title, message, confirmLabel, cancelLabel, locale });
+			return await desktopInvoke<boolean>('desktop_confirm', {
+				title,
+				message,
+				confirmLabel,
+				cancelLabel,
+				tone,
+				locale,
+			});
 		} catch (error) {
 			console.error('Desktop confirmation could not open', error);
 		}
@@ -77,6 +85,7 @@ export async function openConfirmDialog(
 	return (
 		(await openSharedDialog({
 			kind: 'confirm',
+			tone,
 			requestId: crypto.randomUUID(),
 			theme: 'light',
 			locale,

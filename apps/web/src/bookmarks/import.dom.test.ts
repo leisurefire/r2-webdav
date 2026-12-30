@@ -47,6 +47,12 @@ it('uses conditional creation and preserves source metadata while caching normal
 	document.addEventListener('truespace:bookmark-imported', changed, { once: true });
 	expect(await importBookmarkFile(file(), active)).toBe(true);
 	expect(api.fileInfo).toHaveBeenCalledWith(BOOKMARK_FILE);
+	expect(shell.confirmAction).toHaveBeenLastCalledWith(
+		expect.any(String),
+		expect.any(String),
+		expect.any(String),
+		'primary',
+	);
 	expect(api.saveTextFile).toHaveBeenCalledWith(BOOKMARK_FILE, source, 'application/json', undefined);
 	expect(changed).toHaveBeenCalledOnce();
 	expect(bookmarkHub).toEqual(data);
@@ -63,6 +69,12 @@ it('retains the current backup on cancellation, session change, conflicted write
 	cacheBookmarks(current);
 	vi.mocked(shell.confirmAction).mockResolvedValueOnce(false);
 	expect(await importBookmarkFile(file(), active)).toBe(false);
+	expect(shell.confirmAction).toHaveBeenLastCalledWith(
+		expect.any(String),
+		expect.any(String),
+		expect.any(String),
+		'danger',
+	);
 	expect(
 		await importBookmarkFile(
 			file(),

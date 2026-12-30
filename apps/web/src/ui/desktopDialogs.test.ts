@@ -21,10 +21,17 @@ it.each([true, false])('uses the owned confirmation result %s without an in-page
 		title: 'Discard changes?',
 		message: 'Changes will be lost.',
 		confirmLabel: 'Discard',
+		tone: 'danger',
 		cancelLabel: 'Cancel',
 		locale: 'en',
 	});
 	expect(document.querySelector('dialog')).toBeNull();
+});
+
+it('passes the primary action tone to the owned confirmation', async () => {
+	invoke.mockResolvedValue(true);
+	await openConfirmDialog('Import?', 'Backup', 'Import', 'Cancel', 'primary');
+	expect(invoke).toHaveBeenCalledWith('desktop_confirm', expect.objectContaining({ tone: 'primary' }));
 });
 
 it.each(['New folder', null])('uses the owned text prompt result %s without an in-page modal', async (result) => {

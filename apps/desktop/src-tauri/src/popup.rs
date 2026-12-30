@@ -32,6 +32,13 @@ pub struct PopupRequest {
     content: Content,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConfirmTone {
+    Primary,
+    Danger,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(
     tag = "kind",
@@ -46,6 +53,7 @@ enum Content {
         focus: String,
     },
     Confirm {
+        tone: ConfirmTone,
         title: String,
         message: String,
         confirm_label: String,
@@ -706,6 +714,7 @@ pub async fn desktop_popup_menu(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn desktop_confirm(
     app: tauri::AppHandle,
     window: WebviewWindow,
@@ -713,6 +722,7 @@ pub async fn desktop_confirm(
     message: String,
     confirm_label: String,
     cancel_label: String,
+    tone: ConfirmTone,
     locale: String,
 ) -> Result<bool, String> {
     if !valid_text(&title, 512, true)
@@ -730,6 +740,7 @@ pub async fn desktop_confirm(
                 app.clone(),
                 window,
                 Content::Confirm {
+                    tone,
                     title,
                     message,
                     confirm_label,
@@ -1106,6 +1117,23 @@ pub async fn desktop_popup_resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmation_tone_reaches_the_owned_webview() {
+        for tone in ["primary", "danger"] {
+            let content = Content::Confirm {
+                tone: serde_json::from_value(serde_json::json!(tone)).unwrap(),
+                title: "Import".into(),
+                message: "Choose a backup".into(),
+                confirm_label: "Import".into(),
+                cancel_label: "Cancel".into(),
+            };
+            let value = serde_json::to_value(content).unwrap();
+            assert_eq!(value["kind"], "confirm");
+            assert_eq!(value["tone"], tone);
+            assert_eq!(value["confirmLabel"], "Import");
+        }
+    }
 
     #[tokio::test]
     async fn cancellation_overtaking_cold_creation_never_enters_the_gate() {

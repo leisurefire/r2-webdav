@@ -28,6 +28,7 @@ export async function importBookmarkFile(file: File, isCurrent: () => boolean): 
 		bookmarksText(etag ? 'replace' : 'confirm'),
 		bookmarksText(etag ? 'replaceHint' : 'confirmHint', { name: file.name }),
 		bookmarksText(etag ? 'replaceAction' : 'import'),
+		etag ? 'danger' : 'primary',
 	);
 	if (!confirmed || !isCurrent()) return false;
 	try {

@@ -6,6 +6,7 @@ import type { DesktopPopupRequest, DesktopPopupResult } from './desktopPopupType
 const request = (requestId: string): DesktopPopupRequest => ({
 	requestId,
 	kind: 'confirm',
+	tone: 'danger',
 	theme: 'dark',
 	locale: 'zh',
 	title: 'Delete?',
