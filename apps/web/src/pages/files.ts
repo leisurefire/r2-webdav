@@ -52,6 +52,7 @@ import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '.
 import { chooseFileDestination } from './fileDestination';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
+import { deferMenuItems } from '../ui/menus';
 import { bindCollectionResults } from '../ui/collectionResults';
 import { bindCollectionTools } from '../ui/collectionView';
 import { collectionSearchMarkup, prepareCollectionPaint } from '../ui/collectionSearch';
@@ -654,6 +655,146 @@ function paintUploadStatus(): void {
 	if (status) status.innerHTML = uploadStatusMarkup();
 }
 
+function bindFileMenu(panel: HTMLElement, entry: FileEntry, listing: FileListing, sessionGeneration: number): void {
+	panel.innerHTML = [
+		entry.type === 'file'
+			? menuItemMarkup({
+					icon: 'download',
+					label: filesText('download'),
+					attributes: { 'data-download': entry.path },
+				})
+			: '',
+		menuItemMarkup({
+			icon: 'pencil',
+			label: filesText('rename'),
+			attributes: { 'data-rename': entry.path },
+		}),
+		menuItemMarkup({
+			icon: 'folder-input',
+			label: filesText('moveTo'),
+			attributes: { 'data-file-move': entry.path },
+		}),
+		menuItemMarkup({
+			icon: 'trash-2',
+			label: t('delete'),
+			className: 'danger',
+			attributes: { 'data-delete': entry.path },
+		}),
+	].join('');
+	panel
+		.querySelector<HTMLElement>('[data-download]')
+		?.addEventListener('click', () => api.download(entry.path).catch((error) => toast(errorMessage(error))));
+	const rename = panel.querySelector<HTMLElement>('[data-rename]')!;
+	rename.addEventListener('click', async () => {
+		if (rename.dataset.busy === 'true') return;
+		rename.dataset.busy = 'true';
+		const source = entry.path;
+		try {
+			const name = await openTextDialog(filesText('rename'), filesText('renameLabel'), source.split('/').at(-1));
+			if (!name || sessionGeneration !== fileSessionGeneration) return;
+			if (!validFileName(name)) {
+				toast(filesText('invalidName'));
+				return;
+			}
+			const parent = source.split('/').slice(0, -1).join('/');
+			const destination = parent ? `${parent}/${name}` : name;
+			if (destination === source) return;
+
+			const destinationEntry = listing.entries.find((entry) => entry.path === destination);
+			let overwrite = false;
+			if (destinationEntry) {
+				if (entry.type === 'directory' || destinationEntry.type === 'directory') {
+					toast(filesText('renameFolderConflict'));
+					return;
+				}
+				overwrite = await confirmAction(
+					filesText('replaceItem'),
+					filesText('replaceHint', { name: destinationEntry.name }),
+					filesText('replace'),
+				);
+				if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
+			}
+			await api.move(source, destination, entry.etag, overwrite);
+			if (sessionGeneration !== fileSessionGeneration) return;
+			invalidateBookmarkFile(source, destination);
+			forgetSubtree(source);
+			forgetSubtree(destination);
+			await Promise.all([api.clearFilePreview(source), api.clearFilePreview(destination)]);
+			if (sessionGeneration !== fileSessionGeneration) return;
+			toast(filesText('renamed'));
+			await reloadDirectory(parent);
+		} catch (error) {
+			toast(errorMessage(error));
+		} finally {
+			delete rename.dataset.busy;
+		}
+	});
+	const move = panel.querySelector<HTMLElement>('[data-file-move]')!;
+	move.addEventListener('click', async () => {
+		if (move.dataset.busy === 'true' || sessionGeneration !== fileSessionGeneration) return;
+
+		move.dataset.busy = 'true';
+		try {
+			const destination = await chooseFileDestination(
+				entry,
+				async (path) => {
+					if (sessionGeneration !== fileSessionGeneration) return null;
+					if (path === listing.path) return listing;
+					const cached = freshDirectory(path) && !listingRequests.has(path) ? cachedFiles(path) : null;
+					return cached ?? requestListing(path);
+				},
+				(path) => canonicalFilePath(path, false),
+			);
+			if (!destination || sessionGeneration !== fileSessionGeneration) return;
+			await api.move(entry.path, destination, entry.etag, false);
+			if (sessionGeneration !== fileSessionGeneration) return;
+			const target = destination.split('/').slice(0, -1).join('/');
+			invalidateBookmarkFile(entry.path, destination);
+			invalidateDirectory(target);
+			forgetFileListing(target);
+			forgetSubtree(destination);
+			await Promise.all([api.clearFilePreview(entry.path), api.clearFilePreview(destination)]);
+			if (sessionGeneration !== fileSessionGeneration) return;
+			toast(filesText('moved', { folder: target || filesText('root') }));
+			await reconcileDirectory(listing.path, entry.name, 'delete');
+			if (currentPath === target && pageFromPath() === 'files') await renderFiles(true);
+		} catch (error) {
+			if (sessionGeneration === fileSessionGeneration) toast(errorMessage(error));
+		} finally {
+			delete move.dataset.busy;
+		}
+	});
+	const remove = panel.querySelector<HTMLElement>('[data-delete]')!;
+	remove.addEventListener('click', async () => {
+		if (remove.dataset.busy === 'true') return;
+		remove.dataset.busy = 'true';
+		const path = entry.path;
+		try {
+			if (
+				!(await confirmAction(
+					filesText('deleteConfirm'),
+					filesText('deleteHint', { name: path.split('/').at(-1) ?? path }),
+					t('delete'),
+				))
+			)
+				return;
+
+			if (sessionGeneration !== fileSessionGeneration) return;
+			await api.deleteFile(path, entry.etag);
+			if (sessionGeneration !== fileSessionGeneration) return;
+			invalidateBookmarkFile(path);
+			await api.clearFilePreview(path);
+			toast(filesText('deleted'));
+			if (sessionGeneration === fileSessionGeneration)
+				await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
+		} catch (error) {
+			toast(errorMessage(error));
+		} finally {
+			delete remove.dataset.busy;
+		}
+	});
+}
+
 export function paintFiles(listing: FileListing, preferences = fileViewPreferences()): void {
 	const sessionGeneration = fileSessionGeneration;
 	const content = document.querySelector<HTMLDivElement>('#page-content');
@@ -707,172 +848,25 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			filePage.index = index;
 		},
 		card: (entry) => {
-			const items = [
-				entry.type === 'file'
-					? menuItemMarkup({
-							icon: 'download',
-							label: filesText('download'),
-							attributes: { 'data-download': entry.path },
-						})
-					: '',
-				menuItemMarkup({
-					icon: 'pencil',
-					label: filesText('rename'),
-					attributes: { 'data-rename': entry.path },
-				}),
-				menuItemMarkup({
-					icon: 'folder-input',
-					label: filesText('moveTo'),
-					attributes: { 'data-file-move': entry.path },
-				}),
-				menuItemMarkup({
-					icon: 'trash-2',
-					label: t('delete'),
-					className: 'danger',
-					attributes: { 'data-delete': entry.path },
-				}),
-			].join('');
 			return `<article class="file-card">
 					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : filesText('folder')}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${fileDate.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 					${actionMenuMarkup({
 						label: filesText('more'),
-						items,
+						items: '',
 						className: 'file-card-actions',
 					})}
 				</article>`;
 		},
-		onRender: (browser) => {
-			browser.querySelectorAll<HTMLElement>('[data-open]').forEach((item) =>
-				item.addEventListener('click', async () => {
-					if (item.dataset.type === 'directory') {
-						openFileDirectory(item.dataset.open!);
-					} else {
-						const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
-						if (entry) await openFilePreview(entry).catch((error) => toast(errorMessage(error)));
-					}
-				}),
-			);
-			browser
-				.querySelectorAll<HTMLElement>('[data-download]')
-				.forEach((item) =>
-					item.addEventListener('click', () =>
-						api.download(item.dataset.download!).catch((error) => toast(errorMessage(error))),
-					),
-				);
-			browser.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
-				item.addEventListener('click', async () => {
-					if (item.dataset.busy === 'true') return;
-					item.dataset.busy = 'true';
-					const source = item.dataset.rename!;
-					try {
-						const name = await openTextDialog(filesText('rename'), filesText('renameLabel'), source.split('/').at(-1));
-						if (!name || sessionGeneration !== fileSessionGeneration) return;
-						if (!validFileName(name)) {
-							toast(filesText('invalidName'));
-							return;
-						}
-						const parent = source.split('/').slice(0, -1).join('/');
-						const destination = parent ? `${parent}/${name}` : name;
-						if (destination === source) return;
-						const sourceEntry = listing.entries.find((entry) => entry.path === source);
-						if (!sourceEntry) return;
-						const destinationEntry = listing.entries.find((entry) => entry.path === destination);
-						let overwrite = false;
-						if (destinationEntry) {
-							if (sourceEntry.type === 'directory' || destinationEntry.type === 'directory') {
-								toast(filesText('renameFolderConflict'));
-								return;
-							}
-							overwrite = await confirmAction(
-								filesText('replaceItem'),
-								filesText('replaceHint', { name: destinationEntry.name }),
-								filesText('replace'),
-							);
-							if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
-						}
-						await api.move(source, destination, sourceEntry.etag, overwrite);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						invalidateBookmarkFile(source, destination);
-						forgetSubtree(source);
-						forgetSubtree(destination);
-						await Promise.all([api.clearFilePreview(source), api.clearFilePreview(destination)]);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						toast(filesText('renamed'));
-						await reloadDirectory(parent);
-					} catch (error) {
-						toast(errorMessage(error));
-					} finally {
-						delete item.dataset.busy;
-					}
-				}),
-			);
-			browser.querySelectorAll<HTMLElement>('[data-file-move]').forEach((item) => {
-				item.addEventListener('click', async () => {
-					if (item.dataset.busy === 'true' || sessionGeneration !== fileSessionGeneration) return;
-					const entry = listing.entries.find((candidate) => candidate.path === item.dataset.fileMove);
-					if (!entry) return;
-					item.dataset.busy = 'true';
-					try {
-						const destination = await chooseFileDestination(
-							entry,
-							async (path) => {
-								if (sessionGeneration !== fileSessionGeneration) return null;
-								if (path === listing.path) return listing;
-								const cached = freshDirectory(path) && !listingRequests.has(path) ? cachedFiles(path) : null;
-								return cached ?? requestListing(path);
-							},
-							(path) => canonicalFilePath(path, false),
-						);
-						if (!destination || sessionGeneration !== fileSessionGeneration) return;
-						await api.move(entry.path, destination, entry.etag, false);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						const target = destination.split('/').slice(0, -1).join('/');
-						invalidateBookmarkFile(entry.path, destination);
-						invalidateDirectory(target);
-						forgetFileListing(target);
-						forgetSubtree(destination);
-						await Promise.all([api.clearFilePreview(entry.path), api.clearFilePreview(destination)]);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						toast(filesText('moved', { folder: target || filesText('root') }));
-						await reconcileDirectory(listing.path, entry.name, 'delete');
-						if (currentPath === target && pageFromPath() === 'files') await renderFiles(true);
-					} catch (error) {
-						if (sessionGeneration === fileSessionGeneration) toast(errorMessage(error));
-					} finally {
-						delete item.dataset.busy;
-					}
+		onRender: (grid, visible) => {
+			grid.querySelectorAll<HTMLElement>('.file-card').forEach((card, index) => {
+				const entry = visible[index];
+				card.querySelector<HTMLElement>('[data-open]')!.addEventListener('click', () => {
+					if (entry.type === 'directory') openFileDirectory(entry.path);
+					else void openFilePreview(entry).catch((error) => toast(errorMessage(error)));
 				});
+				const panel = card.querySelector<HTMLElement>('[data-menu-popover]')!;
+				deferMenuItems(panel, () => bindFileMenu(panel, entry, listing, sessionGeneration));
 			});
-			browser.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
-				item.addEventListener('click', async () => {
-					if (item.dataset.busy === 'true') return;
-					item.dataset.busy = 'true';
-					const path = item.dataset.delete!;
-					try {
-						if (
-							!(await confirmAction(
-								filesText('deleteConfirm'),
-								filesText('deleteHint', { name: path.split('/').at(-1) ?? path }),
-								t('delete'),
-							))
-						)
-							return;
-						const entry = listing.entries.find((candidate) => candidate.path === path);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						await api.deleteFile(path, entry?.etag);
-						if (sessionGeneration !== fileSessionGeneration) return;
-						invalidateBookmarkFile(path);
-						await api.clearFilePreview(path);
-						toast(filesText('deleted'));
-						if (sessionGeneration === fileSessionGeneration)
-							await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
-					} catch (error) {
-						toast(errorMessage(error));
-					} finally {
-						delete item.dataset.busy;
-					}
-				}),
-			);
 		},
 	});
 	restore();

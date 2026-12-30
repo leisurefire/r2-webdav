@@ -2,9 +2,28 @@ import { isDesktop } from '../platform/desktop';
 import { showDesktopMenu } from '../platform/desktopMenus';
 import { moveMenuFocus, visibleMenuItems } from './menuInteractions';
 import { onDisconnect } from './lifecycle';
+import { paintIcons } from './icons';
 import './menuPresentation.css';
 
 const stopPlacement = new WeakMap<HTMLElement, () => void>();
+const deferredItems = new WeakMap<HTMLElement, () => void>();
+
+/** Populate only the requested panel, before web focus or desktop menu extraction. */
+export function deferMenuItems(panel: HTMLElement, populate: () => void): void {
+	deferredItems.set(panel, populate);
+}
+
+function prepareMenu(menu: HTMLElement): HTMLElement | null {
+	const panel = menu.querySelector<HTMLElement>('[data-menu-popover]');
+	if (!panel) return null;
+	const populate = deferredItems.get(panel);
+	if (populate) {
+		populate();
+		paintIcons(panel);
+		deferredItems.delete(panel);
+	}
+	return panel;
+}
 
 function dismiss(menu: HTMLElement): void {
 	stopPlacement.get(menu)?.();
@@ -110,7 +129,7 @@ document.addEventListener('click', (event) => {
 		event.stopPropagation();
 		const menu = toggle.closest<HTMLElement>('[data-action-menu]');
 		if (!menu) return;
-		const popover = menu.querySelector<HTMLElement>('[data-menu-popover]');
+		const popover = prepareMenu(menu);
 		const keyboard = event instanceof MouseEvent && event.detail === 0;
 		if (isDesktop && popover) {
 			closeActionMenus();
@@ -129,7 +148,7 @@ document.addEventListener('keydown', (event) => {
 	if (toggle && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
 		event.preventDefault();
 		const parent = toggle.closest<HTMLElement>('[data-action-menu]');
-		const popover = parent?.querySelector<HTMLElement>('[data-menu-popover]');
+		const popover = parent && prepareMenu(parent);
 		if (isDesktop && popover) {
 			closeActionMenus();
 			void showDesktopMenu(popover, toggle, { focus: event.key === 'ArrowUp' ? 'last' : 'first' }).then((shown) => {

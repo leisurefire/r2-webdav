@@ -94,6 +94,27 @@ it(
 	},
 );
 
+it('creates actions for the requested file on the first keyboard or pointer open, including after paging', () => {
+	history.replaceState({}, '', '/files');
+	paintFiles(listing);
+	expect(document.querySelectorAll('.file-card [role="menuitem"]')).toHaveLength(0);
+	document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+	const card = document.querySelectorAll<HTMLElement>('.file-card')[2];
+	const toggle = card.querySelector<HTMLButtonElement>('[data-menu-toggle]')!;
+	const path = card.querySelector<HTMLElement>('[data-open]')!.dataset.open;
+	toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+	const last = card.querySelector<HTMLElement>('[data-delete]')!;
+	expect(last.dataset.delete).toBe(path);
+	expect(document.activeElement).toBe(last);
+	expect(document.querySelectorAll('.file-card [role="menuitem"]')).toHaveLength(4);
+	expect(last.querySelector('svg')).toBeTruthy();
+	last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	expect(document.activeElement).toBe(toggle);
+	toggle.click();
+	expect(card.querySelector('[data-delete]')).toBe(last);
+	expect(card.querySelector<HTMLElement>('[data-file-move]')?.dataset.fileMove).toBe(path);
+});
+
 it('preserves Chinese input composition and binds actions on filtered results', async () => {
 	history.replaceState({}, '', '/files');
 	paintFiles({ ...listing, entries: [{ ...listing.entries[0], name: '中文报告.txt', path: '中文报告.txt' }] });
@@ -102,6 +123,7 @@ it('preserves Chinese input composition and binds actions on filtered results', 
 	expect(input.value).toBe('中文');
 	expect(document.activeElement).toBe(input);
 	const download = vi.spyOn(api, 'download').mockResolvedValue(undefined);
+	document.querySelector<HTMLButtonElement>('.file-card [data-menu-toggle]')!.click();
 	document.querySelector<HTMLButtonElement>('[data-download]')!.click();
 	expect(download).toHaveBeenCalledExactlyOnceWith('中文报告.txt');
 });

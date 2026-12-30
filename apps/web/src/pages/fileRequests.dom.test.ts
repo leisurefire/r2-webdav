@@ -21,6 +21,8 @@ it('shares directory reads, patches confirmed creates/deletes, and still revalid
 		clock.mockReturnValue(now + 20000);
 		document.querySelector<HTMLButtonElement>('[data-files-mkdir]')!.click();
 		await vi.waitFor(() => expect(document.querySelector('[data-open="docs"]')).toBeTruthy());
+		document.querySelector<HTMLButtonElement>('.file-card [data-menu-toggle]')!.click();
+		expect(document.querySelector('[data-download]')).toBeNull();
 		document.querySelector<HTMLButtonElement>('[data-delete="docs"]')!.click();
 		await vi.waitFor(() => expect(document.querySelector('[data-open="docs"]')).toBeNull());
 		expect(remove).toHaveBeenCalledWith('docs', 'v1');

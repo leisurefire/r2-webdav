@@ -118,6 +118,7 @@ it('moves with the original version, refreshes both directories and does not fet
 	const move = vi.spyOn(api, 'move').mockResolvedValue({});
 	const clear = vi.spyOn(api, 'clearFilePreview').mockResolvedValue(undefined);
 	await renderFiles(true);
+	button('[data-open="Report"] + .file-card-actions [data-menu-toggle]').click();
 	button('[data-file-move="Report"]').click();
 	await vi.waitFor(() => expect(button('[data-destination-path="Documents"]')).toBeTruthy());
 	press('Documents');

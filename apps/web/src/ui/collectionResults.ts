@@ -17,7 +17,7 @@ interface CollectionResults<T> {
 	noMatches: string;
 	empty: { message: string; icon: string; description?: string; action?: string };
 	onChange: (query: string, index: number) => void;
-	onRender?: (grid: HTMLElement) => void;
+	onRender?: (grid: HTMLElement, visible: readonly T[]) => void;
 }
 
 /** Keep the toolbar and input mounted while paging over the full filtered collection. */
@@ -81,7 +81,7 @@ export function bindCollectionResults<T>(root: HTMLElement, options: CollectionR
 		if (previous.length !== visible.length || visible.some((item, i) => item !== previous[i])) {
 			grid.innerHTML = visible.map(options.card).join('');
 			paintIcons(grid);
-			options.onRender?.(grid);
+			options.onRender?.(grid, visible);
 			previous = visible;
 		}
 		footer.innerHTML = paginationMarkup(options.scope, page);
