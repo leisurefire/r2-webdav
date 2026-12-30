@@ -106,6 +106,49 @@ it('preserves Chinese input composition and binds actions on filtered results', 
 	expect(download).toHaveBeenCalledExactlyOnceWith('中文报告.txt');
 });
 
+it.each(['files', 'links'])('preserves selection and scroll during a background %s refresh', (scope) => {
+	history.replaceState({}, '', `/${scope}`);
+	document.body.insertAdjacentHTML('afterbegin', '<aside id="sidebar-context"></aside>');
+	const paint =
+		scope === 'files' ? () => paintFiles({ ...listing, entries: listing.entries.slice(0, 4) }) : paintBookmarkView;
+	paint();
+	const previous = search('Report');
+	previous.setSelectionRange(1, 4, 'backward');
+	document.querySelector('.file-browser-body')!.scrollTop = 120;
+	document.querySelector('.notes-tree')!.scrollTop = 30;
+	paint();
+	const input = document.querySelector<HTMLInputElement>('.collection-search input')!;
+	expect(input).not.toBe(previous);
+	expect(document.activeElement).toBe(input);
+	expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 4, 'backward']);
+	expect(document.querySelector('.file-browser-body')!.scrollTop).toBe(120);
+	expect(document.querySelector('.notes-tree')!.scrollTop).toBe(30);
+	const external = document.createElement('button');
+	document.body.append(external);
+	external.focus();
+	paint();
+	expect(document.activeElement).toBe(external);
+});
+
+it('waits for composition to finish before applying the latest refreshed listing', () => {
+	history.replaceState({}, '', '/files');
+	const paint = (name: string) => paintFiles({ path: '', entries: [{ ...listing.entries[0], name, path: name }] });
+	paint('Old.txt');
+	const input = search('');
+	input.dispatchEvent(new CompositionEvent('compositionstart'));
+	input.value = 'baogao';
+	input.dispatchEvent(new InputEvent('input', { isComposing: true }));
+	paint('报告 1.txt');
+	paint('报告 2.txt');
+	expect(document.querySelector('[data-files-search]')).toBe(input);
+	expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('Old.txt');
+	input.value = '报告';
+	input.dispatchEvent(new CompositionEvent('compositionend'));
+	expect(document.querySelector<HTMLInputElement>('[data-files-search]')?.value).toBe('报告');
+	expect(document.activeElement).toBe(document.querySelector('[data-files-search]'));
+	expect(document.querySelector('[data-open]')?.getAttribute('data-open')).toBe('报告 2.txt');
+});
+
 it('clears the file query on folder navigation and session reset', () => {
 	history.replaceState({}, '', '/files');
 	document.body.insertAdjacentHTML('afterbegin', '<button class="nav-button active" data-route="/files"></button>');

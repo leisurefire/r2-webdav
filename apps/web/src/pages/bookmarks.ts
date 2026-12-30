@@ -26,7 +26,7 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
-import { collectionSearchMarkup } from '../ui/collectionSearch';
+import { collectionSearchMarkup, prepareCollectionPaint } from '../ui/collectionSearch';
 import { bindCollectionResults } from '../ui/collectionResults';
 import { bookmarkTools, readBookmarkSort, sortedBookmarks } from '../bookmarks/view';
 import { enhanceSelect } from '../ui/dropdown';
@@ -170,6 +170,12 @@ export function paintBookmarkView(): void {
 	if (folder === root) selectedBookmarkFolderKey = '';
 	const cards = folder.allLinks;
 	if (bookmarkPage.key !== folder.key) bookmarkPage = { key: folder.key, index: 0 };
+	const context = sidebarContext();
+	const location = bookmarkPage;
+	const restore = prepareCollectionPaint(content, context, location, () => {
+		if (location === bookmarkPage) paintBookmarkView();
+	});
+	if (!restore) return;
 	const selectedFolderKey = folder.key;
 	if (selectedFolderKey) expandBookmarkAncestors(folder);
 	const folderOptions = bookmarkFolderOptions(root)
@@ -215,7 +221,6 @@ export function paintBookmarkView(): void {
 		<div class="file-browser-body bookmark-browser-body" data-bookmark-view-mode="${bookmarkView}"></div>
 		<div class="collection-footer"></div>
 	</div></div>`;
-	const context = sidebarContext();
 	if (context)
 		context.innerHTML = workspaceSidebarMarkup({
 			label: t('links'),
@@ -229,6 +234,7 @@ export function paintBookmarkView(): void {
 	const formatter = dateFormatter({});
 	const results = bindCollectionResults(content, {
 		scope: 'links',
+		location,
 		items: sortedBookmarks(cards, bookmarkSort),
 		query: bookmarkSearchQuery,
 		index: bookmarkPage.index,
@@ -252,6 +258,7 @@ export function paintBookmarkView(): void {
 			bookmarkPage.index = index;
 		},
 	});
+	restore();
 	const input = content.querySelector<HTMLInputElement>('[data-bookmark-file]')!;
 	const controls = (selector: string) =>
 		[content, context].flatMap((root) => [...(root?.querySelectorAll<HTMLButtonElement>(selector) ?? [])]);

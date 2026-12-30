@@ -9,6 +9,7 @@ interface CollectionResults<T> {
 	scope: 'files' | 'links';
 	items: readonly T[];
 	query: string;
+	location: object;
 	index: number;
 	columns: string[];
 	searchText: (item: T) => string;
@@ -99,7 +100,7 @@ export function bindCollectionResults<T>(root: HTMLElement, options: CollectionR
 		render();
 		browser.scrollTo?.(0, 0);
 	}
-	bindCollectionSearch(root, (value) => update(items, value));
+	bindCollectionSearch(root, options.location, (value) => update(items, value));
 	filter();
 	render();
 	return { reorder: (next: readonly T[]) => update(next, query) };

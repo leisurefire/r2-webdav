@@ -54,7 +54,7 @@ import { canPreview, fileExtension, previewContentType, previewLimit } from './f
 import { registerSessionDataReset } from '../sessionLifecycle';
 import { bindCollectionResults } from '../ui/collectionResults';
 import { bindCollectionTools } from '../ui/collectionView';
-import { collectionSearchMarkup } from '../ui/collectionSearch';
+import { collectionSearchMarkup, prepareCollectionPaint } from '../ui/collectionSearch';
 import {
 	fileTools,
 	fileViewPreferences,
@@ -662,6 +662,12 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 		filePage = { path: listing.path, index: 0 };
 		fileSearchQuery = '';
 	}
+	const context = sidebarContext();
+	const location = filePage;
+	const restore = prepareCollectionPaint(content, context, location, () => {
+		if (location === filePage) paintFiles(listing, preferences);
+	});
+	if (!restore) return;
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
 	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><div class="collection-location"><nav class="breadcrumbs" aria-label="${filesText('path')}">${breadcrumbMarkup(listing.path)}</nav><span class="collection-count" role="status"></span></div>
 			${mobileTools}
@@ -670,7 +676,6 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
 		<div class="file-browser-body" data-file-view-mode="${preferences.view}"></div><div class="collection-footer"></div></div>`;
-	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
 	const path = content.querySelector<HTMLElement>('.breadcrumbs')!;
@@ -680,6 +685,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 	});
 	const results = bindCollectionResults(content, {
 		scope: 'files',
+		location,
 		items: sortedFileEntries(listing.entries, preferences.sort),
 		query: fileSearchQuery,
 		index: filePage.index,
@@ -869,6 +875,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 			);
 		},
 	});
+	restore();
 	path.scrollLeft = path.scrollWidth;
 	content.querySelector('.collection-empty')!.addEventListener('click', (event) => {
 		if (event.target instanceof Element && event.target.closest('[data-empty-upload]'))
