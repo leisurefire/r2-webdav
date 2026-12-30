@@ -212,3 +212,80 @@ it('keeps bookmark empty states visible in either view', () => {
 		expect(document.querySelector<HTMLElement>('[data-bookmark-search-empty]')?.hidden).toBe(false);
 	}
 });
+
+it('keeps unchanged results mounted, waits for composition and restores the full list after clearing', () => {
+	history.replaceState({}, '', '/files');
+	paintFiles({ ...listing, entries: listing.entries.slice(0, 3) });
+	const original = document.querySelector('[data-open]');
+	const input = search('r');
+	expect(document.querySelector('[data-open]')).toBe(original);
+	input.value = '中文';
+	input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+	expect(document.querySelector('[data-open]')).toBe(original);
+	input.dispatchEvent(new CompositionEvent('compositionend'));
+	expect(document.querySelector('.collection-count')?.textContent).toBe('0 results');
+	document.querySelector<HTMLButtonElement>('[data-clear-search]')!.click();
+	expect(document.activeElement).toBe(input);
+	expect(input.value).toBe('');
+	expect(document.querySelectorAll('[data-open]')).toHaveLength(3);
+	expect(document.querySelector('.collection-count')?.textContent).toBe('3 items');
+});
+
+it('pages all nested bookmarks, keeps the focused search, and sorts across pages', () => {
+	history.replaceState({}, '', '/links');
+	setBookmarkHub({
+		version: '1',
+		uniqueId: 'paged',
+		nodes: [
+			{
+				id: 'parent',
+				title: 'Reading',
+				dateModified: 0,
+				children: [
+					{
+						id: 'child',
+						title: 'Journal',
+						dateModified: 0,
+						children: Array.from({ length: 205 }, (_, i) => ({
+							id: String(i),
+							title: `Report ${i}`,
+							url: `https://example.com/${i}`,
+							dateModified: i,
+						})),
+					},
+				],
+			},
+		],
+	});
+	paintBookmarkView();
+	const cards = () => [...document.querySelectorAll('.bookmark-card strong')].map((n) => n.textContent);
+	expect(cards()).toHaveLength(100);
+	document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+	expect(cards()[0]).toBe('Report 100');
+	expect(document.activeElement?.hasAttribute('data-page-key')).toBe(true);
+	const input = search('report 204');
+	expect(cards()).toEqual(['Report 204']);
+	expect(document.activeElement).toBe(input);
+	expect(document.querySelector('.list-pagination')).toBeNull();
+	search('journal');
+	const descending = document.querySelector<HTMLButtonElement>('[data-bookmark-sort="name-desc"]')!;
+	descending.click();
+	expect(cards()[0]).toBe('Report 204');
+	expect(descending.getAttribute('aria-checked')).toBe('true');
+	expect(document.activeElement).toBe(document.querySelector('.bookmark-sort-menu [data-menu-toggle]'));
+	expect(localStorage.getItem('r2_bookmark_sort')).toBe('name-desc');
+	document.querySelector<HTMLButtonElement>('[data-bookmark-sort="modified-asc"]')!.click();
+	expect(cards()[0]).toBe('Report 1');
+	document.querySelector<HTMLButtonElement>('[data-page-index="1"]')!.click();
+	document.querySelector<HTMLButtonElement>('[data-bookmark-view="list"]')!.click();
+	expect(cards()[0]).toBe('Report 101');
+	document.querySelector<HTMLButtonElement>('[data-page-index="2"]')!.click();
+	expect(cards()).toEqual(['Report 201', 'Report 202', 'Report 203', 'Report 204', 'Report 0']);
+	const folder = document.querySelector<HTMLSelectElement>('.bookmark-folder-select')!;
+	folder.value = 'parent';
+	folder.dispatchEvent(new Event('change', { bubbles: true }));
+	expect(cards()).toHaveLength(100);
+	expect(document.querySelector('.collection-count')?.textContent).toBe('205 results');
+	document.querySelector<HTMLButtonElement>('[data-bookmark-sort="original"]')!.click();
+	expect(cards()[0]).toBe('Report 0');
+});

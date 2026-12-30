@@ -6,17 +6,6 @@
 	padding-block: 6px;
 }
 
-.file-layout .breadcrumbs {
-	flex: 1 1 0;
-	min-width: 0;
-}
-
-@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
-	.file-layout .breadcrumbs {
-		flex-basis: 140px;
-	}
-}
-
 .file-upload-progress {
 	display: grid;
 	gap: 7px;

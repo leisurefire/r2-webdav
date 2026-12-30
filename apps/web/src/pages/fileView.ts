@@ -1,8 +1,7 @@
 import { filesText } from '../i18n/files';
 import { formatLocale } from '../i18n/format';
-import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
+import { collectionToolsMarkup, type CollectionView } from '../ui/collectionView';
 import type { FileEntry } from '@r2-webdav/shared-types';
-import { actionMenuMarkup, menuItemMarkup } from '../ui/markup';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 
 export const fileSortValues = [
@@ -57,7 +56,7 @@ export function sortedFileEntries(entries: FileEntry[], sort: FileSort): FileEnt
 	});
 }
 
-export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
+export function fileTools(view: FileView, sort: FileSort) {
 	const labels: Record<FileSort, string> = {
 		'name-asc': filesText('name-asc'),
 		'name-desc': filesText('name-desc'),
@@ -66,20 +65,17 @@ export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
 		'size-desc': filesText('size-desc'),
 		'size-asc': filesText('size-asc'),
 	};
-	const sortMenu = actionMenuMarkup({
-		icon: 'sort-asc',
-		label: `${filesText('sort')} · ${labels[sort]}`,
-		className: 'file-sort-menu',
-		items: fileSortValues
-			.map((value) =>
-				menuItemMarkup({
-					label: labels[value],
-					className: sort === value ? 'selected' : undefined,
-					trailingIcon: sort === value ? 'check' : undefined,
-					attributes: { 'data-file-sort': value, role: 'menuitemradio', 'aria-checked': sort === value },
-				}),
-			)
-			.join(''),
-	});
-	return `<div class="file-view-tools">${collectionViewToggleMarkup(view, 'file', filesText('view'))}${sortMenu}</div>`;
+	return {
+		scope: 'file' as const,
+		view,
+		sort,
+		viewLabel: filesText('view'),
+		sortLabel: filesText('sort'),
+		values: fileSortValues,
+		labels,
+	};
+}
+
+export function fileViewToolsMarkup(view: FileView, sort: FileSort): string {
+	return collectionToolsMarkup(fileTools(view, sort));
 }

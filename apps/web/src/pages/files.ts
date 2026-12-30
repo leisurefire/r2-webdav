@@ -13,7 +13,6 @@ import '../styles/files.css';
 import { api, ApiError } from '../api/client';
 import {
 	confirmAction,
-	closeActionMenus,
 	errorMessage,
 	html,
 	loadingMarkup,
@@ -51,16 +50,15 @@ import { createModalDialog, showModalDialog } from '../ui/dialogs';
 import { tryGetLocalStorage, tryRemoveLocalStorage, trySetLocalStorage } from '../utils/storage';
 import { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
 import { registerSessionDataReset } from '../sessionLifecycle';
-import { bindPagination, listPage, paginationMarkup } from '../ui/pagination';
-import { bindCollectionSearch, collectionSearchMarkup } from '../ui/collectionSearch';
+import { bindCollectionResults } from '../ui/collectionResults';
+import { bindCollectionTools } from '../ui/collectionView';
+import { collectionSearchMarkup } from '../ui/collectionSearch';
 import {
-	fileSortValues,
+	fileTools,
 	fileViewPreferences,
 	fileViewToolsMarkup,
 	saveFileViewPreferences,
 	sortedFileEntries,
-	type FileSort,
-	type FileView,
 } from './fileView';
 
 export { canPreview, fileExtension, previewContentType, previewLimit } from './filePreview';
@@ -662,51 +660,65 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 		fileSearchQuery = '';
 	}
 	const mobileTools = fileToolsMarkup('page-context-tools mobile-only-tools');
-	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><nav class="breadcrumbs" aria-label="${filesText('path')}">${breadcrumbMarkup(listing.path)}</nav>
+	content.innerHTML = `<div class="file-layout"><div class="toolbar workspace-top-row collection-topbar"><div class="collection-location"><nav class="breadcrumbs" aria-label="${filesText('path')}">${breadcrumbMarkup(listing.path)}</nav><span class="collection-count" role="status"></span></div>
 			${mobileTools}
 			${fileViewToolsMarkup(preferences.view, preferences.sort)}
 			${collectionSearchMarkup('files', filesText('search'), fileSearchQuery)}
 			${inputMarkup({ type: 'file', attributes: { id: 'file-input', hidden: true, multiple: true } })}
 		</div><div id="upload-status">${uploadStatusMarkup()}</div>
-		<div class="file-browser-body" data-file-view-mode="${preferences.view}"></div></div>`;
+		<div class="file-browser-body" data-file-view-mode="${preferences.view}"></div><div class="collection-footer"></div></div>`;
 	const context = sidebarContext();
 	if (context) context.innerHTML = fileSidebarMarkup();
 	refreshIcons();
-	let sorted = sortedFileEntries(listing.entries, preferences.sort);
+	const path = content.querySelector<HTMLElement>('.breadcrumbs')!;
 	const fileDate = dateFormatter({
-		dateStyle: 'medium',
+		dateStyle: 'short',
 		timeStyle: 'short',
 	});
-	const browser = content.querySelector<HTMLElement>('.file-browser-body')!;
-	function paintResults(): void {
-		const query = fileSearchQuery.trim().toLocaleLowerCase();
-		const entries = query ? sorted.filter((entry) => entry.name.toLocaleLowerCase().includes(query)) : sorted;
-		const page = listPage(entries.length, filePage.index);
-		filePage.index = page.index;
-		const rows = entries
-			.slice(page.start, page.end)
-			.map((entry) => {
-				const items = [
-					entry.type === 'file'
-						? menuItemMarkup({
-								icon: 'download',
-								label: filesText('download'),
-								attributes: { 'data-download': entry.path },
-							})
-						: '',
-					menuItemMarkup({
-						icon: 'pencil',
-						label: filesText('rename'),
-						attributes: { 'data-rename': entry.path },
-					}),
-					menuItemMarkup({
-						icon: 'trash-2',
-						label: t('delete'),
-						className: 'danger',
-						attributes: { 'data-delete': entry.path },
-					}),
-				].join('');
-				return `<article class="file-card">
+	const results = bindCollectionResults(content, {
+		scope: 'files',
+		items: sortedFileEntries(listing.entries, preferences.sort),
+		query: fileSearchQuery,
+		index: filePage.index,
+		columns: [filesText('name'), filesText('size'), filesText('modified')],
+		searchText: (entry) => entry.name,
+		noMatches: filesText('noMatches'),
+		empty: {
+			message: filesText('empty'),
+			icon: 'folder-open',
+			action: buttonMarkup({
+				label: filesText('upload'),
+				icon: 'upload',
+				tone: 'primary',
+				attributes: { 'data-empty-upload': true },
+			}),
+		},
+		onChange: (query, index) => {
+			fileSearchQuery = query;
+			filePage.index = index;
+		},
+		card: (entry) => {
+			const items = [
+				entry.type === 'file'
+					? menuItemMarkup({
+							icon: 'download',
+							label: filesText('download'),
+							attributes: { 'data-download': entry.path },
+						})
+					: '',
+				menuItemMarkup({
+					icon: 'pencil',
+					label: filesText('rename'),
+					attributes: { 'data-rename': entry.path },
+				}),
+				menuItemMarkup({
+					icon: 'trash-2',
+					label: t('delete'),
+					className: 'danger',
+					attributes: { 'data-delete': entry.path },
+				}),
+			].join('');
+			return `<article class="file-card">
 					${controlButtonMarkup({ content: `<span class="file-card-icon"><i data-lucide="${fileIcon(entry)}" aria-hidden="true"></i></span><span class="file-card-copy"><strong>${html(entry.name)}</strong><small class="file-card-meta"><span class="file-card-size">${entry.type === 'file' ? formatBytes(entry.size) : filesText('folder')}</span><time class="file-card-date" datetime="${html(entry.modifiedAt)}">${fileDate.format(new Date(entry.modifiedAt))}</time></small></span>`, className: 'file-card-open', title: entry.name, attributes: { 'data-open': entry.path, 'data-type': entry.type } })}
 					${actionMenuMarkup({
 						label: filesText('more'),
@@ -714,146 +726,106 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						className: 'file-card-actions',
 					})}
 				</article>`;
-			})
-			.join('');
-		browser.innerHTML = `${rows ? `<div class="file-list-heading" aria-hidden="true"><span>${filesText('name')}</span><span>${filesText('size')}</span><span>${filesText('modified')}</span></div><div class="file-grid">${rows}</div>` : emptyStateMarkup(query ? filesText('noMatches') : filesText('empty'), { icon: query ? 'search' : 'folder-open', className: 'empty-state--fill file-empty' })}${paginationMarkup('files', page)}`;
-		refreshIcons(browser);
-		bindPagination(browser, (_key, index) => {
-			filePage.index = index;
-			paintResults();
-			browser.scrollTo?.(0, 0);
-		});
-		browser.querySelectorAll<HTMLElement>('[data-open]').forEach((item) =>
-			item.addEventListener('click', async () => {
-				if (item.dataset.type === 'directory') {
-					openFileDirectory(item.dataset.open!);
-				} else {
-					const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
-					if (entry) await openFilePreview(entry);
-				}
-			}),
-		);
-		browser
-			.querySelectorAll<HTMLElement>('[data-download]')
-			.forEach((item) =>
-				item.addEventListener('click', () =>
-					api.download(item.dataset.download!).catch((error) => toast(errorMessage(error))),
-				),
+		},
+		onRender: (browser) => {
+			browser.querySelectorAll<HTMLElement>('[data-open]').forEach((item) =>
+				item.addEventListener('click', async () => {
+					if (item.dataset.type === 'directory') {
+						openFileDirectory(item.dataset.open!);
+					} else {
+						const entry = listing.entries.find((candidate) => candidate.path === item.dataset.open);
+						if (entry) await openFilePreview(entry);
+					}
+				}),
 			);
-		browser.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
-			item.addEventListener('click', async () => {
-				if (item.dataset.busy === 'true') return;
-				item.dataset.busy = 'true';
-				const source = item.dataset.rename!;
-				try {
-					const name = await openTextDialog(filesText('rename'), filesText('renameLabel'), source.split('/').at(-1));
-					if (!name || sessionGeneration !== fileSessionGeneration) return;
-					if (!validFileName(name)) {
-						toast(filesText('invalidName'));
-						return;
+			browser
+				.querySelectorAll<HTMLElement>('[data-download]')
+				.forEach((item) =>
+					item.addEventListener('click', () =>
+						api.download(item.dataset.download!).catch((error) => toast(errorMessage(error))),
+					),
+				);
+			browser.querySelectorAll<HTMLElement>('[data-rename]').forEach((item) =>
+				item.addEventListener('click', async () => {
+					if (item.dataset.busy === 'true') return;
+					item.dataset.busy = 'true';
+					const source = item.dataset.rename!;
+					try {
+						const name = await openTextDialog(filesText('rename'), filesText('renameLabel'), source.split('/').at(-1));
+						if (!name || sessionGeneration !== fileSessionGeneration) return;
+						if (!validFileName(name)) {
+							toast(filesText('invalidName'));
+							return;
+						}
+						const parent = source.split('/').slice(0, -1).join('/');
+						const destination = parent ? `${parent}/${name}` : name;
+						const sourceEntry = listing.entries.find((entry) => entry.path === source);
+						if (!sourceEntry) return;
+						const destinationEntry = listing.entries.find((entry) => entry.path === destination);
+						let overwrite = false;
+						if (destinationEntry && destinationEntry.path !== source) {
+							overwrite = await confirmAction(
+								filesText('replaceItem'),
+								filesText('replaceHint', { name: destinationEntry.name }),
+								filesText('replace'),
+							);
+							if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
+						}
+						await api.move(source, destination, sourceEntry.etag, overwrite);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						forgetSubtree(source);
+						forgetSubtree(destination);
+						await api.clearFilePreview(source);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						toast(filesText('renamed'));
+						await reloadDirectory(parent);
+					} catch (error) {
+						toast(errorMessage(error));
+					} finally {
+						delete item.dataset.busy;
 					}
-					const parent = source.split('/').slice(0, -1).join('/');
-					const destination = parent ? `${parent}/${name}` : name;
-					const sourceEntry = listing.entries.find((entry) => entry.path === source);
-					if (!sourceEntry) return;
-					const destinationEntry = listing.entries.find((entry) => entry.path === destination);
-					let overwrite = false;
-					if (destinationEntry && destinationEntry.path !== source) {
-						overwrite = await confirmAction(
-							filesText('replaceItem'),
-							filesText('replaceHint', { name: destinationEntry.name }),
-							filesText('replace'),
-						);
-						if (!overwrite || sessionGeneration !== fileSessionGeneration) return;
+				}),
+			);
+			browser.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
+				item.addEventListener('click', async () => {
+					if (item.dataset.busy === 'true') return;
+					item.dataset.busy = 'true';
+					const path = item.dataset.delete!;
+					try {
+						if (
+							!(await confirmAction(
+								filesText('deleteConfirm'),
+								filesText('deleteHint', { name: path.split('/').at(-1) ?? path }),
+								t('delete'),
+							))
+						)
+							return;
+						const entry = listing.entries.find((candidate) => candidate.path === path);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						await api.deleteFile(path, entry?.etag);
+						await api.clearFilePreview(path);
+						toast(filesText('deleted'));
+						if (sessionGeneration === fileSessionGeneration)
+							await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
+					} catch (error) {
+						toast(errorMessage(error));
+					} finally {
+						delete item.dataset.busy;
 					}
-					await api.move(source, destination, sourceEntry.etag, overwrite);
-					if (sessionGeneration !== fileSessionGeneration) return;
-					forgetSubtree(source);
-					forgetSubtree(destination);
-					await api.clearFilePreview(source);
-					if (sessionGeneration !== fileSessionGeneration) return;
-					toast(filesText('renamed'));
-					await reloadDirectory(parent);
-				} catch (error) {
-					toast(errorMessage(error));
-				} finally {
-					delete item.dataset.busy;
-				}
-			}),
-		);
-		browser.querySelectorAll<HTMLElement>('[data-delete]').forEach((item) =>
-			item.addEventListener('click', async () => {
-				if (item.dataset.busy === 'true') return;
-				item.dataset.busy = 'true';
-				const path = item.dataset.delete!;
-				try {
-					if (
-						!(await confirmAction(
-							filesText('deleteConfirm'),
-							filesText('deleteHint', { name: path.split('/').at(-1) ?? path }),
-							t('delete'),
-						))
-					)
-						return;
-					const entry = listing.entries.find((candidate) => candidate.path === path);
-					if (sessionGeneration !== fileSessionGeneration) return;
-					await api.deleteFile(path, entry?.etag);
-					await api.clearFilePreview(path);
-					toast(filesText('deleted'));
-					if (sessionGeneration === fileSessionGeneration)
-						await reconcileDirectory(listing.path, path.split('/').at(-1)!, 'delete');
-				} catch (error) {
-					toast(errorMessage(error));
-				} finally {
-					delete item.dataset.busy;
-				}
-			}),
-		);
-	}
-	paintResults();
-	bindCollectionSearch(content, (query) => {
-		fileSearchQuery = query;
-		filePage.index = 0;
-		paintResults();
-		browser.scrollTo?.(0, 0);
+				}),
+			);
+		},
 	});
-	content.querySelectorAll<HTMLButtonElement>('[data-file-view]').forEach((button) => {
-		button.addEventListener('click', () => {
-			preferences.view = button.dataset.fileView as FileView;
-			saveFileViewPreferences(preferences);
-			content.querySelector<HTMLElement>('.file-browser-body')!.dataset.fileViewMode = preferences.view;
-			content.querySelectorAll<HTMLElement>('[data-file-view]').forEach((item) => {
-				const active = item.dataset.fileView === preferences.view;
-				item.classList.toggle('active', active);
-				item.setAttribute('aria-pressed', String(active));
-			});
-		});
+	path.scrollLeft = path.scrollWidth;
+	content.querySelector('.collection-empty')!.addEventListener('click', (event) => {
+		if (event.target instanceof Element && event.target.closest('[data-empty-upload]'))
+			content.querySelector<HTMLButtonElement>('[data-files-upload]')?.click();
 	});
-	content.querySelectorAll<HTMLButtonElement>('[data-file-sort]').forEach((button) => {
-		button.addEventListener('click', () => {
-			const sort = button.dataset.fileSort as FileSort;
-			if (!fileSortValues.includes(sort)) return;
-			preferences.sort = sort;
-			sorted = sortedFileEntries(listing.entries, sort);
-			saveFileViewPreferences(preferences);
-			filePage.index = 0;
-			paintResults();
-			browser.scrollTo?.(0, 0);
-			closeActionMenus();
-			const tools = content.querySelector<HTMLElement>('.file-view-tools')!;
-			tools.querySelectorAll<HTMLElement>('[data-file-sort]').forEach((item) => {
-				const active = item.dataset.fileSort === sort;
-				item.classList.toggle('selected', active);
-				item.setAttribute('aria-checked', String(active));
-				item.querySelector('svg')?.remove();
-				if (active) item.insertAdjacentHTML('beforeend', '<i data-lucide="check" aria-hidden="true"></i>');
-			});
-			const trigger = tools.querySelector<HTMLButtonElement>('[data-menu-toggle]')!;
-			trigger.title = `${filesText('sort')} · ${button.textContent?.trim()}`;
-			trigger.setAttribute('aria-label', trigger.title);
-			refreshIcons(tools);
-			trigger.focus();
-		});
+	bindCollectionTools(content, fileTools(preferences.view, preferences.sort), (view, sort) => {
+		if (sort !== preferences.sort) results.reorder(sortedFileEntries(listing.entries, sort));
+		preferences.view = view;
+		preferences.sort = sort;
+		saveFileViewPreferences(preferences);
 	});
 	if (fileTreeExpansionPending !== null && context) {
 		const pendingPath = fileTreeExpansionPending;

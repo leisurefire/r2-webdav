@@ -55,11 +55,6 @@
 	color: var(--quiet);
 }
 
-/* Keep lazy-loaded note toolbar styles from exposing this mobile-only control. */
-.bookmark-topbar .notes-inner-toolbar.mobile-only-tools {
-	display: none;
-}
-
 .bookmark-folder-select-wrap {
 	display: none;
 	min-width: 0;
@@ -110,42 +105,26 @@
 	color: var(--muted);
 	font-size: 11px;
 }
-.bookmark-card[hidden] {
-	display: none;
-}
-.bookmark-browser-body > .bookmarks-grid {
-	padding: var(--toolbar-spacing) max(12px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px))
-		max(12px, env(safe-area-inset-left, 0px));
-}
-.bookmark-browser-body > .bookmarks-grid.empty {
-	height: 100%;
-	grid-template-columns: minmax(0, 1fr);
-	align-content: stretch;
-}
-.bookmarks-grid .empty-state {
-	grid-column: 1 / -1;
-}
 .bookmark-browser-body[data-bookmark-view-mode='list'] {
-	--file-size-column: minmax(0, 180px);
+	--file-size-column: minmax(0, min(22%, 180px));
 	--file-date-column: 100px;
 }
+.bookmark-browser-body[data-bookmark-view-mode='list'] .file-list-heading {
+	padding-right: 24px;
+}
+
 .bookmark-topbar .bookmark-path {
 	width: auto;
 	min-width: 0;
-	flex: 1;
+	flex: 0 1 auto;
 	align-self: center;
 	padding-inline: 0;
 }
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
-	.bookmark-topbar .notes-inner-toolbar.mobile-only-tools {
-		display: flex;
-		min-height: var(--control-height);
-		padding: 0;
-	}
 	.bookmark-folder-select-wrap {
 		display: block;
 		flex: 1;
-		min-width: 90px;
+		min-width: 0;
 	}
 	.bookmark-folder-select {
 		min-height: 36px;
@@ -155,7 +134,7 @@
 		/* The mobile picker already exposes the complete folder path. */
 		display: none;
 	}
-	.bookmark-browser-body .file-card-size {
+	.bookmark-browser-body[data-bookmark-view-mode='list'] .file-card-size {
 		flex: 1;
 	}
 	.bookmark-browser-body .file-card-date {

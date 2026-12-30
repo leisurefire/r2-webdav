@@ -407,20 +407,6 @@
 		display: none;
 	}
 
-	.links-layout .notes-inner-toolbar.mobile-only-tools {
-		width: auto;
-		flex: 1 1 120px;
-		min-width: 0;
-		min-height: 56px;
-		margin: 0;
-		padding: 6px max(12px, var(--safe-area-right)) 6px max(12px, var(--safe-area-left));
-	}
-
-	.links-layout .bookmark-folder-select-wrap {
-		width: 100%;
-		flex: 1;
-	}
-
 	/* Full-screen work surfaces track Safari's visual viewport while typing. */
 	.settings-dialog[open],
 	dialog.note-dialog[open],

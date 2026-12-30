@@ -1,15 +1,15 @@
 import { bookmarksText } from '../i18n/bookmarks';
-import { formatDate } from '../i18n/format';
-import { collectionViewToggleMarkup, type CollectionView } from '../ui/collectionView';
+import { dateFormatter } from '../i18n/format';
+import { bindCollectionTools, collectionToolsMarkup, type CollectionView } from '../ui/collectionView';
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import '../styles/bookmarks.css';
-import { html, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
+import { html, navigate, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
 import { locale, t } from '../i18n';
 import {
 	collapseTreeBranch,
 	controlButtonMarkup,
-	emptyStateMarkup,
+	buttonMarkup,
 	errorBannerMarkup,
 	expandTreeBranch,
 	iconMarkup,
@@ -22,7 +22,9 @@ import {
 	workspaceSidebarMarkup,
 } from '../ui/helpers';
 import { withControlsBusy } from '../ui/controls';
-import { bindCollectionSearch, collectionSearchMarkup } from '../ui/collectionSearch';
+import { collectionSearchMarkup } from '../ui/collectionSearch';
+import { bindCollectionResults } from '../ui/collectionResults';
+import { bookmarkTools, readBookmarkSort, sortedBookmarks } from '../bookmarks/view';
 import { enhanceSelect } from '../ui/dropdown';
 import { bookmarkHub, bookmarkLoadError, pullBookmarks } from '../bookmarks/store';
 import { buildBookmarkFolderTree, type BookmarkCard, type BookmarkFolder } from '../bookmarks/model';
@@ -30,6 +32,8 @@ import { registerSessionDataReset } from '../sessionLifecycle';
 
 let selectedBookmarkFolderKey = '';
 let bookmarkSearchQuery = '';
+let bookmarkPage = { key: '', index: 0 };
+let bookmarkSort = readBookmarkSort();
 let bookmarkView: CollectionView = tryGetLocalStorage('r2_bookmark_view') === 'list' ? 'list' : 'grid';
 export const bookmarkExpandedFolders = new Set<string>();
 let bookmarkTreeHighlightPending: string | undefined;
@@ -42,6 +46,8 @@ registerSessionDataReset(() => {
 	linksRenderRequest += 1;
 	selectedBookmarkFolderKey = '';
 	bookmarkSearchQuery = '';
+	bookmarkPage = { key: '', index: 0 };
+	bookmarkSort = readBookmarkSort();
 	bookmarkView = tryGetLocalStorage('r2_bookmark_view') === 'list' ? 'list' : 'grid';
 	bookmarkExpandedFolders.clear();
 	bookmarkTreeHighlightPending = undefined;
@@ -62,12 +68,11 @@ export function bookmarkFolderTree(): BookmarkFolder {
 	return cachedBookmarkTree;
 }
 
-export function bookmarkCardMarkup(card: BookmarkCard): string {
-	const searchable = `${card.title} ${card.url} ${card.domain} ${card.path.join(' ')}`.toLocaleLowerCase();
+export function bookmarkCardMarkup(card: BookmarkCard, formatter = dateFormatter({})): string {
 	const path = card.path.filter(Boolean).join(' / ');
 	const date = card.dateModified ? new Date(card.dateModified) : null;
-	return `<a class="file-card bookmark-card" data-bookmark-search-value="${html(searchable)}" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
-		<span class="file-card-open"><span class="file-card-icon" aria-hidden="true"><i data-lucide="bookmark"></i></span><span class="file-card-copy"><span class="bookmark-card-name"><strong>${html(card.title || card.domain || card.url)}</strong><span class="bookmark-url">${html(card.url)}</span></span><span class="file-card-meta"><span class="file-card-size" title="${html(path)}">${html(path)}</span><time class="file-card-date"${date ? ` datetime="${date.toISOString()}"` : ''}>${date ? formatDate(date) : ''}</time></span></span></span>
+	return `<a class="file-card bookmark-card" href="${html(card.url)}" target="_blank" rel="noopener noreferrer" title="${html(card.title || card.url)}">
+		<span class="file-card-open"><span class="file-card-icon" aria-hidden="true"><i data-lucide="bookmark"></i></span><span class="file-card-copy"><span class="bookmark-card-name"><strong>${html(card.title || card.domain || card.url)}</strong><span class="bookmark-url">${html(card.url)}</span></span><span class="file-card-meta"><span class="file-card-size" title="${html(path)}">${html(path)}</span><time class="file-card-date"${date ? ` datetime="${date.toISOString()}"` : ''}>${date ? formatter.format(date) : ''}</time></span></span></span>
 	</a>`;
 }
 
@@ -143,26 +148,14 @@ export function expandBookmarkAncestors(folder: BookmarkFolder): void {
 	for (const key of folder.pathKeys.slice(0, -1)) bookmarkExpandedFolders.add(key);
 }
 
-function applyBookmarkSearch(content: HTMLElement): void {
-	const query = bookmarkSearchQuery.trim().toLocaleLowerCase();
-	let visible = 0;
-	content.querySelectorAll<HTMLElement>('[data-bookmark-search-value]').forEach((card) => {
-		const matches = !query || (card.dataset.bookmarkSearchValue ?? '').includes(query);
-		card.hidden = !matches;
-		if (matches) visible += 1;
-	});
-	const empty = content.querySelector<HTMLElement>('[data-bookmark-search-empty]');
-	if (empty) empty.hidden = visible > 0;
-	content.querySelector('.bookmarks-grid')?.classList.toggle('empty', visible === 0);
-}
-
 export function paintBookmarkView(): void {
 	const content = document.querySelector<HTMLDivElement>('#page-content');
 	if (!content || pageFromPath() !== 'links') return;
 	const root = bookmarkFolderTree();
 	const folder = bookmarkFolderByKey(root, selectedBookmarkFolderKey) ?? root;
 	if (folder === root) selectedBookmarkFolderKey = '';
-	const cards = folder === root ? root.allLinks : folder.links;
+	const cards = folder.allLinks;
+	if (bookmarkPage.key !== folder.key) bookmarkPage = { key: folder.key, index: 0 };
 	const selectedFolderKey = folder.key;
 	if (selectedFolderKey) expandBookmarkAncestors(folder);
 	const folderOptions = bookmarkFolderOptions(root)
@@ -175,43 +168,81 @@ export function paintBookmarkView(): void {
 		)
 		.join('');
 	const folderTree = bookmarkFolderTreeMarkup(root, selectedFolderKey);
-	const refreshLabel = bookmarksText('refresh');
-	content.innerHTML = `<div class="links-layout">
-		<div class="bookmarks-main"><div class="bookmark-topbar workspace-top-row collection-topbar"><div class="notes-inner-toolbar mobile-only-tools"><div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': bookmarksText('chooseFolder') } })}</div></div>${bookmarkPathMarkup(folder)}${collectionViewToggleMarkup(bookmarkView, 'bookmark', bookmarksText('view'))}${collectionSearchMarkup('links', bookmarksText('search'), bookmarkSearchQuery)}</div>${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}<div class="file-browser-body bookmark-browser-body" data-bookmark-view-mode="${bookmarkView}"><div class="file-grid bookmarks-grid ${cards.length ? '' : 'empty'}">${cards.map((card) => bookmarkCardMarkup(card)).join('')}${emptyStateMarkup(cards.length ? bookmarksText('noMatches') : bookmarksText('empty'), { icon: 'bookmark', className: 'empty-state--fill', compact: true }).replace('class="empty-state', 'data-bookmark-search-empty class="empty-state')}</div></div></div>
-	</div>`;
+	const refreshButton = {
+		icon: 'refresh-cw',
+		label: bookmarksText('refresh'),
+		attributes: { 'data-links-refresh': true, 'data-command-id': 'links.refresh' },
+	};
+	const tools = bookmarkTools(bookmarkView, bookmarkSort);
+	content.innerHTML = `<div class="links-layout"><div class="bookmarks-main">
+		<div class="bookmark-topbar workspace-top-row collection-topbar">
+			<div class="collection-location">
+				<div class="bookmark-folder-select-wrap">${selectMarkup({ options: folderOptions, className: 'input bookmark-folder-select', attributes: { 'aria-label': bookmarksText('chooseFolder') } })}</div>
+				${bookmarkPathMarkup(folder)}
+				<span class="collection-count" role="status"></span>
+			</div>
+			${iconToolbarMarkup([refreshButton], 'page-context-tools mobile-only-tools')}
+			${collectionToolsMarkup(tools)}
+			${collectionSearchMarkup('links', bookmarksText('search'), bookmarkSearchQuery)}
+		</div>
+		${bookmarkLoadError ? errorBannerMarkup(bookmarkLoadError) : ''}
+		<div class="file-browser-body bookmark-browser-body" data-bookmark-view-mode="${bookmarkView}"></div>
+		<div class="collection-footer"></div>
+	</div></div>`;
 	const context = sidebarContext();
 	if (context)
 		context.innerHTML = workspaceSidebarMarkup({
 			label: t('links'),
 			ariaLabel: bookmarksText('folders'),
-			tools: iconToolbarMarkup([
-				{
-					icon: 'refresh-cw',
-					label: refreshLabel,
-					attributes: { 'data-links-refresh': true, 'data-command-id': 'links.refresh' },
-				},
-			]),
+			tools: iconToolbarMarkup([refreshButton]),
 			body: `<div class="note-tree-node note-folder-card ${folder === root ? 'active' : ''} expanded">${controlButtonMarkup({ content: `${treeLeadingMarkup('bookmark', true)}<span>${bookmarksText('all')}</span>`, className: 'collection-tree-row', attributes: { 'data-bookmark-folder': '', 'data-bookmark-has-children': root.folders.length > 0, style: '--tree-depth:0' } })}${folderTree ? `<div class="notes-tree-children">${folderTree}</div>` : ''}</div>`,
 		});
 	refreshIcons();
 	const folderSelect = content.querySelector<HTMLSelectElement>('.bookmark-folder-select');
 	if (folderSelect) enhanceSelect(folderSelect, { className: 'bookmark-folder-custom-select' });
-	bindCollectionSearch(content, (query) => {
-		bookmarkSearchQuery = query;
-		applyBookmarkSearch(content);
+	const formatter = dateFormatter({});
+	const results = bindCollectionResults(content, {
+		scope: 'links',
+		items: sortedBookmarks(cards, bookmarkSort),
+		query: bookmarkSearchQuery,
+		index: bookmarkPage.index,
+		columns: [bookmarksText('name'), bookmarksText('folder'), bookmarksText('modified')],
+		searchText: (card) => `${card.title} ${card.url} ${card.domain} ${card.path.join(' ')}`,
+		card: (card) => bookmarkCardMarkup(card, formatter),
+		noMatches: bookmarksText('noMatches'),
+		empty: {
+			message: folder === root ? bookmarksText('empty') : bookmarksText('emptyFolder'),
+			description: folder === root ? bookmarksText('emptyHint') : bookmarksText('emptyFolderHint'),
+			icon: 'bookmark',
+			action: buttonMarkup({
+				label: folder === root ? bookmarksText('goToFiles') : bookmarksText('all'),
+				icon: folder === root ? 'folder-open' : 'bookmark',
+				attributes: { 'data-bookmark-empty-action': true },
+			}),
+		},
+		onChange: (query, index) => {
+			bookmarkSearchQuery = query;
+			bookmarkPage.index = index;
+		},
 	});
-	applyBookmarkSearch(content);
-	content.querySelectorAll<HTMLButtonElement>('[data-bookmark-view]').forEach((button) => {
-		button.addEventListener('click', () => {
-			bookmarkView = button.dataset.bookmarkView === 'list' ? 'list' : 'grid';
-			trySetLocalStorage('r2_bookmark_view', bookmarkView);
-			content.querySelector<HTMLElement>('[data-bookmark-view-mode]')!.dataset.bookmarkViewMode = bookmarkView;
-			content.querySelectorAll<HTMLButtonElement>('[data-bookmark-view]').forEach((toggle) => {
-				const active = toggle.dataset.bookmarkView === bookmarkView;
-				toggle.classList.toggle('active', active);
-				toggle.setAttribute('aria-pressed', String(active));
-			});
-		});
+	content.querySelector('.collection-empty')!.addEventListener('click', async (event) => {
+		if (!(event.target instanceof Element && event.target.closest('[data-bookmark-empty-action]'))) return;
+		if (folder === root) {
+			const { openFileDirectory } = await import('./files');
+			if (!content.isConnected || pageFromPath() !== 'links') return;
+			openFileDirectory('');
+			navigate('/files');
+		} else {
+			selectedBookmarkFolderKey = '';
+			paintBookmarkView();
+		}
+	});
+	bindCollectionTools(content, tools, (view, sort) => {
+		if (sort !== bookmarkSort) results.reorder(sortedBookmarks(cards, sort));
+		bookmarkView = view;
+		bookmarkSort = sort;
+		trySetLocalStorage('r2_bookmark_view', view);
+		trySetLocalStorage('r2_bookmark_sort', sort);
 	});
 	const path = content.querySelector<HTMLElement>('.bookmark-path');
 	if (path) path.scrollLeft = path.scrollWidth;
