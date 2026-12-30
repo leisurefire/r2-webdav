@@ -8,6 +8,11 @@ import {
 	type Note,
 	type NoteFolder,
 	type NotePage,
+	type NoteSearchPage,
+	NOTE_SEARCH_PAGE_SIZE,
+	NOTE_SEARCH_QUERY_LIMIT,
+	NOTE_SEARCH_CONTEXT,
+	NOTE_SEARCH_EXCERPT_SIZE,
 } from '@r2-webdav/shared-types';
 
 interface Env {
@@ -260,6 +265,66 @@ async function listNotes(request: Request, env: Env, owner: string): Promise<Res
 		total,
 		hasMore: offset + rows.results.length < total,
 	} satisfies NotePage);
+}
+
+async function searchNotes(request: Request, env: Env, owner: string): Promise<Response> {
+	const body = await readObjectBody(request, MAX_METADATA_BODY_BYTES);
+	if (body instanceof Response) return body;
+	const query = typeof body.query === 'string' ? body.query.trim() : '';
+	const page = body.page ?? 1;
+	if (!query || query.length > NOTE_SEARCH_QUERY_LIMIT || CONTROL_CHARACTERS.test(query))
+		return error('BAD_REQUEST', 'Invalid search query', 400);
+	if (
+		typeof page !== 'number' ||
+		!Number.isSafeInteger(page) ||
+		page < 1 ||
+		(page - 1) * NOTE_SEARCH_PAGE_SIZE > MAX_NOTE_OFFSET
+	)
+		return error('BAD_REQUEST', 'Invalid search page', 400);
+	const offset = (page - 1) * NOTE_SEARCH_PAGE_SIZE;
+	// Keep the ranked set small: count and page IDs, then extract only those snippets.
+	// instr treats %, _ and punctuation literally, including in Markdown and URLs.
+	const match = 'user_id = ?1 AND (instr(lower(title), lower(?2)) > 0 OR instr(lower(content), lower(?2)) > 0)';
+	const rows = await env.NOTES_DB.prepare(
+		`WITH hits AS (
+			SELECT id, COUNT(*) OVER () AS total
+			FROM r2_webdav_notes WHERE ${match}
+			ORDER BY is_archived, is_pinned DESC, updated_at DESC, id DESC LIMIT ?3 OFFSET ?4
+		)
+		SELECT n.id, n.title, n.folder_id, n.is_archived, n.is_pinned, hits.total,
+			substr(n.content, MAX(1, instr(lower(n.content), lower(?2)) - ?5), ?6) AS excerpt
+		FROM hits JOIN r2_webdav_notes n ON n.id=hits.id AND n.user_id=?1
+		ORDER BY n.is_archived, n.is_pinned DESC, n.updated_at DESC, n.id DESC`,
+	)
+		.bind(owner, query, NOTE_SEARCH_PAGE_SIZE, offset, NOTE_SEARCH_CONTEXT, NOTE_SEARCH_EXCERPT_SIZE)
+		.all<
+			Pick<NoteRow, 'id' | 'title' | 'folder_id' | 'is_archived' | 'is_pinned'> & { total: number; excerpt: string }
+		>();
+	let total = rows.results[0]?.total ?? 0;
+	if (!total && offset) {
+		// A concurrent deletion may remove the last page.
+		total =
+			(
+				await env.NOTES_DB.prepare(`SELECT COUNT(*) AS total FROM r2_webdav_notes WHERE ${match}`)
+					.bind(owner, query)
+					.first<{ total: number }>()
+			)?.total ?? 0;
+	}
+	const items = rows.results.map((row) => ({
+		id: row.id,
+		title: row.title,
+		folderId: row.folder_id,
+		archived: !!row.is_archived,
+		pinned: !!row.is_pinned,
+		excerpt: row.excerpt,
+	}));
+	return data({
+		items,
+		page,
+		pageSize: NOTE_SEARCH_PAGE_SIZE,
+		total,
+		hasMore: offset + items.length < total,
+	} satisfies NoteSearchPage);
 }
 
 async function getNote(env: Env, owner: string, id: string): Promise<Response> {
@@ -637,6 +702,8 @@ export async function handleNotes(request: Request, env: Env, owner: string, raw
 		}
 		if (rawId.length > 1) return error('NOT_FOUND', 'Notes endpoint not found', 404);
 		const id = rawId[0] || null;
+		if (id === 'search')
+			return request.method === 'POST' ? await searchNotes(request, env, owner) : methodNotAllowed(['POST']);
 		if (id && !isUuid(id)) return error('BAD_REQUEST', 'Invalid note ID', 400);
 		if (!id && request.method === 'GET') return await listNotes(request, env, owner);
 		if (!id && request.method === 'POST') return await createNote(request, env, owner);

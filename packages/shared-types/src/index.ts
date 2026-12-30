@@ -307,6 +307,18 @@ export interface NotePage {
 	hasMore: boolean;
 }
 
+// A search excerpt is not a hydrated note and must never be used for editing.
+export interface NoteSearchResult extends Pick<Note, 'id' | 'title' | 'folderId' | 'archived' | 'pinned'> {
+	excerpt: string;
+}
+export interface NoteSearchPage extends Omit<NotePage, 'items'> {
+	items: NoteSearchResult[];
+}
+export const NOTE_SEARCH_PAGE_SIZE = 40;
+export const NOTE_SEARCH_QUERY_LIMIT = 200;
+export const NOTE_SEARCH_EXCERPT_SIZE = 240;
+export const NOTE_SEARCH_CONTEXT = 14;
+
 export interface NoteFolder {
 	id: string;
 	name: string;

@@ -274,25 +274,38 @@ curl "https://dav.example.com/api/v1/calendars/default/events?from=2026-07-01T00
 { "ok": true, "data": { "deleted": true } }
 ```
 
-## Notes API
+## 便签 API {#notes-api}
 
-笔记接口由 Pages Functions 在 Web App 同源提供，而不是 DAV Worker：
+Web App 通过同源 Pages Functions 读写便签和目录。
 
-| 方法     | 路径                         | 用途         |
-| -------- | ---------------------------- | ------------ |
-| `GET`    | `/api/v1/notes`              | 分页查询笔记 |
-| `POST`   | `/api/v1/notes`              | 创建笔记     |
-| `GET`    | `/api/v1/notes/{id}`         | 获取笔记     |
-| `PATCH`  | `/api/v1/notes/{id}`         | 更新笔记     |
-| `DELETE` | `/api/v1/notes/{id}`         | 删除笔记     |
-| `GET`    | `/api/v1/notes/folders`      | 查询目录     |
-| `POST`   | `/api/v1/notes/folders`      | 创建目录     |
-| `PATCH`  | `/api/v1/notes/folders/{id}` | 重命名目录   |
-| `DELETE` | `/api/v1/notes/folders/{id}` | 删除目录     |
+| 方法     | 路径                         | 用途           |
+| -------- | ---------------------------- | -------------- |
+| `GET`    | `/api/v1/notes`              | 分页查询便签   |
+| `POST`   | `/api/v1/notes/search`       | 搜索标题和正文 |
+| `POST`   | `/api/v1/notes`              | 创建便签       |
+| `GET`    | `/api/v1/notes/{id}`         | 获取便签       |
+| `PATCH`  | `/api/v1/notes/{id}`         | 更新便签       |
+| `DELETE` | `/api/v1/notes/{id}`         | 删除便签       |
+| `GET`    | `/api/v1/notes/folders`      | 查询目录       |
+| `POST`   | `/api/v1/notes/folders`      | 创建目录       |
+| `PATCH`  | `/api/v1/notes/folders/{id}` | 修改目录       |
+| `DELETE` | `/api/v1/notes/folders/{id}` | 解散目录       |
 
-`GET /api/v1/notes` 支持 `page`、`limit`、`archived`、`folder` 与 `content` 查询参数。内部便签链接解析还会使用 `title` 做不区分大小写的完整标题匹配；该筛选仍受分页和会话鉴权约束。
+`GET /api/v1/notes` 支持 `page`、`limit`、`archived`、`folder` 和 `content` 查询参数。便签内部链接使用 `title` 匹配完整标题。
 
-Notes API 通过同源 Cookie 验证会话，Pages 与 Worker 必须绑定同一个 `NOTES_DB`。
+### 搜索全部便签
+
+向 `POST /api/v1/notes/search` 发送 JSON 请求体。
+
+```json
+{ "query": "项目评审", "page": 1 }
+```
+
+`query` 去除首尾空格后为 1 到 200 个字符，按字面匹配标题和正文中的连续文本。英文字母忽略大小写，`%` 和 `_` 按普通字符处理。`page` 从 1 开始，默认第 1 页，每页 40 条，最大页码为 2501。
+
+结果覆盖当前账户的所有目录和归档。普通便签排在归档之前，每组内置顶优先，再按最近修改时间排序。`data` 包含 `items`、`page`、`pageSize`、`total` 和 `hasMore`。每项返回 `id`、`title`、`folderId`、`pinned`、`archived` 和最多 240 个字符的正文片段 `excerpt`。打开结果时通过 `GET /api/v1/notes/{id}` 读取完整正文。
+
+便签 API 通过同源 Cookie 验证会话，Pages 与 Worker 必须绑定同一个 `NOTES_DB`。
 与 Worker JSON API 一样，Notes 与 AI Pages Functions 对已知路径的不支持方法返回 `405 METHOD_NOT_ALLOWED`，并在 `Allow` 响应头中列出支持的方法。
 
 ## CORS

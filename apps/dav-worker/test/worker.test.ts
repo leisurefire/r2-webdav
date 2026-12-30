@@ -5,7 +5,7 @@ import { onRequest as handleNotes } from '../../web/functions/api/v1/notes/[[id]
 import { authorizeSession, createSession, SESSION_REFRESH_INTERVAL_MS, verifyCredentials } from '../src/auth';
 import { handleCalDav } from '../src/caldav';
 import type { Env } from '../src/env';
-import { mapConcurrent, type CalendarEvent } from '@r2-webdav/shared-types';
+import { mapConcurrent, type CalendarEvent, type NoteSearchPage } from '@r2-webdav/shared-types';
 import {
 	calendarEventMetadata,
 	calendarEventMetadataOverlaps,
@@ -778,6 +778,59 @@ describe('authentication and file API', () => {
 		expect(response.status).toBe(405);
 		expect(response.headers.get('Allow')).toBe('GET, POST');
 		expect(await response.json()).toMatchObject({ ok: false, error: { code: 'METHOD_NOT_ALLOWED' } });
+	});
+
+	it('searches note titles and content with bounded previews across active and archived pages', async () => {
+		const token = await login();
+		const date = '2026-01-01T00:00:00.000Z';
+		const insert = env.NOTES_DB.prepare(
+			'INSERT INTO r2_webdav_notes (id,user_id,title,content,is_pinned,is_archived,created_at,updated_at,accessed_at) VALUES (?,?,?,?,?,?,?,?,?)',
+		);
+		const prefix = '文档'.repeat(500);
+		await env.NOTES_DB.batch(
+			Array.from({ length: 44 }, (_, i) =>
+				insert.bind(
+					crypto.randomUUID(),
+					i === 43 ? 'another-workspace' : 'default',
+					i === 0 ? 'Plan %_' : 'Document ' + i,
+					i === 42 ? 'Planning' : i === 0 ? 'First page' : prefix + '项目 plan %_' + 'x'.repeat(600),
+					i === 0 ? 1 : 0,
+					i === 41 ? 1 : 0,
+					date,
+					date,
+					date,
+				),
+			),
+		);
+		const search = async (query: string, page = 1) =>
+			pagesNotes(token, '/search', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ query, page }),
+			});
+		const read = async (query: string, page = 1) => {
+			const response = await search(query, page);
+			expect(response.status).toBe(200);
+			expect(response.headers.get('Cache-Control')).toContain('no-store');
+			return (await response.json<{ data: NoteSearchPage }>()).data;
+		};
+		const first = await read('PLAN %_');
+		const second = await read('PLAN %_', 2);
+		expect(first).toMatchObject({ total: 42, page: 1, pageSize: 40, hasMore: true });
+		expect(first.items[0]).toMatchObject({ title: 'Plan %_', excerpt: 'First page', pinned: true });
+		expect(first.items[1].excerpt).toContain('项目 plan %_');
+		expect(first.items[1].excerpt.length).toBeLessThanOrEqual(240);
+		expect(first.items[1]).not.toHaveProperty('content');
+		expect(second).toMatchObject({ total: 42, page: 2, hasMore: false });
+		expect(second.items.at(-1)).toMatchObject({ archived: true, title: 'Document 41' });
+		expect(new Set([...first.items, ...second.items].map((x) => x.id)).size).toBe(42);
+		expect(await read('项目', 3)).toMatchObject({ items: [], total: 41, hasMore: false });
+		expect(await read('missing')).toMatchObject({ items: [], total: 0 });
+		expect((await search('  ')).status).toBe(400);
+		expect((await search('a'.repeat(201))).status).toBe(400);
+		expect((await search('plan', 0)).status).toBe(400);
+		expect((await search('plan', 1000000)).status).toBe(400);
+		expect((await pagesNotes(token, '/search')).status).toBe(405);
 	});
 
 	it('shares Worker sessions with the Pages Notes function', async () => {
