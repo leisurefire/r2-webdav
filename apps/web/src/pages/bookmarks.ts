@@ -4,7 +4,10 @@ import { bindCollectionTools, collectionToolsMarkup, type CollectionView } from 
 import { tryGetLocalStorage, trySetLocalStorage } from '../utils/storage';
 import type { BookmarkHub } from '@r2-webdav/shared-types';
 import '../styles/bookmarks.css';
-import { html, navigate, pageFromPath, refreshIcons, shell, sidebarContext } from '../shell';
+import { errorMessage, html, pageFromPath, refreshIcons, shell, sidebarContext, toast } from '../shell';
+import { api } from '../api/client';
+import { BOOKMARK_FILE } from '../bookmarks/backup';
+import { importBookmarkFile } from '../bookmarks/import';
 import { locale, t } from '../i18n';
 import {
 	collapseTreeBranch,
@@ -14,6 +17,7 @@ import {
 	expandTreeBranch,
 	iconMarkup,
 	iconToolbarMarkup,
+	inputMarkup,
 	optionMarkup,
 	renderTreeNodes,
 	showTreePathHighlight,
@@ -26,7 +30,13 @@ import { collectionSearchMarkup } from '../ui/collectionSearch';
 import { bindCollectionResults } from '../ui/collectionResults';
 import { bookmarkTools, readBookmarkSort, sortedBookmarks } from '../bookmarks/view';
 import { enhanceSelect } from '../ui/dropdown';
-import { bookmarkHub, bookmarkLoadError, pullBookmarks } from '../bookmarks/store';
+import {
+	bookmarkHub,
+	bookmarkLoadError,
+	hydrateBookmarks,
+	needsBookmarkRefresh,
+	pullBookmarks,
+} from '../bookmarks/store';
 import { buildBookmarkFolderTree, type BookmarkCard, type BookmarkFolder } from '../bookmarks/model';
 import { registerSessionDataReset } from '../sessionLifecycle';
 
@@ -42,8 +52,12 @@ let cachedBookmarkLocale = '';
 let cachedBookmarkTree: BookmarkFolder | null = null;
 const bookmarkFolderOptionsCache = new WeakMap<BookmarkFolder, BookmarkFolder[]>();
 let linksRenderRequest = 0;
+let bookmarkSession = 0;
+let importing = false;
 registerSessionDataReset(() => {
 	linksRenderRequest += 1;
+	bookmarkSession += 1;
+	importing = false;
 	selectedBookmarkFolderKey = '';
 	bookmarkSearchQuery = '';
 	bookmarkPage = { key: '', index: 0 };
@@ -173,6 +187,17 @@ export function paintBookmarkView(): void {
 		label: bookmarksText('refresh'),
 		attributes: { 'data-links-refresh': true, 'data-command-id': 'links.refresh' },
 	};
+	const actions = [
+		{
+			icon: 'upload',
+			label: bookmarksText('import'),
+			attributes: { 'data-bookmark-import': true, disabled: importing },
+		},
+		...(bookmarkHub
+			? [{ icon: 'download', label: bookmarksText('export'), attributes: { 'data-bookmark-download': true } }]
+			: []),
+		refreshButton,
+	];
 	const tools = bookmarkTools(bookmarkView, bookmarkSort);
 	content.innerHTML = `<div class="links-layout"><div class="bookmarks-main">
 		<div class="bookmark-topbar workspace-top-row collection-topbar">
@@ -181,7 +206,8 @@ export function paintBookmarkView(): void {
 				${bookmarkPathMarkup(folder)}
 				<span class="collection-count" role="status"></span>
 			</div>
-			${iconToolbarMarkup([refreshButton], 'page-context-tools mobile-only-tools')}
+			${iconToolbarMarkup(actions, 'page-context-tools mobile-only-tools')}
+			${inputMarkup({ type: 'file', attributes: { 'data-bookmark-file': true, hidden: true, accept: '.json,application/json' } })}
 			${collectionToolsMarkup(tools)}
 			${collectionSearchMarkup('links', bookmarksText('search'), bookmarkSearchQuery)}
 		</div>
@@ -194,7 +220,7 @@ export function paintBookmarkView(): void {
 		context.innerHTML = workspaceSidebarMarkup({
 			label: t('links'),
 			ariaLabel: bookmarksText('folders'),
-			tools: iconToolbarMarkup([refreshButton]),
+			tools: iconToolbarMarkup(actions),
 			body: `<div class="note-tree-node note-folder-card ${folder === root ? 'active' : ''} expanded">${controlButtonMarkup({ content: `${treeLeadingMarkup('bookmark', true)}<span>${bookmarksText('all')}</span>`, className: 'collection-tree-row', attributes: { 'data-bookmark-folder': '', 'data-bookmark-has-children': root.folders.length > 0, style: '--tree-depth:0' } })}${folderTree ? `<div class="notes-tree-children">${folderTree}</div>` : ''}</div>`,
 		});
 	refreshIcons();
@@ -215,8 +241,9 @@ export function paintBookmarkView(): void {
 			description: folder === root ? bookmarksText('emptyHint') : bookmarksText('emptyFolderHint'),
 			icon: 'bookmark',
 			action: buttonMarkup({
-				label: folder === root ? bookmarksText('goToFiles') : bookmarksText('all'),
-				icon: folder === root ? 'folder-open' : 'bookmark',
+				label: folder === root ? bookmarksText('import') : bookmarksText('all'),
+				icon: folder === root ? 'upload' : 'bookmark',
+				tone: folder === root ? 'primary' : 'neutral',
 				attributes: { 'data-bookmark-empty-action': true },
 			}),
 		},
@@ -225,16 +252,51 @@ export function paintBookmarkView(): void {
 			bookmarkPage.index = index;
 		},
 	});
-	content.querySelector('.collection-empty')!.addEventListener('click', async (event) => {
+	const input = content.querySelector<HTMLInputElement>('[data-bookmark-file]')!;
+	const controls = (selector: string) =>
+		[content, context].flatMap((root) => [...(root?.querySelectorAll<HTMLButtonElement>(selector) ?? [])]);
+	for (const button of controls('[data-bookmark-import]')) button.addEventListener('click', () => input.click());
+	for (const button of controls('[data-bookmark-download]'))
+		button.addEventListener('click', () => {
+			void withControlsBusy([button], () => api.download(BOOKMARK_FILE)).catch((error) => toast(errorMessage(error)));
+		});
+	content.querySelector('.collection-empty')!.addEventListener('click', (event) => {
 		if (!(event.target instanceof Element && event.target.closest('[data-bookmark-empty-action]'))) return;
 		if (folder === root) {
-			const { openFileDirectory } = await import('./files');
-			if (!content.isConnected || pageFromPath() !== 'links') return;
-			openFileDirectory('');
-			navigate('/files');
+			if (!importing) input.click();
 		} else {
 			selectedBookmarkFolderKey = '';
 			paintBookmarkView();
+		}
+	});
+	input.addEventListener('change', async () => {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || importing) return;
+		const session = bookmarkSession;
+		importing = true;
+		try {
+			const imported = await withControlsBusy(
+				controls('[data-bookmark-import], [data-bookmark-empty-action], [data-links-refresh]'),
+				() => importBookmarkFile(file, () => session === bookmarkSession),
+			);
+			if (!imported || session !== bookmarkSession) return;
+			selectedBookmarkFolderKey = '';
+			bookmarkPage = { key: '', index: 0 };
+			bookmarkSearchQuery = '';
+			bookmarkExpandedFolders.clear();
+			bookmarkTreeHighlightPending = undefined;
+			toast(bookmarksText('imported'));
+			importing = false;
+			paintBookmarkView();
+		} catch (error) {
+			if (session === bookmarkSession) toast(errorMessage(error));
+		} finally {
+			if (session === bookmarkSession) {
+				importing = false;
+				for (const button of document.querySelectorAll<HTMLButtonElement>('[data-bookmark-import]'))
+					button.disabled = false;
+			}
 		}
 	});
 	bindCollectionTools(content, tools, (view, sort) => {
@@ -298,32 +360,29 @@ export function paintBookmarkView(): void {
 		selectedBookmarkFolderKey = key;
 		paintBookmarkView();
 	});
-	const refreshLinks = async () => {
-		const buttons = [
-			...content.querySelectorAll<HTMLButtonElement>('[data-links-refresh]'),
-			...(context?.querySelectorAll<HTMLButtonElement>('[data-links-refresh]') ?? []),
-		];
-		await withControlsBusy(buttons, async () => {
-			await pullBookmarks(true);
-			paintBookmarkView();
+	const refreshButtons = controls('[data-links-refresh]');
+	for (const button of refreshButtons)
+		button.addEventListener('click', () => {
+			void withControlsBusy(refreshButtons, () => renderLinks(true));
 		});
-	};
-	content
-		.querySelectorAll('[data-links-refresh]')
-		.forEach((node) => node.addEventListener('click', () => void refreshLinks()));
-	context
-		?.querySelectorAll('[data-links-refresh]')
-		.forEach((node) => node.addEventListener('click', () => void refreshLinks()));
 }
 
 export async function renderLinks(forceSync = false): Promise<void> {
 	if (pageFromPath() !== 'links') return;
 	const requestId = ++linksRenderRequest;
 	if (!document.querySelector('.links-layout')) shell('links');
-	if (forceSync || !bookmarkHub) await pullBookmarks(true);
+	hydrateBookmarks();
+	if (forceSync || needsBookmarkRefresh()) {
+		if (!forceSync && bookmarkHub) paintBookmarkView();
+		await pullBookmarks(forceSync);
+	}
 	if (requestId !== linksRenderRequest || pageFromPath() !== 'links') return;
 	paintBookmarkView();
 }
+
+document.addEventListener('truespace:bookmark-file-changed', () => {
+	if (pageFromPath() === 'links') void renderLinks(true);
+});
 
 document.addEventListener('truespace:command:links-search', () => {
 	document.querySelector<HTMLInputElement>('[data-links-search]')?.focus();

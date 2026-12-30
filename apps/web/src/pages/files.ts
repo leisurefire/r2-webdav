@@ -1,3 +1,4 @@
+import { invalidateBookmarkFile } from '../bookmarks/store';
 import { filesText } from '../i18n/files';
 import { dateFormatter, formatNumber } from '../i18n/format';
 import {
@@ -532,6 +533,7 @@ export async function openFilePreview(entry: FileEntry): Promise<void> {
 				try {
 					const committedEtag = await api.saveTextFile(entry.path, submittedValue, type, entry.etag);
 					entry.etag = committedEtag;
+					invalidateBookmarkFile(entry.path);
 					savedValue = submittedValue;
 					dirty = source.value !== savedValue;
 					status.textContent = dirty ? filesText('unsaved') : filesText('saved');
@@ -773,6 +775,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						}
 						await api.move(source, destination, sourceEntry.etag, overwrite);
 						if (sessionGeneration !== fileSessionGeneration) return;
+						invalidateBookmarkFile(source, destination);
 						forgetSubtree(source);
 						forgetSubtree(destination);
 						await api.clearFilePreview(source);
@@ -803,6 +806,8 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 						const entry = listing.entries.find((candidate) => candidate.path === path);
 						if (sessionGeneration !== fileSessionGeneration) return;
 						await api.deleteFile(path, entry?.etag);
+						if (sessionGeneration !== fileSessionGeneration) return;
+						invalidateBookmarkFile(path);
 						await api.clearFilePreview(path);
 						toast(filesText('deleted'));
 						if (sessionGeneration === fileSessionGeneration)
@@ -962,6 +967,7 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					},
 					existingByName.get(file.name)?.etag,
 				);
+				if (activeUpload === upload) invalidateBookmarkFile(path);
 			} catch (error) {
 				if (activeUpload === upload) upload.errors.push(`${file.name}: ${errorMessage(error)}`);
 			} finally {
@@ -1127,4 +1133,10 @@ document.addEventListener('truespace:command:files-rename', () => {
 });
 document.addEventListener('truespace:command:files-delete', () => {
 	document.activeElement?.closest('.file-card')?.querySelector<HTMLElement>('[data-delete]')?.click();
+});
+
+document.addEventListener('truespace:bookmark-imported', () => {
+	invalidateDirectory('');
+	forgetFileListing('');
+	if (pageFromPath() === 'files' && currentPath === '') void renderFiles(true);
 });

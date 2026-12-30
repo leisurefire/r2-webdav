@@ -641,7 +641,12 @@ export const api = {
 		return request(`/fs?path=${encodeURIComponent(path)}`);
 	},
 	fileInfo(path: string): Promise<{ downloadUrl: string; contentType: string; size: number; etag: string }> {
-		if (isTestSession()) return localResult(() => localTestApi.fileInfo(path));
+		if (isTestSession())
+			return localResult(() => localTestApi.fileInfo(path)).catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'File not found')
+					throw new ApiError(error.message, 404, 'NOT_FOUND');
+				throw error;
+			});
 		return request(`/fs/content?path=${encodeURIComponent(path)}`);
 	},
 	async previewFile(path: string, etag?: string, maxBytes = 100 * 1024, signal?: AbortSignal): Promise<Blob> {

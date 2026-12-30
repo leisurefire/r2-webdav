@@ -1,3 +1,4 @@
+import { BOOKMARK_FILE, parseBackup } from '../bookmarks/backup';
 import { testAccountText } from '../i18n/testAccount';
 import type {
 	BookmarkHub,
@@ -46,7 +47,7 @@ export const MAX_LOCAL_TEST_FILES = 1_000;
 export const MAX_LOCAL_TEST_EVENTS = 2_000;
 export const MAX_LOCAL_TEST_NOTES = 2_000;
 export const MAX_LOCAL_TEST_FOLDERS = 500;
-const MAX_LOCAL_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_LOCAL_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_LOCAL_FILE_KEY_BYTES = 1024;
 const textEncoder = new TextEncoder();
 
@@ -340,7 +341,8 @@ export const localTestApi = {
 			!file.type.startsWith('text/') &&
 			file.type !== 'application/json' &&
 			file.type !== 'application/xml' &&
-			!file.name.toLocaleLowerCase().endsWith('.md')
+			!file.name.toLocaleLowerCase().endsWith('.md') &&
+			path !== BOOKMARK_FILE
 		)
 			throw new Error('Binary uploads are not supported by the local test account');
 		let content: string;
@@ -715,6 +717,7 @@ export const localTestApi = {
 		return { deleted: true };
 	},
 	bookmarks(): BookmarkHub | null {
-		return null;
+		const file = load().files.find((item) => item.path === BOOKMARK_FILE && item.type === 'file');
+		return file ? parseBackup(file.content) : null;
 	},
 };

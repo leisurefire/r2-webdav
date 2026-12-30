@@ -73,6 +73,27 @@ describe('local test account', () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it('reads a root BookmarkHub backup through file upload, edit, rename and delete', async () => {
+		await api.login('test', 'test');
+		const filename = 'bookmarkhub.json';
+		const hub = {
+			version: '1',
+			uniqueId: 'backup',
+			nodes: [{ id: '1', title: 'Example', url: 'https://example.com/', dateModified: 0 }],
+		};
+		expect(await api.bookmarks()).toBeNull();
+		await expect(api.fileInfo(filename)).rejects.toMatchObject({ status: 404 });
+		await api.upload(filename, new File([JSON.stringify(hub)], filename), () => {});
+		expect(await api.bookmarks()).toEqual(hub);
+		await api.move(filename, 'old.json', (await api.fileInfo(filename)).etag);
+		expect(await api.bookmarks()).toBeNull();
+		const etag = await api.saveTextFile(filename, '{}', 'application/json');
+		await expect(api.bookmarks()).rejects.toThrow();
+		await api.deleteFile(filename, etag);
+		expect(await api.bookmarks()).toBeNull();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it('resolves internal-link candidates by exact title without loading note bodies', async () => {
 		await api.login('test', 'test');
 		await api.createNote('Project Plan', 'private body');
