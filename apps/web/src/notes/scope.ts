@@ -1,4 +1,5 @@
 import { mapConcurrent, type Note, type NotePage } from '@r2-webdav/shared-types';
+import { notesText } from '../i18n/notes';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
 import { registerSessionDataReset } from '../sessionLifecycle';
@@ -547,14 +548,14 @@ export function optimisticallyUpdateNote(data: NotePage, note: Note, changes: No
 	if (!Object.keys(changes).length) return false;
 	const previous = { ...note };
 	if (!noteMutationRequestFits({ ...changes, expectedUpdatedAt: previous.updatedAt })) {
-		toast('This edit exceeds the 2 MiB note request limit. Reduce the note before saving additional changes.');
+		toast(notesText('saveLimit'));
 		return false;
 	}
 	const dataIsArchived = data === archivedNotesData;
 	Object.assign(note, changes, { updatedAt: new Date().toISOString() });
 	if (!applyRetainedNoteBudgetDelta(previous, note, new Set([note.id]))) {
 		Object.assign(note, previous);
-		toast('Loaded note bodies exceed the 16 MiB browser safety limit. Finish syncing another draft first.');
+		toast(notesText('draftLimit'));
 		return false;
 	}
 	touchNoteContent(note.id);

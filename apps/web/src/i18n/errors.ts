@@ -4,17 +4,17 @@ import { isTestSession } from '../api/localTestAccount';
 
 const errorText = defineMessages({
 	network: {
-		zh: '网络请求失败，请检查网络连接后重试。',
+		zh: '请检查网络连接后重试。',
 		en: 'Network request failed. Check your connection and try again.',
 	},
 	credentials: { zh: '用户名或密码有误，请重新输入。', en: 'Check your username and password and try again.' },
 	session: { zh: '登录已过期，请重新登录。', en: 'Your session expired. Sign in again.' },
 	local: {
-		zh: '测试账户仅使用本地数据，无法连接服务器或使用 AI。',
-		en: 'The test account works locally. Server access and AI are unavailable.',
+		zh: '请登录个人账户，使用云端同步和 AI 功能。',
+		en: 'Sign in to your own account for sync and AI features.',
 	},
 	storage: {
-		zh: '无法打开测试账户，请允许浏览器保存本地数据后重试。',
+		zh: '请允许浏览器保存本地数据，再打开测试账户。',
 		en: 'Allow browser storage and try opening the test account again.',
 	},
 	forbidden: { zh: '当前账户无权执行此操作。', en: 'Your account does not have permission for this action.' },
@@ -29,7 +29,7 @@ const errorText = defineMessages({
 		en: 'The content is too large. Try a smaller selection or file.',
 	},
 	rate: { zh: '请求过于频繁，请稍后重试。', en: 'Too many requests. Wait a moment and try again.' },
-	invalid: { zh: '无法提交，请检查填写的内容。', en: 'Check your input and try again.' },
+	invalid: { zh: '请检查填写的内容后重试。', en: 'Check your input and try again.' },
 	failed: { zh: '请求失败，请稍后重试。', en: 'Request failed. Try again later.' },
 	ai: {
 		zh: 'AI 服务暂时不可用，请检查模型设置或稍后重试。',

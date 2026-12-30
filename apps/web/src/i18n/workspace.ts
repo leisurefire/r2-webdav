@@ -16,8 +16,8 @@ export const workspaceText = defineMessages({
 	delete: { zh: '删除', en: 'Delete' },
 	cancel: { zh: '取消', en: 'Cancel' },
 	clearTestData: {
-		zh: '退出后将永久删除此浏览器中的本地测试工作区数据。确定继续吗？',
-		en: 'Logging out permanently deletes the local test workspace data in this browser. Continue?',
+		zh: '退出测试账户将永久清空本机的测试文件、日程、便签和书签。',
+		en: 'Signing out permanently deletes test files, events, notes and bookmarks on this device.',
 	},
 	window: { zh: '窗口', en: 'Window' },
 	menu: { zh: '菜单', en: 'Menu' },

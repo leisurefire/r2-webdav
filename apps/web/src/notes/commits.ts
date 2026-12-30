@@ -1,4 +1,5 @@
 import { mapConcurrent, type Note, type NotePage } from '@r2-webdav/shared-types';
+import { notesText } from '../i18n/notes';
 import { api, ApiError } from '../api/client';
 import { errorMessage, pageFromPath, toast } from '../shell';
 import { cancelPendingNotePagePersistence, persistNotePages } from './cache';
@@ -376,7 +377,7 @@ export function queueNoteCommit(
 		state.blocked = true;
 		state.status = 'failed';
 		paintNoteSaveStatus(note.id, state.status);
-		toast('This note is too large to save. Reduce its content before continuing.');
+		toast(notesText('saveLimit'));
 		return;
 	}
 	state.pending = pending;

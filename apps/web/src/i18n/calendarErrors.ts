@@ -3,8 +3,8 @@ import { errorMessage } from './errors';
 
 const planError = defineMessages({
 	invalid: {
-		zh: '未能读懂日程方案，请用简短的描述重新生成。',
-		en: 'The calendar plan was invalid. Try again with a shorter description.',
+		zh: '请简要描述要调整的日程，重新生成预览。',
+		en: 'Use a shorter description and generate a new preview.',
 	},
 	limit: {
 		zh: '每次最多修改 20 项日程，请缩小日期范围。',
@@ -27,7 +27,7 @@ const planError = defineMessages({
 		en: 'Combine the changes for each event into a single request.',
 	},
 	unsupported: {
-		zh: '暂不支持这项修改，请说明要新建、修改或删除的日程。',
+		zh: '请写明要新建、修改或删除哪项日程。',
 		en: 'Specify which events to create, update or delete.',
 	},
 });

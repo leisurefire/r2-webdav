@@ -911,7 +911,7 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 				folderId,
 			};
 			if (!canRetainAdditionalNote(note)) {
-				toast(notesText('safetyLimit'));
+				toast(notesText('loadLimit'));
 				return;
 			}
 			if (!notesData) {

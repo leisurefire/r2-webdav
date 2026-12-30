@@ -286,7 +286,7 @@ export async function openCalendarAi(
 		<div class="calendar-ai-body"><label for="calendar-ai-prompt">${scheduleText('prompt')}</label>${textareaMarkup({ className: 'input', attributes: { id: 'calendar-ai-prompt', rows: 4, placeholder: scheduleText('example') } })}
 		<div class="calendar-ai-suggestions">${suggestions}</div>
 		<div class="calendar-ai-result" id="calendar-ai-result" aria-live="polite" data-bottom-sheet-scroll><div class="calendar-ai-empty"><i data-lucide="wand-sparkles"></i><p>${scheduleText('review')}</p></div></div></div>
-		<footer class="calendar-ai-actions"><span><i data-lucide="shield-check"></i>${scheduleText('safety')}</span>${buttonMarkup({ label: scheduleText('preview'), attributes: { 'data-ai-generate': true } })}${buttonMarkup({ label: scheduleText('apply'), tone: 'primary', attributes: { 'data-ai-apply': true, disabled: true } })}</footer>
+		<footer class="calendar-ai-actions"><span><i data-lucide="calendar-check-2"></i>${scheduleText('confirmHint')}</span>${buttonMarkup({ label: scheduleText('preview'), attributes: { 'data-ai-generate': true } })}${buttonMarkup({ label: scheduleText('apply'), tone: 'primary', attributes: { 'data-ai-apply': true, disabled: true } })}</footer>
 	</div>`;
 	root.append(panel);
 	root.classList.add('calendar-ai-sidebar-open');

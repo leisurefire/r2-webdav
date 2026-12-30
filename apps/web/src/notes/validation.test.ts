@@ -88,8 +88,6 @@ describe('note runtime validation', () => {
 		expect(noteMutationRequestFits({ content: oversizedWithVersion, expectedUpdatedAt: timestamp })).toBe(false);
 		expect(optimisticallyUpdateNote(page, note, { content: oversizedWithVersion })).toBe(false);
 		expect(note.content).toBe('before');
-		expect(toast).toHaveBeenCalledWith(
-			'This edit exceeds the 2 MiB note request limit. Reduce the note before saving additional changes.',
-		);
+		expect(toast).toHaveBeenCalledWith('This edit exceeds 2 MiB. Shorten the text or split the note before saving.');
 	});
 });

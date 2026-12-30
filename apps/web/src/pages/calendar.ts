@@ -240,8 +240,7 @@ function trimCalendarMemory(visibleRange: DateRange): void {
 		if (calendarCache.events.size <= MAX_CALENDAR_MEMORY_EVENTS) break;
 		calendarCache.events.delete(key);
 	}
-	if (calendarCache.events.size > MAX_CALENDAR_MEMORY_EVENTS)
-		throw new Error(`Visible calendar data exceeds the ${MAX_CALENDAR_MEMORY_EVENTS}-event safety limit`);
+	if (calendarCache.events.size > MAX_CALENDAR_MEMORY_EVENTS) throw new Error(calendarText('loadLimit'));
 	calendarCache.loadedRanges.length = 0;
 	calendarValidatedRanges.length = 0;
 }
@@ -318,9 +317,7 @@ export function mergeCalendarEventBatchBounded(
 		}
 	}
 	if (merged.size > MAX_CALENDAR_MEMORY_EVENTS || characters > MAX_CALENDAR_MEMORY_CHARACTERS)
-		throw new Error(
-			`Visible calendar data exceeds the ${MAX_CALENDAR_MEMORY_EVENTS}-event or 8 MiB browser safety limit`,
-		);
+		throw new Error(calendarText('loadLimit'));
 	return evicted;
 }
 
@@ -1232,7 +1229,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		if (!calendarCache.calendars || !calendarSummariesValidated || forceSync) {
 			calendarSummaryRequest ??= api.calendars().then((value) => {
 				const calendars = normalizeCalendarSummaries(value);
-				if (!calendars) throw new Error('The server returned invalid calendar sources');
+				if (!calendars) throw new Error(calendarText('loadFailed'));
 				return calendars;
 			});
 			const summaryRequest = calendarSummaryRequest;
@@ -1247,7 +1244,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 		}
 		if (requestId !== calendarRequest || pageFromPath() !== 'calendar') return;
 		const calendars = calendarCache.calendars;
-		if (!calendars) throw new Error('Calendar sources are unavailable');
+		if (!calendars) throw new Error(calendarText('loadFailed'));
 		initializeCalendarSources(calendars);
 		if (calendars.length === 0) {
 			content.innerHTML = emptyStateMarkup(calendarText('noCalendars'), {
@@ -1297,7 +1294,7 @@ export async function renderCalendar(forceSync = false): Promise<void> {
 					eventsAbort.signal,
 				);
 				const events = normalizeCalendarEvents(response, source.id);
-				if (!events) throw new Error('The server returned invalid calendar events');
+				if (!events) throw new Error(calendarText('loadFailed'));
 				if (mergeCalendarEventBatchBounded(baseEvents, events, visibleRange)) evictedCachedEvents = true;
 			});
 		} catch (error) {
