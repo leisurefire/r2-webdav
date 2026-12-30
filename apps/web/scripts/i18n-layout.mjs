@@ -46,6 +46,36 @@ async function checkLayout(page, name, selectors) {
 	errors.push(...problems.map((issue) => name + ' ' + issue));
 }
 
+async function checkFileMenu(page, tag) {
+	const card = page.locator('.file-card').last();
+	const toggle = card.locator('[data-menu-toggle]');
+	const panel = card.locator('[data-menu-popover]');
+	await toggle.scrollIntoViewIfNeeded();
+	await toggle.press('ArrowUp');
+	await panel.waitFor({ state: 'visible' });
+	await checkLayout(page, tag + '-file-menu', '.file-card .action-menu.open [data-menu-popover]');
+	assert(
+		await panel.evaluate((el) => {
+			const rect = el.getBoundingClientRect();
+			return (
+				rect.top >= 0 &&
+				rect.bottom <= innerHeight &&
+				el.contains(document.activeElement) &&
+				el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 8))
+			);
+		}),
+		tag + ' last menu action should be reachable',
+	);
+	await page.keyboard.press('Escape');
+	await panel.waitFor({ state: 'hidden' });
+	assert(await toggle.evaluate((el) => el === document.activeElement));
+	await toggle.click();
+	await card.locator('[data-file-move]').click();
+	await page.click('[data-destination-cancel]');
+	await page.waitForFunction(() => document.activeElement?.matches('.file-card [data-menu-toggle]'));
+	assert(await toggle.evaluate((el) => el === document.activeElement));
+}
+
 async function run(base, language, pseudo) {
 	const tag = pseudo ? 'pseudo' : language;
 	const touch = language === 'zh-CN' || pseudo;
@@ -98,14 +128,18 @@ async function run(base, language, pseudo) {
 			const key = 'r2_local_test_data_v1';
 			const data = JSON.parse(localStorage.getItem(key));
 			data.files[0].path = filename;
+			for (let i = 1; i <= 25; i++)
+				data.files.push({ ...data.files[0], path: 'Folder ' + i, type: 'directory', content: '', contentType: '' });
 			data.notes[0].content = url;
 			localStorage.setItem(key, JSON.stringify(data));
 		},
 		{ filename, url },
 	);
-	await page.setViewportSize({ width: 1120, height: 780 });
 	await page.reload();
 	await page.waitForSelector('.file-card-open[title="' + filename + '"]');
+	await checkFileMenu(page, tag);
+	await page.setViewportSize({ width: 1120, height: 780 });
+	await checkFileMenu(page, tag + '-wide');
 	await checkLayout(
 		page,
 		tag + '-files',

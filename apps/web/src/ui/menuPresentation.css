@@ -33,3 +33,21 @@
 	z-index: 1;
 	background: var(--elevated-bg);
 }
+
+/* Align action menus with their trigger even inside nested scrolling surfaces. */
+.action-menu.open .action-menu-popover.viewport-menu {
+	inset: auto;
+	margin: 0;
+	width: max-content;
+	max-width: calc(100vw - var(--safe-area-left) - var(--safe-area-right) - 16px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.action-menu.open .action-menu-popover.viewport-menu[popover] {
+	position: fixed;
+}
+
+.action-menu-popover [role='menuitemradio'] > .lucide-check {
+	margin-inline-start: auto;
+}

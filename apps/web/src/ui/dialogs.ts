@@ -18,7 +18,13 @@ export function createModalDialog(size: ModalSize, className = ''): HTMLDialogEl
 }
 
 export function showModalDialog(dialog: HTMLDialogElement, options: ShowModalOptions = {}): void {
-	const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	// An action inside a closed menu can no longer receive focus.
+	const returnFocus =
+		opener
+			?.closest('[data-menu-popover]')
+			?.closest('[data-action-menu]')
+			?.querySelector<HTMLElement>('[data-menu-toggle]') ?? opener;
 	const dismissOnBackdrop = (event: MouseEvent) => {
 		if (options.dismissOnBackdrop && event.target === dialog) dialog.close('cancel');
 	};

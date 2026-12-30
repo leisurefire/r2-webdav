@@ -807,10 +807,6 @@ export function paintFiles(listing: FileListing, preferences = fileViewPreferenc
 					if (!entry) return;
 					item.dataset.busy = 'true';
 					try {
-						item
-							.closest('[data-action-menu]')
-							?.querySelector<HTMLElement>('[data-menu-toggle]')
-							?.focus({ preventScroll: true });
 						const destination = await chooseFileDestination(
 							entry,
 							async (path) => {

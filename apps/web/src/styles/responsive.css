@@ -577,6 +577,10 @@
 		text-align: center;
 	}
 
+	body:has(.collection-footer:not(:empty)) .toast {
+		bottom: calc(var(--mobile-tabbar-height) + var(--safe-area-bottom) + var(--control-height) + 24px);
+	}
+
 	.has-virtual-keyboard .toast,
 	body:has(dialog[open]) .toast {
 		bottom: max(12px, var(--safe-area-bottom));

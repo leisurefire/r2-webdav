@@ -1148,6 +1148,8 @@ dialog::backdrop {
 }
 
 .toast {
+	pointer-events: none;
+	overflow-wrap: anywhere;
 	position: fixed;
 	right: max(20px, var(--safe-area-right));
 	bottom: max(20px, var(--safe-area-bottom));
