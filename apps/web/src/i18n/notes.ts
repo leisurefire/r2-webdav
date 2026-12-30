@@ -22,6 +22,7 @@ export const notesText = defineMessages({
 	title: { zh: '便签标题', en: 'Note title' },
 	back: { zh: '返回', en: 'Back' },
 	sectionPositions: { zh: '章节位置', en: 'Section positions' },
+	task: { zh: '待办事项', en: 'Task' },
 	tools: { zh: '编辑工具', en: 'Editing tools' },
 	bold: { zh: '粗体', en: 'Bold' },
 	italic: { zh: '斜体', en: 'Italic' },

@@ -1,4 +1,5 @@
 import { EditorView, WidgetType } from '@codemirror/view';
+import { notesText } from '../i18n/notes';
 import { t } from '../i18n';
 import { taskMarkerChange } from './markdownEditing';
 import { slugifyMarkdownHeading } from './markdownHeadings';
@@ -70,15 +71,28 @@ export class CheckboxWidget extends WidgetType {
 		private readonly checked: boolean,
 		private readonly from: number,
 		private readonly to: number,
+		private readonly label: string,
 	) {
 		super();
 	}
 	eq(other: CheckboxWidget): boolean {
-		return this.checked === other.checked && this.from === other.from && this.to === other.to;
+		return (
+			this.checked === other.checked && this.from === other.from && this.to === other.to && this.label === other.label
+		);
+	}
+	private sync(input: HTMLInputElement) {
+		input.checked = this.checked;
+		input.setAttribute('aria-label', this.label || notesText('task'));
+	}
+	updateDOM(dom: HTMLElement, _view: EditorView, previous: this): boolean {
+		// The change listener captures the original marker's source range.
+		if (!(dom instanceof HTMLInputElement) || this.from !== previous.from || this.to !== previous.to) return false;
+		this.sync(dom);
+		return true;
 	}
 	toDOM(view: EditorView): HTMLElement {
 		const input = createInputElement({ type: 'checkbox', className: 'cm-task-checkbox' });
-		input.checked = this.checked;
+		this.sync(input);
 		input.addEventListener('change', () =>
 			view.dispatch({ changes: taskMarkerChange(this.from, this.to, input.checked) }),
 		);

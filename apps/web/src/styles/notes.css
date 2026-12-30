@@ -985,9 +985,18 @@
 }
 
 .cm-task-checkbox {
-	vertical-align: -2px;
-	margin: 0 5px 0 0;
+	width: 1em;
+	height: 1em;
+	vertical-align: -0.15em;
+	margin: 0 0.2em 0 0;
 	accent-color: var(--accent);
+	cursor: pointer;
+}
+
+.cm-live-list-line:has(.cm-task-checkbox:checked) {
+	color: var(--muted);
+	text-decoration: line-through;
+	text-decoration-color: var(--quiet);
 }
 
 .cm-live-block {

@@ -491,6 +491,7 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 			const decoration = inlineDecoration(inline, text, resolvedLinks);
 			if (decoration) add(inline.from, inline.to, decoration);
 		}
+		const taskBullets = new Map<number, number>();
 		for (const line of listLines) {
 			if (rangeIndexContainsPoint(blockIndex, line.from)) continue;
 			add(line.from, line.from, Decoration.line({ class: `cm-live-list-line cm-live-list-depth-${line.depth}` }));
@@ -498,8 +499,12 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 			const { from, checked } = line.task;
 			const to = from + 3;
 			const item = containingRange(listItems, from, Math.min(line.to, to + 1)) ?? line;
-			if (!selectionTouchesRange(state, item.from, item.to))
-				add(from, to, Decoration.replace({ widget: new CheckboxWidget(checked, from, to) }));
+			if (!selectionTouchesRange(state, item.from, item.to)) {
+				// A checkbox already serves as the bullet. Retain ordered list numbers.
+				if (item.from >= line.from && '-+*'.includes(text[item.from])) taskBullets.set(item.from, from);
+				const label = text.slice(to, Math.min(line.to, to + 160)).trim();
+				add(from, to, Decoration.replace({ widget: new CheckboxWidget(checked, from, to, label) }));
+			}
 		}
 		tree.iterate({
 			from: 0,
@@ -546,6 +551,8 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 						? selectionTouchesRange(state, activationRange.from, activationRange.to)
 						: isActive;
 					if (!markerActive && node.name === 'QuoteMark') add(node.from, node.to, Decoration.replace({}));
+					else if (!markerActive && node.name === 'ListMark' && taskBullets.has(node.from))
+						add(node.from, taskBullets.get(node.from)!, Decoration.replace({}));
 					else if (!markerActive && node.name === 'ListMark')
 						add(
 							node.from,
