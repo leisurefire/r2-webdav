@@ -239,6 +239,19 @@ async function run(base, language, pseudo) {
 		tag + '-editor',
 		'.note-mobile-edit-tools,.note-mobile-edit-tools button,.notes-layout,.cm-editor',
 	);
+	const noteUrl = page.url();
+	assert.match(new URL(noteUrl).pathname, /^\/notes\/[a-f0-9-]+$/i);
+	const depth = await page.evaluate(() => history.length);
+	await page.reload();
+	await page.waitForSelector('#note-dialog[open] .cm-content');
+	assert.equal(await page.evaluate(() => history.length), depth);
+	await page.click('[data-note-close]:visible');
+	await page.waitForURL(base + 'notes');
+	await page.waitForSelector('[data-note-card-id]:visible');
+	await page.goForward();
+	await page.waitForURL(noteUrl);
+	await page.waitForSelector('#note-dialog[open] .cm-content');
+	assert((await page.locator('#note-dialog .cm-content').textContent()).includes(url));
 	await page.close();
 	console.log(tag + ' layout checked');
 }

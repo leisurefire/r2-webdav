@@ -1,3 +1,4 @@
+import { visitNote } from './routes';
 import { notesText } from '../i18n/notes';
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import { api } from '../api/client';
@@ -775,12 +776,12 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 	const noteFor = (noteId: string | undefined) =>
 		data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
 	const openNote = (noteId: string | undefined) => {
-		const requestedPath = noteId ? `/notes/${encodeURIComponent(noteId)}` : '';
+		if (!noteId) return;
+		const requestedPath = visitNote(noteId);
 		const note =
 			data.items.find((item) => item.id === noteId) ?? archivedNotesData?.items.find((item) => item.id === noteId);
 		// Only a note click switches the open document; also reveal its folder.
 		if (note) {
-			history.pushState({}, '', requestedPath);
 			if (note.folderId && knownNoteFolderIds().has(note.folderId)) {
 				for (const folder of noteFolderPath(noteFolders, note.folderId)) noteExpandedFolders.add(folder.id);
 				setSelectedNoteFolderId(note.folderId);
@@ -789,34 +790,31 @@ export function bindNoteSidebar(content: HTMLElement, data: NotePage, selected?:
 			}
 			if (note.archived) setArchiveExpanded(true);
 			if (noteContentLoaded.has(note.id)) {
-				paintNotes(note.archived ? (archivedNotesData ?? data) : (notesData ?? data), note.id, true);
+				paintNotes(notesData ?? data, note.id, true);
 				return;
 			}
 			// Keep the current document visible while the selected note body is hydrated.
 			if (notesData) replaceNotesSidebar(notesData, note.id);
 			void ensureNoteContent(note).then((full) => {
 				if (location.pathname === requestedPath && pageFromPath() === 'notes' && noteContentLoaded.has(full.id)) {
-					paintNotes(full.archived ? (archivedNotesData ?? data) : (notesData ?? data), full.id, true);
+					paintNotes(notesData ?? data, full.id, true);
 				}
 			});
 			return;
 		}
-		if (noteId) {
-			history.pushState({}, '', requestedPath);
-			void fetchNoteForNavigation(noteId, () => location.pathname === requestedPath && pageFromPath() === 'notes')
-				.then((full) => {
-					if (!full) return;
-					for (const folder of noteFolderPath(noteFolders, full.folderId)) noteExpandedFolders.add(folder.id);
-					setSelectedNoteFolderId(full.folderId && knownNoteFolderIds().has(full.folderId) ? full.folderId : null);
-					if (full.archived) {
-						setArchiveExpanded(true);
-						paintNotes(notesData ?? emptyNotePage(), full.id, true);
-					} else {
-						paintNotes(notesData!, full.id, true);
-					}
-				})
-				.catch((error) => toast(errorMessage(error)));
-		}
+		void fetchNoteForNavigation(noteId, () => location.pathname === requestedPath && pageFromPath() === 'notes')
+			.then((full) => {
+				if (!full) return;
+				for (const folder of noteFolderPath(noteFolders, full.folderId)) noteExpandedFolders.add(folder.id);
+				setSelectedNoteFolderId(full.folderId && knownNoteFolderIds().has(full.folderId) ? full.folderId : null);
+				if (full.archived) setArchiveExpanded(true);
+				paintNotes(notesData ?? emptyNotePage(), full.id, true);
+			})
+			.catch((error) => {
+				if (location.pathname !== requestedPath) return;
+				history.replaceState({}, '', '/notes');
+				toast(errorMessage(error));
+			});
 	};
 	bindNoteSearchControl(content, data, openNote);
 	content.querySelectorAll<HTMLElement>('[data-note]').forEach((node) => {

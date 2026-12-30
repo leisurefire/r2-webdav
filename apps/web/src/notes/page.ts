@@ -1,7 +1,8 @@
 import type { Note, NotePage } from '@r2-webdav/shared-types';
 import '../styles/notes.css';
 import '../styles/ai.css';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
+import { ensureMobileNoteRoute, noteIdFromPath } from './routes';
 import {
 	confirmAction,
 	errorMessage,
@@ -69,16 +70,6 @@ import {
 	validatedNotePages,
 } from './store';
 import { sortNotes } from './sorting';
-
-function noteIdFromPath(): string | undefined {
-	if (!location.pathname.startsWith('/notes/')) return undefined;
-	try {
-		const value = decodeURIComponent(location.pathname.slice('/notes/'.length).split('/')[0] ?? '').trim();
-		return value || undefined;
-	} catch {
-		return undefined;
-	}
-}
 
 let notesTreeScrollTop = 0;
 export function setNotesTreeScrollTop(next: number): void {
@@ -205,7 +196,7 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 			if (!noteContentLoaded.has(full.id)) return;
 			if (noteCommitStates.get(full.id)?.pending || noteCommitStates.get(full.id)?.active) return;
 			if (currentSelectedNoteId() === full.id && pageFromPath() === 'notes') {
-				paintNotes(full.archived ? (archivedNotesData ?? data) : (notesData ?? data), full.id, false);
+				paintNotes(notesData ?? data, full.id, false);
 			}
 		});
 	}
@@ -213,7 +204,9 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 	const folderSidebar = notesFolderSidebarMarkup(data, selected);
 	const mobileViewport = matchMedia(MOBILE_VIEWPORT_QUERY).matches;
 	const showMobileEditor = Boolean(
-		selected && mobileViewport && (openMobile || (mobileNoteDialogOpen && mobileNoteId === selected.id)),
+		selected &&
+			mobileViewport &&
+			((openMobile && selected.id === selectedId) || (mobileNoteDialogOpen && mobileNoteId === selected.id)),
 	);
 	const context = sidebarContext();
 	if (context) context.innerHTML = folderSidebar;
@@ -247,7 +240,7 @@ export function paintNotes(data: NotePage, selectedId?: string, openMobile = fal
 	if (dialog) {
 		bindNoteEditor(dialog, selectedData, selected, true);
 		if (showMobileEditor) {
-			if (!mobileNoteDialogOpen) history.pushState({ noteDialog: selected.id }, '', location.href);
+			ensureMobileNoteRoute(selected.id);
 			setMobileNoteDialogOpen(true);
 			dialog.showModal();
 			dialog.addEventListener('cancel', (event) => {
@@ -290,9 +283,13 @@ export async function loadMoreNotes(selectedId?: string, scrollTop = 0): Promise
 export async function renderNotes(selectedId?: string, forceSync = false, openMobile = false): Promise<void> {
 	if (pageFromPath() !== 'notes') return;
 	const request = nextNotesRequest();
-	const path = location.pathname;
+	let path = location.pathname;
 	const isCurrent = () => request === currentNotesRequest() && location.pathname === path && pageFromPath() === 'notes';
-	selectedId ??= noteIdFromPath();
+	const linkedId = selectedId === undefined ? noteIdFromPath() : undefined;
+	if (linkedId) {
+		selectedId = linkedId;
+		openMobile = true;
+	}
 	if (!document.querySelector('.notes-layout')) shell('notes');
 	await loadNoteFolders(forceSync);
 	if (!isCurrent()) return;
@@ -305,8 +302,15 @@ export async function renderNotes(selectedId?: string, forceSync = false, openMo
 				setSelectedNoteFolderId(direct.folderId);
 			}
 			if (direct.archived) setArchiveExpanded(true);
-		} catch {
-			// Fall back to the normal notes index when the path id is stale.
+		} catch (error) {
+			// Keep cached content available offline, but retire a confirmed stale link.
+			if (linkedId && isCurrent() && error instanceof ApiError && (error.status === 400 || error.status === 404)) {
+				history.replaceState({}, '', '/notes');
+				path = location.pathname;
+				selectedId = undefined;
+				openMobile = false;
+				toast(errorMessage(error));
+			}
 		}
 	}
 	if (!isCurrent()) return;

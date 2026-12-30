@@ -1,3 +1,4 @@
+import { visitNote } from './routes';
 import { notesText } from '../i18n/notes';
 import { formatDateTime } from '../i18n/format';
 import { isRecord, isUuid, type Note, type NotePage } from '@r2-webdav/shared-types';
@@ -699,7 +700,7 @@ export function bindNoteEditor(
 				setSelectedNoteFolderId(full.folderId);
 			} else setSelectedNoteFolderId(null);
 			pendingWikiHeading = headingTarget ? { noteId: full.id, heading: headingTarget } : null;
-			history.pushState({}, '', `/notes/${encodeURIComponent(full.id)}`);
+			visitNote(full.id);
 			paintNotes(notesData!, full.id, mobile);
 		})().catch((error) => toast(errorMessage(error)));
 	});
