@@ -178,7 +178,7 @@ async function mountSettings(initialTab: SettingsTab, standalone: boolean): Prom
 	dialog.innerHTML = `<div class="settings-modal-shell">
 		${standalone ? '' : iconButtonMarkup({ icon: 'x', label: settingsText('close'), className: 'row-action settings-modal-close', attributes: { 'data-settings-close': true } })}
 		<div class="settings-modal-body">
-			<aside class="settings-sidebar"><div class="settings-sidebar-head">${brandMarkup({ compact: true })}<span class="settings-caption">${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
+			<aside class="settings-sidebar"><div class="settings-sidebar-head">${brandMarkup()}<span class="settings-caption">${t('settings')}</span></div><nav class="settings-tabs" role="tablist" aria-label="${t('settings')}">${settingsTabs}</nav></aside>
 			<div class="settings-panels">
 		<section role="tabpanel" id="settings-panel-connection" aria-labelledby="settings-tab-connection" data-settings-panel="connection"><header class="settings-modal-head"><h2 id="settings-modal-title-connection">${t('settingsConnection')}</h2><p>${settingsText('connectionHint')}</p></header>
 					${endpointMarkup('webdav', davOrigin)}

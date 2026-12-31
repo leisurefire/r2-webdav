@@ -22,13 +22,6 @@
 	flex: none;
 }
 
-@media (prefers-color-scheme: dark) {
-	.ui-brand img.brand-logo,
-	.about-identity img {
-		filter: brightness(1.25) contrast(0.76);
-	}
-}
-
 .ui-action-card {
 	width: 100%;
 	display: flex;

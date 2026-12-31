@@ -217,17 +217,17 @@ async function run(base, language, pseudo) {
 		await page.emulateMedia({ forcedColors });
 		await page.locator('#brand-menu-toggle').focus();
 		assert.equal(await page.locator('.sidebar .nav-button[aria-current="page"]').count(), 1);
-		await page.waitForFunction(
-			() =>
-				getComputedStyle(document.querySelector('.shell-brand-logo')).backgroundColor ===
-				getComputedStyle(document.querySelector('.brand-full')).color,
-		);
-		const [focus, fg, bg] = await page.evaluate(() => [
-			document.activeElement.id,
-			getComputedStyle(document.querySelector('.brand-full')).color,
-			getComputedStyle(document.querySelector('.shell-brand-logo')).backgroundColor,
-		]);
-		if (fg !== bg || focus !== 'brand-menu-toggle') errors.push([tag, forcedColors, focus, fg, bg].join(' '));
+		await page.waitForFunction((forced) => {
+			const logo = getComputedStyle(document.querySelector('.shell-brand-logo'));
+			if (forced) {
+				return (
+					logo.maskImage.includes('/truespace.svg') &&
+					logo.backgroundColor === getComputedStyle(document.querySelector('.brand-full')).color
+				);
+			}
+			return logo.backgroundImage.includes('/truespace.svg') && logo.maskImage === 'none' && logo.filter === 'none';
+		}, forcedColors === 'active');
+		assert.equal(await page.evaluate(() => document.activeElement.id), 'brand-menu-toggle', tag + ' ' + forcedColors);
 	}
 	await page.emulateMedia({ forcedColors: 'none' });
 	await page.evaluate(() => delete document.documentElement.dataset.desktop);

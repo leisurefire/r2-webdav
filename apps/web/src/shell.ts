@@ -103,7 +103,7 @@ export function shell(page: Page, content = loadingMarkup()): void {
 	document.title = `${pageLabel} · TrueSpace`;
 	const sidebarLabel = sidebarCollapsed ? workspaceText('expandSidebar') : workspaceText('collapseSidebar');
 	const brandMenuButton = controlButtonMarkup({
-		content: `${brandMarkup({ compact: true })}${iconMarkup('chevron-down', 'brand-chevron')}`,
+		content: `${brandMarkup()}${iconMarkup('chevron-down', 'brand-chevron')}`,
 		className: 'brand brand-menu-button',
 		label: `TrueSpace · ${accountMenuLabel}`,
 		attributes: {

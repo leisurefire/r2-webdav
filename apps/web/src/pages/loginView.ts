@@ -18,14 +18,14 @@ export function loginViewMarkup(): string {
 	return `<main class="login-page">
 		${controlButtonMarkup({ content: `${iconMarkup('languages')}<span lang="${locale === 'zh' ? 'en' : 'zh-CN'}">${html(t('language'))}</span>`, className: 'login-language language-button', attributes: { id: 'language-toggle' } })}
 		<section class="login-intro" aria-labelledby="intro-title">
-			${brandMarkup({ className: 'intro-brand', compact: true })}
+			${brandMarkup({ className: 'intro-brand' })}
 			<div class="intro-copy"><h2 id="intro-title">${html(t('hero'))}</h2>
 				<ul class="login-modules">${workspaceModules.map((module) => `<li data-module="${module.id}"><span>${iconMarkup(module.icon)}</span><div><strong>${html(t(module.id))}</strong><p>${html(loginText(module.id))}</p></div></li>`).join('')}</ul>
 				<p class="login-sync">${iconMarkup('refresh-cw')}${html(t('heroCopy'))}</p>
 			</div>
 		</section>
 		<section class="login-panel" aria-labelledby="login-title"><div class="login-box">
-			${brandMarkup({ className: 'login-brand', compact: true })}
+			${brandMarkup({ className: 'login-brand' })}
 			<div class="login-heading"><h1 id="login-title">${html(t('welcome'))}</h1><p>${html(t('signIn'))}</p></div>
 			<form class="login-form" id="login-form">
 				${formFieldMarkup({ label: t('username'), controlId: 'username', control: inputMarkup({ className: 'input', attributes: { id: 'username', name: 'username', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true } }) })}

@@ -3311,10 +3311,16 @@ body:has(.app-shell) {
 }
 
 .shell-brand-logo {
-	/* Keep the mask filled with the inherited system text color in high contrast. */
-	forced-color-adjust: preserve-parent-color;
-	background-color: currentColor;
-	mask: url('/truespace-mark.svg') center / contain no-repeat;
+	background: url('/truespace.svg') center / contain no-repeat;
+}
+
+@media (forced-colors: active) {
+	.shell-brand-logo {
+		/* Use the system text color for the same silhouette in high contrast. */
+		forced-color-adjust: preserve-parent-color;
+		background: currentColor;
+		mask: url('/truespace.svg') center / contain no-repeat;
+	}
 }
 
 .brand-full {

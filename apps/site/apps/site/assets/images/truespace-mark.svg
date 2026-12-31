@@ -1,8 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <title>TrueSpace</title>
-  <style>
-    path { fill: #252525 }
-    @media (prefers-color-scheme: dark) { path { fill: #f5f5f5 } }
-  </style>
-  <path fill-rule="evenodd" d="M100 0.58 C130.27 0.58 159.98 16.53 184.2 35 C219.11 61.62 245.75 104.13 245.75 148 C245.75 161.34 242.82 172.85 234.4 186 C224.97 200.74 218.04 208.44 205.3 218 C186.39 232.18 179.96 233.77 158 240.8 C142.3 245.82 107.58 250.76 91 250.76 C74.91 250.76 45.52 247.32 28.7 230.5 C14.24 216.04 13.1 197.72 13.1 183 C13.1 160.58 15.8 142.72 19.8 120.5 C25.48 88.94 25.75 86.01 36.6 55 C41.03 42.36 48 26.34 56.6 17 C66.77 5.96 85.23 0.58 100 0.58Z M103.4 72.4 C104.89 66.46 106.89 63.1 112.6 63.1 C121.02 63.1 143.27 81.57 158 96.3 C175.62 113.92 195.9 142.99 195.9 157 C195.9 170.54 182.04 173.51 175.4 175.7 C158.27 181.35 95.9 198.35 83.4 199.1 C72.64 199.75 66.2 195.34 66.2 184.4 C66.2 174.19 74.95 156.11 80.4 144 C88.3 126.44 98.95 90.21 103.4 72.4Z"/>
+  <defs>
+    <path id="loop" fill-rule="evenodd" clip-rule="evenodd" d="M100 0.58 C130.27 0.58 159.98 16.53 184.2 35 C219.11 61.62 245.75 104.13 245.75 148 C245.75 161.34 242.82 172.85 234.4 186 C224.97 200.74 218.04 208.44 205.3 218 C186.39 232.18 179.96 233.77 158 240.8 C142.3 245.82 107.58 250.76 91 250.76 C74.91 250.76 45.52 247.32 28.7 230.5 C14.24 216.04 13.1 197.72 13.1 183 C13.1 160.58 15.8 142.72 19.8 120.5 C25.48 88.94 25.75 86.01 36.6 55 C41.03 42.36 48 26.34 56.6 17 C66.77 5.96 85.23 0.58 100 0.58Z M103.4 72.4 C104.89 66.46 106.89 63.1 112.6 63.1 C121.02 63.1 143.27 81.57 158 96.3 C175.62 113.92 195.9 142.99 195.9 157 C195.9 170.54 182.04 173.51 175.4 175.7 C158.27 181.35 95.9 198.35 83.4 199.1 C72.64 199.75 66.2 195.34 66.2 184.4 C66.2 174.19 74.95 156.11 80.4 144 C88.3 126.44 98.95 90.21 103.4 72.4Z"/>
+    <clipPath id="outline"><use href="#loop"/></clipPath>
+    <linearGradient id="top" gradientUnits="userSpaceOnUse" x1="41" y1="29" x2="244" y2="134">
+      <stop stop-color="#676a70"/>
+      <stop offset=".18" stop-color="#a5a9af"/>
+      <stop offset=".42" stop-color="#898d93"/>
+      <stop offset=".78" stop-color="#5c6067"/>
+      <stop offset="1" stop-color="#858990"/>
+    </linearGradient>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="91" y1="47" x2="39" y2="236">
+      <stop stop-color="#2b2e34"/>
+      <stop offset=".22" stop-color="#51545b"/>
+      <stop offset=".52" stop-color="#83878e"/>
+      <stop offset=".78" stop-color="#a4a9b0"/>
+      <stop offset="1" stop-color="#656971"/>
+    </linearGradient>
+    <linearGradient id="base" gradientUnits="userSpaceOnUse" x1="59" y1="237" x2="149" y2="83">
+      <stop stop-color="#40444b"/>
+      <stop offset=".31" stop-color="#73777f"/>
+      <stop offset=".53" stop-color="#a6aab2"/>
+      <stop offset=".72" stop-color="#767a82"/>
+      <stop offset=".92" stop-color="#393d44"/>
+      <stop offset="1" stop-color="#2b2e34"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="140" y1="166" x2="157" y2="245">
+      <stop stop-color="#93969e"/>
+      <stop offset=".59" stop-color="#70747b"/>
+      <stop offset="1" stop-color="#53575e"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#outline)">
+    <path fill="url(#edge)" d="M0 0H256V256H0Z"/>
+    <path fill="url(#left)" d="M0 0H134L82 239Q62 239 45 244H0Z"/>
+    <path fill="url(#base)" d="M111 44C101 110 47 171 47 210C47 230 59 239 82 239C129 239 241 197 241 151C241 110 163 34 111 44Z"/>
+    <path fill="url(#top)" d="M12 180C19 92 34 45 70 45C114 45 167 97 214 119Q246 134 240 159L259 190V0H0V180Z"/>
+    <use href="#loop" fill="none" stroke="#93979d" stroke-width="5" stroke-opacity=".62"/>
+  </g>
 </svg>
